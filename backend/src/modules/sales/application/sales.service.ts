@@ -3,6 +3,7 @@ import { guarded, todayIst } from "../../../common/eco/http";
 import { paginate, Where } from "../../../common/eco/pagination";
 import { type Db, SqlService } from "../../../database/sql/sql.service";
 import { AuditService } from "../../audit/application/audit.service";
+import { WhatsAppService } from "../../notifications/application/whatsapp.service";
 import { DistributorsService } from "../../distributors/application/distributors.service";
 import { scopeDistributors } from "../../distributors/domain/distributor-rules";
 import { can, type Principal } from "../../rbac/domain/principal";
@@ -24,7 +25,23 @@ export class SalesService {
     private readonly sql: SqlService,
     private readonly audit: AuditService,
     private readonly distributors: DistributorsService,
+    private readonly whatsapp: WhatsAppService,
   ) {}
+
+  /** The executive hears about a visit scheduled for them: in-app, and pushed to their phone when push is set up. */
+  private async notifyVisit(actor: Principal, visit: { id: string; employeeId: string; distributorName?: string; visitDate: string; purpose?: string | null }, rescheduled: boolean) {
+    const employee = await this.sql.one<{ userId: string | null }>(`SELECT user_id FROM leads.employees WHERE id = $1 AND company_id = $2`, [visit.employeeId, actor.companyId]);
+    if (!employee?.userId || employee.userId === actor.id) return;
+    await this.whatsapp.notify({
+      companyId: actor.companyId,
+      event: "visit_assigned",
+      userId: employee.userId,
+      title: `${rescheduled ? "Visit rescheduled" : "New visit"}: ${visit.distributorName ?? "distributor"}`,
+      body: [visit.visitDate, visit.purpose].filter(Boolean).join(" · "),
+      entity: "sales_visit",
+      entityId: visit.id,
+    });
+  }
 
   private ownEmployee(actor: Principal): string {
     if (!actor.employeeId) throw new ForbiddenException("This action needs an employee account");
@@ -49,9 +66,9 @@ export class SalesService {
     return { ...visit, report };
   }
 
-  createVisit(actor: Principal, dto: CreateVisitDto) {
+  async createVisit(actor: Principal, dto: CreateVisitDto) {
     if (dto.visitDate < todayIst()) throw new BadRequestException("A visit cannot be scheduled in the past");
-    return guarded(() =>
+    const created = await guarded(() =>
       this.sql.tx(async (db) => {
         const dist = await db.one<{ isActive: boolean }>(`SELECT is_active FROM leads.distributors WHERE id = $1 AND company_id = $2`, [dto.distributorId, actor.companyId]);
         if (!dist) throw new BadRequestException("Distributor not found");
@@ -62,11 +79,13 @@ export class SalesService {
           `INSERT INTO leads.sales_visits (id, company_id, distributor_id, employee_id, visit_date, purpose, priority, instructions, assigned_by, created_by) VALUES (${NEW_ID}, $1, $2, $3, $4, $5, $6, $7, $8, $8) RETURNING id`,
           [actor.companyId, dto.distributorId, dto.employeeId, dto.visitDate, dto.purpose ?? null, dto.priority ?? "normal", dto.instructions ?? null, actor.id],
         );
-        const created = await this.getVisit(actor, row!.id, db);
-        await this.audit.log(actor, "visit.created", "sales_visit", row!.id, null, created, null, db);
-        return created;
+        const visit = await this.getVisit(actor, row!.id, db);
+        await this.audit.log(actor, "visit.created", "sales_visit", row!.id, null, visit, null, db);
+        return visit;
       }),
     );
+    await this.notifyVisit(actor, created, false);
+    return created;
   }
 
   /** GPS check-in, once, by the assigned employee, on the day of the visit. */
@@ -127,9 +146,9 @@ export class SalesService {
   }
 
   /** Replaces a scheduled visit with a new one on another day (or for another employee). */
-  reschedule(actor: Principal, id: string, dto: RescheduleDto) {
+  async reschedule(actor: Principal, id: string, dto: RescheduleDto) {
     if (dto.visitDate < todayIst()) throw new BadRequestException("Choose today or a later date");
-    return this.sql.tx(async (db) => {
+    const moved = await this.sql.tx(async (db) => {
       const v = await db.one<any>(`SELECT * FROM leads.sales_visits WHERE id = $1 AND company_id = $2 FOR UPDATE`, [id, actor.companyId]);
       if (!v) throw new NotFoundException("Visit not found");
       if (!canVisitMove(v.status, "rescheduled")) throw new ConflictException(`A ${v.status.replace(/_/g, " ")} visit cannot be rescheduled`);
@@ -143,6 +162,8 @@ export class SalesService {
       await this.audit.log(actor, "visit.rescheduled", "sales_visit", id, { status: v.status, visitDate: v.visitDate, employeeId: v.employeeId }, { status: "rescheduled", newVisitId: row!.id, visitDate: dto.visitDate, employeeId }, dto.reason, db);
       return this.getVisit(actor, row!.id, db);
     });
+    await this.notifyVisit(actor, moved, true);
+    return moved;
   }
 
   // --------------------------------------------------------------- follow-ups

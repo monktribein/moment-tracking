@@ -7,6 +7,7 @@ import type { Principal } from "../../rbac/domain/principal";
 import { readFix } from "../../sales/domain/visit-state";
 import { NEW_ID } from "../../users-employees/application/account.service";
 import type { AttendanceCorrectionDto, AttendanceMarkDto, AttendanceQueryDto, HolidayDto, UpdateHolidayDto } from "../presentation/hr.dto";
+import { RouteTrackingService } from "./route-tracking.service";
 
 const IST = "Asia/Kolkata";
 const formatIst = (d: Date): string => d.toLocaleString("en-IN", { timeZone: IST, dateStyle: "medium", timeStyle: "short" });
@@ -14,7 +15,7 @@ const hours = (minutes: number): string => `${Math.floor(minutes / 60)}h ${Math.
 const mapsUrl = (lat: number, lng: number): string => `https://www.google.com/maps?q=${lat},${lng}`;
 
 const COLS = `a.id, a.agent_id, a.agent_name, e.id AS employee_id, e.employee_code, a.date, a.checked_in, a.check_in_time, a.check_in_coords, a.checked_out, a.check_out_time, a.check_out_coords,
-  a.total_working_minutes, a.formatted_working_hours, a.status, a.notes, a.updated_at`;
+  a.total_working_minutes, a.formatted_working_hours, a.distance_km, a.tracked_points, a.status, a.notes, a.updated_at`;
 const FROM = `leads.lead_attendances a LEFT JOIN leads.employees e ON e.user_id = a.agent_id AND e.company_id = a.company_id`;
 
 /**
@@ -26,6 +27,7 @@ export class AttendanceService {
   constructor(
     private readonly sql: SqlService,
     private readonly audit: AuditService,
+    private readonly routes: RouteTrackingService,
   ) {}
 
   private needEmployee(actor: Principal): void {
@@ -64,13 +66,16 @@ export class AttendanceService {
     );
   }
 
-  /** Check-out needs a check-in the same day, and only once. */
+  /**
+   * Check-out needs a check-in the same day, and only once. It ends route recording; the day's
+   * distance is measured from the points the phone sent before it and saved on the record.
+   */
   async checkOut(actor: Principal, dto: AttendanceMarkDto) {
     this.needEmployee(actor);
     const fix = dto.lat !== undefined && dto.lng !== undefined ? readFix({ lat: dto.lat, lng: dto.lng, accuracy: dto.accuracy }) : null;
     if ((dto.mode ?? "field") === "field" && !fix) throw new BadRequestException("A valid GPS location is required to check out.");
     const now = new Date();
-    return this.sql.tx(async (db) => {
+    const out = await this.sql.tx(async (db) => {
       const row = await db.one<any>(`SELECT * FROM leads.lead_attendances WHERE agent_id = $1 AND date = $2 FOR UPDATE`, [actor.id, todayIst()]);
       if (!row?.checkedIn) throw new ConflictException("Check in first: you have not checked in today");
       if (row.checkedOut) throw new ConflictException("You have already checked out today");
@@ -80,8 +85,11 @@ export class AttendanceService {
         [row.id, now, formatIst(now), fix ? JSON.stringify({ lat: fix.lat, lng: fix.lng, accuracy: fix.accuracy }) : null, fix ? mapsUrl(fix.lat, fix.lng) : null, Math.round(minutes), hours(minutes)],
       );
       await this.audit.log(actor, "attendance.checked_out", "attendance", row.id, null, { minutes: Math.round(minutes) }, null, db);
-      return db.one(`SELECT ${COLS} FROM ${FROM} WHERE a.id = $1`, [row.id]);
+      return row.id as string;
     });
+    // After the commit: the distance is a measurement, and check-out never fails because of it.
+    await this.routes.saveShiftDistance(actor.id, out).catch(() => null);
+    return this.sql.one(`SELECT ${COLS} FROM ${FROM} WHERE a.id = $1`, [out]);
   }
 
   today(actor: Principal) {
@@ -113,7 +121,8 @@ export class AttendanceService {
       const attended = status !== "absent" && Boolean(inTime);
       const snapshot = (r: any) => ({ checkInTime: r.checkInTime, checkOutTime: r.checkOutTime, status: r.status, notes: r.notes, totalWorkingMinutes: r.totalWorkingMinutes });
       await db.exec(
-        `UPDATE leads.lead_attendances SET check_in_time = $2, check_out_time = $3, checked_in = $4, checked_out = $5, status = $6, notes = $7, total_working_minutes = $8, formatted_working_hours = $9 WHERE id = $1`,
+        // New times change the shift's window: the saved distance is measured again when the route is next read.
+        `UPDATE leads.lead_attendances SET check_in_time = $2, check_out_time = $3, checked_in = $4, checked_out = $5, status = $6, notes = $7, total_working_minutes = $8, formatted_working_hours = $9, distance_km = NULL, tracked_points = NULL WHERE id = $1`,
         [row.id, inTime, outTime, attended, attended && Boolean(outTime), status, dto.notes ?? row.notes, minutes ?? null, minutes !== null && minutes !== undefined ? hours(minutes) : row.formattedWorkingHours],
       );
       const after = await db.one<any>(`SELECT * FROM leads.lead_attendances WHERE id = $1`, [row.id]);

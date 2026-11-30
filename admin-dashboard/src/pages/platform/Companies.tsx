@@ -4,6 +4,7 @@ import { platformApi, type CompanyInput } from "../../api";
 import { Badge, Button, Drawer, Empty, ErrorBox, Field, Modal, PageHeader, Spinner, StatCard, errorText, useFeedback } from "../../components/ui";
 import { fmtDate, fmtDateTime, generatePassword } from "../../format";
 import { useAsync } from "../../hooks";
+import { ALL_MODULES, MODULES, moduleLabel, type ModuleKey } from "../../modules";
 import type { Company, CompanyAdmin, CompanyDetail } from "../../types";
 
 /** Sign-in details to show once (the password is never shown again). */
@@ -20,6 +21,52 @@ const isEmail = (v: string) => /^\S+@\S+\.\S+$/.test(v.trim());
 
 function CompanyStatus({ status }: { status: string }) {
   return status === "active" ? <Badge tone="green">Active</Badge> : <Badge tone="red">Suspended</Badge>;
+}
+
+/** How many of the paid modules a company has, with their names on hover. */
+function ModulesBadge({ modules }: { modules: string[] }) {
+  const names = modules.map(moduleLabel).join(", ") || "No modules";
+  if (modules.length === MODULES.length) return <Badge tone="green" title={names}>All {MODULES.length}</Badge>;
+  return (
+    <Badge tone={modules.length ? "amber" : "red"} title={names}>
+      {modules.length} of {MODULES.length}
+    </Badge>
+  );
+}
+
+/** The module checkboxes: one row per module with what it includes. */
+function ModulePicks({
+  value,
+  onToggle,
+  busy,
+  disabled,
+  columns = 1,
+}: {
+  value: string[];
+  onToggle: (key: ModuleKey, on: boolean) => void;
+  busy?: ModuleKey | null;
+  disabled?: boolean;
+  columns?: 1 | 2;
+}) {
+  return (
+    <div className={`module-picks${columns === 2 ? " two" : ""}`}>
+      {MODULES.map((m) => {
+        const on = value.includes(m.key);
+        return (
+          <label key={m.key} className={`module-pick${on ? "" : " is-off"}${busy === m.key ? " is-busy" : ""}`}>
+            <input type="checkbox" checked={on} disabled={disabled} onChange={(e) => onToggle(m.key, e.target.checked)} />
+            <span className="module-main">
+              <span className="cell-title">{m.label}</span>
+              <span className="cell-sub" style={{ display: "block" }}>
+                {m.description}
+              </span>
+            </span>
+            {columns === 1 && <Badge tone={on ? "green" : "gray"}>{busy === m.key ? "Saving…" : on ? "On" : "Off"}</Badge>}
+          </label>
+        );
+      })}
+    </div>
+  );
 }
 
 async function copy(text: string, toast: (t: string) => void) {
@@ -141,6 +188,7 @@ export default function Companies() {
                   <th className="num">Super Admins</th>
                   <th className="num">Staff</th>
                   <th className="num">Leads</th>
+                  <th>Modules</th>
                   <th>Added</th>
                   <th>Status</th>
                   <th className="actions-col">
@@ -150,7 +198,8 @@ export default function Companies() {
               </thead>
               <tbody>
                 {shown.map((c) => (
-                  <tr key={c.id}>
+                  // Clicking a company opens its details: modules, Super Admins, totals.
+                  <tr key={c.id} className="clickable" onClick={() => setOpenId(c.id)}>
                     <td>
                       <div className="cell-title">{c.name}</div>
                       <div className="cell-sub">{[c.contactPerson, c.contactPhone, c.contactEmail].filter(Boolean).join(" · ") || "—"}</div>
@@ -160,11 +209,14 @@ export default function Companies() {
                       {c.counts.staff}
                     </td>
                     <td className="num">{c.counts.leads}</td>
+                    <td>
+                      <ModulesBadge modules={c.modules ?? ALL_MODULES} />
+                    </td>
                     <td className="nowrap">{fmtDate(c.createdAt)}</td>
                     <td>
                       <CompanyStatus status={c.status} />
                     </td>
-                    <td className="actions-col">
+                    <td className="actions-col" onClick={(e) => e.stopPropagation()}>
                       <div className="row-actions">
                         <button type="button" className="icon-btn" title="Manage" aria-label={`Manage ${c.name}`} onClick={() => setOpenId(c.id)}>
                           <Settings2 size={16} />
@@ -289,6 +341,8 @@ function CreateCompany({
     adminEmail: "",
     adminPassword: generatePassword(14),
   });
+  // Every module to start with; untick the ones this company does not pay for.
+  const [modules, setModules] = useState<ModuleKey[]>(ALL_MODULES);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -317,6 +371,7 @@ function CreateCompany({
         adminName: f.adminName.trim(),
         adminEmail: f.adminEmail.trim(),
         adminPassword: f.adminPassword,
+        modules,
       });
       onCreated(result.company, result.admin, f.adminPassword);
     } catch (err) {
@@ -359,6 +414,17 @@ function CreateCompany({
           {(id) => <textarea id={id} rows={2} value={f.notes} onChange={(e) => set("notes", e.target.value)} />}
         </Field>
 
+        <h3 className="form-section">Modules</h3>
+        <p className="muted small">
+          What this company may use. You can switch any module on or off later from the company&apos;s details. Dashboard, employees, reports
+          and the audit log are always included.
+        </p>
+        <ModulePicks
+          columns={2}
+          value={modules}
+          onToggle={(key, on) => setModules((cur) => ALL_MODULES.filter((m) => (m === key ? on : cur.includes(m))))}
+        />
+
         <h3 className="form-section">Super Admin</h3>
         <p className="muted small">
           This person runs the company: they sign in with this email and create the company's staff. They see only this company.
@@ -396,6 +462,7 @@ function CompanyDrawer({
   const [adding, setAdding] = useState(false);
   const [resetting, setResetting] = useState<CompanyAdmin | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [moduleBusy, setModuleBusy] = useState<ModuleKey | null>(null);
 
   const company = data.data;
   const f: CompanyInput = form ?? {
@@ -435,6 +502,36 @@ function CompanyDrawer({
     }
   };
 
+  /** Saves at once. Off: the company's Super Admins and staff lose the module from their next request. */
+  const toggleModule = async (key: ModuleKey, on: boolean) => {
+    if (!company || moduleBusy) return;
+    const label = moduleLabel(key);
+    const current = company.modules ?? ALL_MODULES;
+    if (
+      !on &&
+      !(await confirm({
+        title: `Switch off ${label} for ${company.name}?`,
+        message: `Its Super Admins and staff lose ${label} at once: the pages leave their menu and the server refuses every ${label} request, in the dashboard and in the apps. Nothing is deleted. Switch it on again to give the access back.`,
+        confirmLabel: `Switch off ${label}`,
+        danger: true,
+      }))
+    )
+      return;
+    setModuleBusy(key);
+    try {
+      const saved = await platformApi.updateCompany(company.id, {
+        modules: ALL_MODULES.filter((m) => (m === key ? on : current.includes(m))),
+      });
+      setDetail(saved);
+      onChanged(saved);
+      toast(on ? `${label} switched on for ${company.name}` : `${label} switched off for ${company.name}`);
+    } catch (err) {
+      toast(errorText(err), "error");
+    } finally {
+      setModuleBusy(null);
+    }
+  };
+
   const toggleAdmin = async (a: CompanyAdmin) => {
     const suspend = a.status === "active";
     if (
@@ -471,6 +568,18 @@ function CompanyDrawer({
         <Spinner />
       ) : (
         <>
+          <section className="card">
+            <div className="card-head">
+              <h2>Modules</h2>
+              <ModulesBadge modules={company.modules ?? ALL_MODULES} />
+            </div>
+            <p className="muted small">
+              Tick the modules this company pays for. Unticking one takes it away from the company&apos;s Super Admins and staff at once;
+              ticking it again gives it back with all its data. Dashboard, employees, reports and the audit log are always included.
+            </p>
+            <ModulePicks value={company.modules ?? ALL_MODULES} onToggle={toggleModule} busy={moduleBusy} disabled={moduleBusy !== null} />
+          </section>
+
           <section className="card">
             <div className="card-head">
               <h2>Super Admins</h2>

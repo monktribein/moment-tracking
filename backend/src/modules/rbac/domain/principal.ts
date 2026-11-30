@@ -10,6 +10,8 @@ export interface Principal {
   email: string;
   phone: string;
   permissions: string[];
+  /** The modules the company may use (the platform owner switches the rest off). */
+  modules: string[];
   employeeId: string | null;
   distributorId: string | null;
   customerId: string | null;

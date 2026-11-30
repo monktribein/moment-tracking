@@ -26,6 +26,8 @@ export interface AdminCompanyView {
   id: string;
   name: string;
   status: string;
+  /** The modules the company may use; the platform owner switches the rest off. */
+  modules: string[];
 }
 
 export interface AdminProfile {

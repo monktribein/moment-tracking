@@ -218,9 +218,13 @@ describe("Upgrading a database from before companies (real Postgres)", () => {
     const list = ok(await asOwner(http().get("/api/platform/companies"))).body.data;
     expect(list).toHaveLength(1);
     expect(list[0]).toMatchObject({ id: DEFAULT_COMPANY, name: "Default company", counts: { superAdmins: 1, staff: 2, activeStaff: 2, leads: 1 } });
+    // A company from before modules existed has every module (disabled_modules is NULL).
+    expect(list[0].modules).toEqual(["sales", "orders", "service", "hr", "field_tracking"]);
     const renamed = ok(await asOwner(http().put(`/api/platform/companies/${DEFAULT_COMPANY}`)).send({ name: "First Customer Ltd" }));
     expect(renamed.body.data.name).toBe("First Customer Ltd");
+    expect(renamed.body.data.modules).toHaveLength(5);
     const me = ok(await http().post("/api/auth/login").send({ email: OLD_ADMIN.email, password: OLD_ADMIN.password }));
     expect(me.body.data.admin.company.name).toBe("First Customer Ltd");
+    expect(me.body.data.admin.company.modules).toEqual(["sales", "orders", "service", "hr", "field_tracking"]);
   });
 });

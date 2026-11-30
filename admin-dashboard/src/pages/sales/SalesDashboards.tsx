@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { BarChart3, CalendarCheck, CalendarClock, ClipboardList, Clock, FileText, MapPin, PhoneCall, PieChart, Search, ShoppingCart, Store, Trophy, Users, Zap } from "lucide-react";
 import { eco, type Row } from "../../eco/api";
-import { can } from "../../eco/access";
+import { can, hasMod } from "../../eco/access";
 import { inDate, words } from "../../eco/format";
 import { Donut, ECO_COLORS, TrendChart, changePct } from "../../eco/charts";
 import { DataTable, StatusBadge, usePaged } from "../../eco/ui";
@@ -17,6 +17,8 @@ const VISIT_COLORS: Record<string, string> = { completed: ECO_COLORS.green, repo
 /** Sales manager dashboard (design page 6), all figures from GET /dashboard/sales-manager. */
 export function SalesManagerHome() {
   const navigate = useNavigate();
+  const viewer = useViewer();
+  const orders = hasMod(viewer, "orders");
   const d = useAsync(() => eco.dashboard("sales-manager"), []);
   const x = d.data;
   if (d.error) return <ErrorBox error={d.error} onRetry={() => d.reload()} />;
@@ -29,16 +31,16 @@ export function SalesManagerHome() {
     <>
       <div className="kpi-grid">
         <Kpi icon={<Store size={22} />} tone="violet" label="Assigned distributors" value={x.assignedDistributors} to="/distributors" />
-        <Kpi icon={<ShoppingCart size={22} />} tone="green" label="Order requests (this month)" value={month.requests ?? 0} delta={changePct(trend, "requests")} to="/purchase-requests" />
+        {orders && <Kpi icon={<ShoppingCart size={22} />} tone="green" label="Order requests (this month)" value={month.requests ?? 0} delta={changePct(trend, "requests")} to="/purchase-requests" />}
         <Kpi icon={<CalendarCheck size={22} />} tone="orange" label="Field visits (this month)" value={month.visits ?? 0} delta={changePct(trend, "visits")} to="/sales/visits" />
-        <Kpi icon={<ClipboardList size={22} />} tone="blue" label="Requests to review" value={x.purchaseRequestsToReview} to="/purchase-requests?status=under_review" />
+        {orders && <Kpi icon={<ClipboardList size={22} />} tone="blue" label="Requests to review" value={x.purchaseRequestsToReview} to="/purchase-requests?status=under_review" />}
         <Kpi icon={<Clock size={22} />} tone="red" label="Follow-ups overdue" value={x.overdueFollowups} hint={`${x.pendingFollowups} pending`} to="/sales/followups" />
         <Kpi icon={<PhoneCall size={22} />} tone="teal" label="Calls, last 7 days" value={x.callsLast7Days} to="/sales/calls" />
       </div>
 
       <div className="dash-grid">
-        <Panel title="Visit & order trend" icon={<BarChart3 size={18} />}>
-          <TrendChart data={trend} bar={{ key: "visits", label: "Field visits" }} line={{ key: "requests", label: "Order requests" }} />
+        <Panel title={orders ? "Visit & order trend" : "Visit trend"} icon={<BarChart3 size={18} />}>
+          <TrendChart data={trend} bar={{ key: "visits", label: "Field visits" }} line={orders ? { key: "requests", label: "Order requests" } : undefined} />
         </Panel>
         <Panel title="Visits by status (7 days)" icon={<PieChart size={18} />}>
           <Donut parts={visits} centerLabel="Visits" empty="No visits in the last week." />
@@ -62,24 +64,26 @@ export function SalesManagerHome() {
       </div>
 
       <div className="dash-grid">
-        <Panel title="Recent order requests" icon={<ShoppingCart size={18} />} action={{ label: "View all", to: "/purchase-requests" }}>
-          {!x.recentRequests?.length ? (
-            <p className="muted">No requests yet.</p>
-          ) : (
-            <div className="table-wrap">
-              <table className="table">
-                <thead><tr><th>#</th><th>Distributor</th><th>Category</th><th className="num">Qty</th><th>Status</th></tr></thead>
-                <tbody>
-                  {x.recentRequests.map((r: Row) => (
-                    <tr key={r.id} className="clickable" onClick={() => navigate(`/purchase-requests/${r.id}`)}>
-                      <td className="mono">{r.requestNo}</td><td>{r.distributorName}</td><td>{words(r.categories ?? "—")}</td><td className="num">{r.units}</td><td><StatusBadge status={r.status} /></td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </Panel>
+        {orders && (
+          <Panel title="Recent order requests" icon={<ShoppingCart size={18} />} action={{ label: "View all", to: "/purchase-requests" }}>
+            {!x.recentRequests?.length ? (
+              <p className="muted">No requests yet.</p>
+            ) : (
+              <div className="table-wrap">
+                <table className="table">
+                  <thead><tr><th>#</th><th>Distributor</th><th>Category</th><th className="num">Qty</th><th>Status</th></tr></thead>
+                  <tbody>
+                    {x.recentRequests.map((r: Row) => (
+                      <tr key={r.id} className="clickable" onClick={() => navigate(`/purchase-requests/${r.id}`)}>
+                        <td className="mono">{r.requestNo}</td><td>{r.distributorName}</td><td>{words(r.categories ?? "—")}</td><td className="num">{r.units}</td><td><StatusBadge status={r.status} /></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </Panel>
+        )}
         <Panel title="Upcoming field visits" icon={<MapPin size={18} />} action={{ label: "View schedule", to: "/sales/visits" }}>
           {!x.upcomingVisits?.length ? (
             <p className="muted">Nothing scheduled.</p>
@@ -101,7 +105,7 @@ export function SalesManagerHome() {
         <Panel title="Quick actions" icon={<Zap size={18} />}>
           <div className="quick-grid">
             <QuickTile tone="blue" icon={<Store size={20} />} label="Add distributor" onClick={() => navigate("/distributors?new=1")} />
-            <QuickTile tone="green" icon={<ShoppingCart size={20} />} label="Create order request" onClick={() => navigate("/purchase-requests/new")} />
+            {orders && <QuickTile tone="green" icon={<ShoppingCart size={20} />} label="Create order request" onClick={() => navigate("/purchase-requests/new")} />}
             <QuickTile tone="orange" icon={<CalendarClock size={20} />} label="Schedule field visit" onClick={() => navigate("/sales/visits?new=1")} />
             <QuickTile tone="violet" icon={<FileText size={20} />} label="View reports" onClick={() => navigate("/reports/sales")} />
           </div>
@@ -125,6 +129,7 @@ export function MyDistributors() {
   const list = usePaged((page) => eco.distributors({ page, limit: 10, search: term, active: true, sort: "firmName", order: "asc" }), [term]);
   const x = d.data;
   const reqCounts = (x?.myPurchaseRequests ?? {}) as Record<string, number>;
+  const orders = hasMod(viewer, "orders");
 
   return (
     <>
@@ -135,7 +140,7 @@ export function MyDistributors() {
           <Kpi icon={<PhoneCall size={22} />} tone="violet" label="Calls made (7 days)" value={x.callsLast7Days} hint={`${x.callsToday} today`} to="/sales/calls" />
           <Kpi icon={<CalendarCheck size={22} />} tone="green" label="Follow-ups due" value={x.followupsDueToday} to="/sales/followups" />
           <Kpi icon={<Clock size={22} />} tone="red" label="Overdue follow-ups" value={x.overdueFollowups} to="/sales/followups" />
-          <Kpi icon={<ShoppingCart size={22} />} tone="orange" label="My order requests" value={Object.values(reqCounts).reduce((a, b) => a + b, 0)} to="/purchase-requests" />
+          {orders && <Kpi icon={<ShoppingCart size={22} />} tone="orange" label="My order requests" value={Object.values(reqCounts).reduce((a, b) => a + b, 0)} to="/purchase-requests" />}
           <Kpi icon={<MapPin size={22} />} tone="teal" label="Visits today" value={x.visitsToday} to="/sales/visits" />
         </div>
       )}
@@ -162,7 +167,7 @@ export function MyDistributors() {
                     <a className="btn btn-sm btn-success" href={`tel:${r.mobile}`} onClick={(e) => e.stopPropagation()}><PhoneCall size={14} /> Call</a>
                     {can(viewer, "calls.log") && <Button size="sm" onClick={() => setCalling(r)}>Log call</Button>}
                     {can(viewer, "followups.manage") && <Button size="sm" onClick={() => setFollowing(r)}>Follow-up</Button>}
-                    {can(viewer, "purchases.create") && <Button size="sm" className="btn-orange" onClick={() => navigate(`/purchase-requests/new?distributor=${r.id}`)}>Order</Button>}
+                    {orders && can(viewer, "purchases.create") && <Button size="sm" className="btn-orange" onClick={() => navigate(`/purchase-requests/new?distributor=${r.id}`)}>Order</Button>}
                   </div>
                 ),
               },
@@ -192,22 +197,24 @@ export function MyDistributors() {
         <Panel title="My calling performance (7 days)" icon={<PhoneCall size={18} />}>
           <Donut empty="No calls logged this week." centerLabel="Calls" parts={(x?.callOutcomes ?? []).map((o: Row, i: number) => ({ key: o.key, label: o.key, value: o.n, color: OUTCOME_COLORS[i % OUTCOME_COLORS.length] }))} />
         </Panel>
-        <Panel title="My order requests" icon={<ShoppingCart size={18} />} action={{ label: "View all", to: "/purchase-requests" }}>
-          {!x?.recentRequests?.length ? <p className="muted">None yet.</p> : (
-            <ul className="mini-list">
-              {x.recentRequests.map((r: Row) => (
-                <li key={r.id} className="clickable" onClick={() => navigate(`/purchase-requests/${r.id}`)}>
-                  <div className="mini-main"><div className="cell-title mono">{r.requestNo}</div><div className="cell-sub">{r.distributorName}</div></div>
-                  <StatusBadge status={r.status} />
-                </li>
-              ))}
-            </ul>
-          )}
-        </Panel>
+        {orders && (
+          <Panel title="My order requests" icon={<ShoppingCart size={18} />} action={{ label: "View all", to: "/purchase-requests" }}>
+            {!x?.recentRequests?.length ? <p className="muted">None yet.</p> : (
+              <ul className="mini-list">
+                {x.recentRequests.map((r: Row) => (
+                  <li key={r.id} className="clickable" onClick={() => navigate(`/purchase-requests/${r.id}`)}>
+                    <div className="mini-main"><div className="cell-title mono">{r.requestNo}</div><div className="cell-sub">{r.distributorName}</div></div>
+                    <StatusBadge status={r.status} />
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Panel>
+        )}
         <Panel title="Quick actions" icon={<Zap size={18} />}>
           <div className="quick-grid">
             <QuickTile tone="blue" icon={<PhoneCall size={20} />} label="Log a call" onClick={() => navigate("/sales/calls")} />
-            <QuickTile tone="green" icon={<ShoppingCart size={20} />} label="Create order request" onClick={() => navigate("/purchase-requests/new")} />
+            {orders && <QuickTile tone="green" icon={<ShoppingCart size={20} />} label="Create order request" onClick={() => navigate("/purchase-requests/new")} />}
             <QuickTile tone="orange" icon={<CalendarCheck size={20} />} label="Add follow-up" onClick={() => navigate("/sales/followups")} />
             <QuickTile tone="violet" icon={<BarChart3 size={20} />} label="My visits" onClick={() => navigate("/sales/visits")} />
           </div>

@@ -14,6 +14,11 @@ export const CompanySchema = new Schema(
     contactEmail: { type: String, trim: true, lowercase: true, default: "" },
     contactPhone: { type: String, trim: true, default: "" },
     notes: { type: String, trim: true, default: "" },
+    /**
+     * Modules the platform owner switched off for this company (see
+     * company-modules.ts). Empty or missing means every module is on.
+     */
+    disabledModules: { type: [String], default: [] },
     createdByAdminId: { type: String, immutable: true, default: "" },
     createdByAdminName: { type: String, immutable: true, default: "" },
   },

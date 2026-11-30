@@ -12,6 +12,8 @@ export interface EcoUser {
   phone: string;
   role: EcoRole;
   permissions: string[];
+  /** The modules the company may use (see modules.ts); missing from an older server = every module. */
+  modules?: string[];
   companyId: string;
   company: { id: string; name: string } | null;
   employeeId: string | null;
@@ -114,6 +116,10 @@ export const eco = {
   // HR
   attendance: (q: Query) => list("/attendance", q),
   correctAttendance: (body: Row) => post("/attendance/corrections", body),
+  /** One shift's recorded route: distance, stops, timeline and the points (check-in to check-out). */
+  attendanceRoute: (attendanceId: string) => get(`/attendance/${enc(attendanceId)}/route`),
+  /** Everyone on duty now with their latest point. */
+  liveStaff: () => get<Row[]>("/attendance/live"),
   expenses: (q: Query) => list("/expenses", q),
   expenseAction: (id: string, action: "approve" | "reject" | "reimburse", body: Row = {}) => post(`/expenses/${enc(id)}/${action}`, body),
   leaves: (q: Query) => list("/leaves", q),

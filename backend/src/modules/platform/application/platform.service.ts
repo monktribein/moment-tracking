@@ -17,6 +17,7 @@ import {
 } from "../../lead-collection/domain/lead-collection.constants";
 import { ADMIN_USER_MODEL, SUPER_ADMIN_ROLE } from "../../super-admin/domain/super-admin.constants";
 import { COMPANY_MODEL } from "../domain/platform.constants";
+import { disabledModulesFor, enabledModules, type CompanyModule } from "../domain/company-modules";
 import type {
   CompanyQueryDto,
   CreateCompanyAdminDto,
@@ -46,6 +47,8 @@ export interface CompanyView {
   contactEmail: string;
   contactPhone: string;
   notes: string;
+  /** The modules this company may use; the rest are switched off for everyone in it. */
+  modules: CompanyModule[];
   createdByAdminName: string;
   createdAt?: Date;
   updatedAt?: Date;
@@ -114,6 +117,7 @@ export class PlatformService {
       contactEmail: row.contactEmail ?? "",
       contactPhone: row.contactPhone ?? "",
       notes: row.notes ?? "",
+      modules: enabledModules(row.disabledModules),
       createdByAdminName: row.createdByAdminName ?? "",
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,
@@ -212,6 +216,7 @@ export class PlatformService {
       contactEmail: dto.contactEmail ?? "",
       contactPhone: dto.contactPhone ?? "",
       notes: dto.notes ?? "",
+      disabledModules: dto.modules ? disabledModulesFor(dto.modules) : [],
       createdByAdminId: actor.id,
       createdByAdminName: actor.name,
     });
@@ -240,7 +245,12 @@ export class PlatformService {
     };
   }
 
-  /** Renames or edits a company; suspending it signs out its Super Admins and staff at once. */
+  /**
+   * Renames or edits a company; suspending it signs out its Super Admins and staff at once.
+   * `modules` is the full list the company may use: a module left out is refused from the
+   * next request on, for its Super Admins and staff alike. Nothing is deleted, so switching
+   * it back on brings everything back.
+   */
   async updateCompany(id: string, dto: UpdateCompanyDto): Promise<CompanyView> {
     const existing = await this.companyRow(id);
     const set: Record<string, unknown> = {};
@@ -252,6 +262,7 @@ export class PlatformService {
     for (const key of ["contactPerson", "contactEmail", "contactPhone", "notes"] as const)
       if (dto[key] !== undefined) set[key] = dto[key];
     if (dto.status !== undefined) set.status = dto.status;
+    if (dto.modules !== undefined) set.disabledModules = disabledModulesFor(dto.modules);
     if (!Object.keys(set).length) throw new BadRequestException("Nothing to update");
 
     const row = await this.companies

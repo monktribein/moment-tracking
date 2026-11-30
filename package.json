@@ -2,9 +2,14 @@
   "name": "movement-tracking-workspace",
   "private": true,
   "scripts": {
-    "start": "npm --prefix mobile run android",
-    "android": "npm --prefix mobile run android",
-    "mobile": "npm --prefix mobile start",
-    "mobile:test": "npm --prefix mobile run test:api"
+    "start": "cd mobile && flutter run",
+    "android": "cd mobile && flutter run",
+    "mobile": "cd mobile && flutter run",
+    "mobile:test": "cd mobile && flutter test",
+    "mobile:employee": "cd mobile/eco_employee && flutter run",
+    "mobile:customer": "cd mobile/eco_customer && flutter run",
+    "backend": "npm --prefix backend run start:dev",
+    "dashboard": "npm --prefix admin-dashboard run dev",
+    "check": "npm --prefix backend run typecheck && npm --prefix backend run lint && npm --prefix backend test && npm --prefix admin-dashboard run build"
   }
 }

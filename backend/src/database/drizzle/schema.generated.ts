@@ -189,6 +189,7 @@ export const leadsCompanies = leadsSchema.table("companies", {
   "createdByAdminName": text("created_by_admin_name"), // model: createdByAdminName
   "createdAt": timestamp("created_at", { withTimezone: true, mode: "date" }), // model: createdAt
   "updatedAt": timestamp("updated_at", { withTimezone: true, mode: "date" }), // model: updatedAt
+  "disabledModules": text("disabled_modules").array(), // model: disabledModules
   _nulls: text("_nulls").array(),
   _extra: jsonb("_extra"),
 });
@@ -908,6 +909,21 @@ export const leadsMobileOtps = leadsSchema.table("mobile_otps", {
   "verifiedAt": timestamp("verified_at", { withTimezone: true, mode: "date" }), // model: verifiedAt
   "invalidatedAt": timestamp("invalidated_at", { withTimezone: true, mode: "date" }), // model: invalidatedAt
   "deliveryStatus": text("delivery_status"), // model: deliveryStatus
+  "createdAt": timestamp("created_at", { withTimezone: true, mode: "date" }), // model: createdAt
+  "updatedAt": timestamp("updated_at", { withTimezone: true, mode: "date" }), // model: updatedAt
+  _nulls: text("_nulls").array(),
+  _extra: jsonb("_extra"),
+});
+
+/** leads.push_devices */
+export const leadsPushDevices = leadsSchema.table("push_devices", {
+  id: text("id").primaryKey(), // model: _id
+  "companyId": text("company_id"), // model: companyId
+  "userId": text("user_id"), // model: userId
+  "token": text("token"), // model: token
+  "platform": text("platform"), // model: platform
+  "app": text("app"), // model: app
+  "lastSeenAt": timestamp("last_seen_at", { withTimezone: true, mode: "date" }), // model: lastSeenAt
   "createdAt": timestamp("created_at", { withTimezone: true, mode: "date" }), // model: createdAt
   "updatedAt": timestamp("updated_at", { withTimezone: true, mode: "date" }), // model: updatedAt
   _nulls: text("_nulls").array(),

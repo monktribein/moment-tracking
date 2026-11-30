@@ -2126,3 +2126,48 @@ input[type="checkbox"] {
     font-size: 21px;
   }
 }
+
+/* Platform owner: the modules a company pays for, each with an on/off checkbox. */
+.module-picks {
+  display: grid;
+  gap: 8px;
+}
+.module-picks.two {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.module-pick {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  cursor: pointer;
+}
+.module-pick:hover {
+  background: #fafbff;
+}
+.module-pick input[type="checkbox"] {
+  flex: none;
+  margin-top: 2px;
+}
+.module-pick.is-off {
+  background: var(--surface-2);
+}
+.module-pick.is-off .cell-title {
+  color: var(--muted);
+}
+.module-pick.is-busy {
+  cursor: progress;
+  opacity: 0.7;
+}
+.module-pick .module-main {
+  flex: 1;
+  min-width: 0;
+}
+@media (max-width: 640px) {
+  .module-picks.two {
+    grid-template-columns: 1fr;
+  }
+}

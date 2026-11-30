@@ -2,7 +2,7 @@ import { ForbiddenException, Get, Query, Res } from "@nestjs/common";
 import type { Response } from "express";
 import { ok, paged } from "../../../common/eco/http";
 import { can, type Principal } from "../../rbac/domain/principal";
-import { Actor, Permissions, RequireRoles } from "../../rbac/presentation/decorators";
+import { Actor, Permissions, RequireModule, RequireRoles } from "../../rbac/presentation/decorators";
 import { EcoController } from "../../rbac/presentation/eco-controller.decorator";
 import { DashboardService } from "../application/dashboard.service";
 import { ReportsService } from "../application/reports.service";
@@ -20,6 +20,7 @@ export class DashboardController {
   }
 
   @Get("sales-manager")
+  @RequireModule("sales")
   @RequireRoles("sales_manager")
   @Permissions("dashboard.view")
   async salesManager(@Actor() actor: Principal) {
@@ -28,6 +29,7 @@ export class DashboardController {
 
   /** Tele-sales and field sales: their own distributors, visits, follow-ups and calls. */
   @Get("tele-sales")
+  @RequireModule("sales")
   @RequireRoles("tele_sales", "field_sales")
   @Permissions("dashboard.view")
   async teleSales(@Actor() actor: Principal) {
@@ -35,6 +37,7 @@ export class DashboardController {
   }
 
   @Get("support-manager")
+  @RequireModule("service")
   @RequireRoles("support_manager")
   @Permissions("dashboard.view")
   async supportManager(@Actor() actor: Principal) {
@@ -42,6 +45,7 @@ export class DashboardController {
   }
 
   @Get("hr")
+  @RequireModule("hr")
   @RequireRoles("hr")
   @Permissions("dashboard.view")
   async hr(@Actor() actor: Principal) {
@@ -49,6 +53,7 @@ export class DashboardController {
   }
 
   @Get("distributor")
+  @RequireModule("orders")
   @RequireRoles("distributor")
   @Permissions("dashboard.view")
   async distributor(@Actor() actor: Principal) {
@@ -72,6 +77,7 @@ export class ReportsController {
 
   /** section = visits | calls | followups | distributors. */
   @Get("sales")
+  @RequireModule("sales")
   @RequireRoles("sales_manager")
   @Permissions("reports.view")
   sales(@Actor() actor: Principal, @Query() query: ReportQueryDto, @Res({ passthrough: true }) res: Response) {
@@ -80,6 +86,7 @@ export class ReportsController {
 
   /** section = requests | payments. origin = employee | distributor. */
   @Get("purchases")
+  @RequireModule("orders")
   @RequireRoles("sales_manager")
   @Permissions("reports.view")
   purchases(@Actor() actor: Principal, @Query() query: ReportQueryDto, @Res({ passthrough: true }) res: Response) {
@@ -88,6 +95,7 @@ export class ReportsController {
 
   /** section = complaints | engineers. */
   @Get("service")
+  @RequireModule("service")
   @RequireRoles("support_manager")
   @Permissions("reports.view")
   service(@Actor() actor: Principal, @Query() query: ReportQueryDto, @Res({ passthrough: true }) res: Response) {
@@ -96,6 +104,7 @@ export class ReportsController {
 
   /** section = attendance | expenses | leaves | payroll. */
   @Get("hr")
+  @RequireModule("hr")
   @RequireRoles("hr")
   @Permissions("reports.view")
   hr(@Actor() actor: Principal, @Query() query: ReportQueryDto, @Res({ passthrough: true }) res: Response) {

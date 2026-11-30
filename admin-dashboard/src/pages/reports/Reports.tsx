@@ -4,11 +4,11 @@ import { Download } from "lucide-react";
 import { eco } from "../../eco/api";
 import { can } from "../../eco/access";
 import { inDate, inDateTime, inr, words } from "../../eco/format";
-import { DataTable, StatusBadge, usePaged } from "../../eco/ui";
+import { DataTable, ModuleOff, StatusBadge, usePaged } from "../../eco/ui";
 import { useViewer } from "../../eco/viewer";
 import { Button, PageHeader, Tabs, useFeedback } from "../../components/ui";
 import { useAsync } from "../../hooks";
-import { REPORT_KINDS } from "../../eco/reportKinds";
+import { REPORT_KINDS, reportKindsFor } from "../../eco/reportKinds";
 
 type Kind = "sales" | "purchases" | "service" | "hr";
 
@@ -55,6 +55,14 @@ export default function Reports() {
   const { kind = "sales" } = useParams();
   const k = (kind in SECTIONS ? kind : "sales") as Kind;
   const viewer = useViewer();
+  // A report area belongs to a module; the platform owner may have switched it off.
+  const area = REPORT_KINDS.find((r) => r.kind === k)!;
+  if (!viewer.modules.includes(area.module)) return <ModuleOff modules={[area.module]} />;
+  return <ReportsView k={k} />;
+}
+
+function ReportsView({ k }: { k: Kind }) {
+  const viewer = useViewer();
   const { toast } = useFeedback();
   const [section, setSection] = useState(SECTIONS[k][0].value);
   const current = SECTIONS[k].find((s) => s.value === section) ?? SECTIONS[k][0];
@@ -86,7 +94,7 @@ export default function Reports() {
         actions={can(viewer, "reports.export") && <Button variant="primary" icon={<Download size={16} />} busy={exporting} onClick={exportCsv}>Export CSV</Button>}
       />
       <div className="tabs" style={{ marginBottom: 14 }}>
-        {REPORT_KINDS.filter((r) => viewer.role === "admin" || r.role === viewer.role).map((r) => (
+        {reportKindsFor(viewer).map((r) => (
           <NavLink key={r.kind} to={`/reports/${r.kind}`} className={({ isActive }) => `tab${isActive ? " active" : ""}`} onClick={() => (setSection(SECTIONS[r.kind][0].value), setF({ from: "", to: "", status: "", employeeId: "", distributorId: "" }))}>
             {r.label}
           </NavLink>

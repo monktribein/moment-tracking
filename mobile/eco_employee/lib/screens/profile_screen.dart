@@ -2,6 +2,7 @@ import 'package:eco_core/eco_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../tracking/route_tracker.dart';
 import 'home_screen.dart';
 
 /// Profile, change password and sign out.
@@ -37,6 +38,10 @@ class ProfileScreen extends ConsumerWidget {
           style: OutlinedButton.styleFrom(foregroundColor: EcoColors.red, side: const BorderSide(color: EcoColors.red)),
           onPressed: () async {
             if (await confirmDialog(context, title: 'Sign out?', message: 'You will need your password to sign in again.', confirm: 'Sign out', danger: true)) {
+              // Send the route points still on the phone first (best effort; they stay saved otherwise).
+              try {
+                await ref.read(routeTrackerProvider).flush().timeout(const Duration(seconds: 10));
+              } catch (_) {}
               await ref.read(authControllerProvider.notifier).logout();
             }
           },

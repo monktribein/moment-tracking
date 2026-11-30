@@ -1,18 +1,24 @@
 import type { EcoRole, EcoUser } from "./api";
+import { ALL_MODULES, hasModule, type ModuleKey } from "../modules";
 
 /** Who is using the Eco Sor screens: an Eco user, or a company Super Admin (acts as `admin`). */
 export interface Viewer {
   role: EcoRole;
   permissions: string[];
+  /** The modules the company may use: pages of the others are hidden (the server refuses them too). */
+  modules: string[];
   name: string;
   employeeId: string | null;
   distributorId: string | null;
   isConsoleAdmin: boolean;
 }
 
-export const viewerFromEco = (u: EcoUser): Viewer => ({ role: u.role, permissions: u.permissions, name: u.name, employeeId: u.employeeId, distributorId: u.distributorId, isConsoleAdmin: false });
+export const viewerFromEco = (u: EcoUser): Viewer => ({ role: u.role, permissions: u.permissions, modules: u.modules ?? ALL_MODULES, name: u.name, employeeId: u.employeeId, distributorId: u.distributorId, isConsoleAdmin: false });
 
-export const SUPER_ADMIN_VIEWER = (name: string): Viewer => ({ role: "admin", permissions: ["*"], name, employeeId: null, distributorId: null, isConsoleAdmin: true });
+export const SUPER_ADMIN_VIEWER = (name: string, modules?: string[]): Viewer => ({ role: "admin", permissions: ["*"], modules: modules ?? ALL_MODULES, name, employeeId: null, distributorId: null, isConsoleAdmin: true });
+
+/** The company has ANY ONE of these modules switched on. */
+export const hasMod = (v: Viewer, ...modules: ModuleKey[]): boolean => hasModule(v.modules, ...modules);
 
 /** The same rule as the server: admin holds everything; otherwise the permission must be granted. */
 export const can = (v: Viewer, ...permissions: string[]): boolean => v.permissions.includes("*") || permissions.some((p) => v.permissions.includes(p));

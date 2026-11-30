@@ -20,6 +20,7 @@ import type {
   TrackingConsent,
   TrackingDay,
 } from "./types";
+import type { ModuleKey } from "./modules";
 
 /** The backend API base URL, e.g. http://localhost:5100/api (set VITE_API_URL to change it). */
 export const API_URL = String(import.meta.env.VITE_API_URL || "http://localhost:5100/api").replace(/\/+$/, "");
@@ -37,10 +38,15 @@ export class ApiError extends Error {
   constructor(
     message: string,
     readonly status: number,
+    /** The API's error code, e.g. "MODULE_DISABLED". */
+    readonly code?: string,
   ) {
     super(message);
   }
 }
+
+/** The 403 code for a module the platform owner switched off for the company. */
+export const MODULE_DISABLED = "MODULE_DISABLED";
 
 let session: StoredSession | null = (() => {
   try {
@@ -52,7 +58,7 @@ let session: StoredSession | null = (() => {
   }
 })();
 
-let onSessionEnded: (() => void) | null = null;
+let onSessionEnded: ((reason?: string) => void) | null = null;
 
 export const getSession = (): StoredSession | null => session;
 
@@ -62,9 +68,22 @@ export function setSession(next: StoredSession | null): void {
   else localStorage.removeItem(SESSION_KEY);
 }
 
-/** Called when the API rejects the stored token (expired, password changed, account suspended). */
-export function onUnauthorized(handler: (() => void) | null): void {
+/**
+ * Called when the API rejects the stored token (expired, password changed, account suspended, or
+ * the company's module for this kind of account switched off), with the server's reason.
+ */
+export function onUnauthorized(handler: ((reason?: string) => void) | null): void {
   onSessionEnded = handler;
+}
+
+let onModuleSwitchedOff: (() => void) | null = null;
+
+/**
+ * Called when the API refuses a request because the platform owner switched that module off
+ * for the company, so the signed-in profile (and with it the sidebar) can be reloaded.
+ */
+export function onModuleDisabled(handler: (() => void) | null): void {
+  onModuleSwitchedOff = handler;
 }
 
 export type Query = Record<string, string | number | boolean | null | undefined>;
@@ -132,17 +151,20 @@ async function send<T>(path: string, options: RequestOptions = {}): Promise<{ su
   }
 
   if (response.status === 401 && sent) {
+    const reason = typeof payload?.message === "string" && payload.message.trim() ? payload.message : undefined;
     // Only end the session that made this call (a newer sign-in may have replaced it).
     if (session?.token === sent.token) {
       setSession(null);
-      onSessionEnded?.();
+      onSessionEnded?.(reason);
     }
-    throw new ApiError("Your session has ended. Please sign in again.", 401);
+    throw new ApiError(reason ?? "Your session has ended. Please sign in again.", 401, typeof payload?.code === "string" ? payload.code : undefined);
   }
   if (!response.ok || payload?.success === false) {
     const raw = payload?.message;
     const message = Array.isArray(raw) ? raw.join(". ") : raw;
-    throw new ApiError(message || `Request failed (${response.status})`, response.status);
+    const code = typeof payload?.code === "string" ? payload.code : undefined;
+    if (response.status === 403 && code === MODULE_DISABLED && sent && session?.token === sent.token) onModuleSwitchedOff?.();
+    throw new ApiError(message || `Request failed (${response.status})`, response.status, code);
   }
   return payload ?? {};
 }
@@ -288,6 +310,8 @@ export interface CompanyInput {
   contactEmail?: string;
   contactPhone?: string;
   notes?: string;
+  /** Every module the company may use; one left out is switched off for its Super Admins and staff. */
+  modules?: ModuleKey[];
 }
 
 export interface NewCompanyInput extends CompanyInput {

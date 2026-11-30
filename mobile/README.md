@@ -1,89 +1,65 @@
-# Movement Tracking — Mobile App & Admin Panel
+# Movement Tracking — mobile apps (Flutter)
 
-A cross-platform React Native & Expo application connecting to the deployed Movement Tracking API (`https://moment-tracking.onrender.com`).
+Everything in this folder is Flutter (Dart). There is no Expo or React Native app any more.
+
+| Folder | App | Users |
+| --- | --- | --- |
+| `./` (`lib/`, `test/`, `android/`, `ios/`) | **Movement Tracking** field-agent app | Field agents |
+| `eco_employee/` | **Eco Sor Employee** (Android) | Every Eco Sor staff member |
+| `eco_customer/` | **Eco Sor** (Android and iOS) | Customers |
+| `eco_core/` | Package shared by the two Eco Sor apps | — |
+
+Super Admins, supervisors, lead executives, managers, HR and distributors work on the web
+dashboard (`admin-dashboard/`). The platform owner, who creates the companies, does too.
 
 ---
 
-## 🚀 Quick Start
+# Field-agent app (root of `mobile/`)
 
-From the `mobile/` directory:
+The field agents' app for the Movement Tracking API (`/api/lead-collection/*`). It talks to the
+deployed backend, `https://moment-tracking.onrender.com/api` (`ApiClient.defaultBaseUrl` in
+`lib/api/api_client.dart`).
+
+## Sign-in
+
+Field agents sign in with their 10-digit mobile number and password. Their company's Super Admin
+creates the account, with its state and district, on the web dashboard. The app signs out by itself
+when the server rejects the session: expired, password reset, account or company suspended, or the
+platform owner switched the company's **Field tracking** module off.
+
+## Screens
+
+| Tab | What the agent does |
+| --- | --- |
+| **Shift** | **Check In & Start Shift** (records the agent's route-tracking consent and a GPS fix) and **End Shift & Check Out**. Shows today's distance and the upload status of the route. **Capture Customer / Lead** |
+| **My Leads** | Search their leads and filter them by day and status. Add a lead with the property, location, owner contact, rooms, interest and voice notes (recorded on the phone with live Hinglish speech-to-text) |
+| **Profile** | Assigned state and district, mobile, employee code, today's check-in, check-out and distance, the server it uses, **Sign Out from Device** |
+
+## Route recording on duty
+
+- From check-in to check-out the app records a GPS point about every 30 seconds. On Android a
+  notification shows while it records, which keeps it running with the screen off.
+- Points wait in a queue on the phone, saved per agent and across restarts (up to about a day:
+  3000 points). Every minute they go to `POST /api/lead-collection/agent/tracking/fixes`, up to 100
+  at a time. Without signal they stay queued and go out later.
+- The server drops points outside the shift and ignores repeats, so a retry never counts twice.
+  The Super Admin sees the live position and each day's route on the dashboard's **Live tracking**
+  page.
+
+## Run, test, build
 
 ```bash
 cd mobile
-
-# 1. Install dependencies (already pre-installed and verified)
-npm install
-
-# 2. Start the Expo development server
-npm start
+flutter pub get
+flutter run                    # a connected Android phone or an emulator
+flutter analyze
+flutter test                   # leads, tracking, voice notes and Hinglish tests in test/
+flutter build apk --release    # -> build/app/outputs/flutter-apk/app-release.apk
 ```
 
-Press:
-- **`a`** to run on an Android emulator or connected device
-- **`w`** to open in web browser
-- **`i`** to run on iOS simulator (macOS required)
-- Scan the displayed QR code with the **Expo Go** app on your physical Android or iPhone.
-
----
-
-## 📱 Sign In & Roles
-
-The app supports role-based routing based on the logged-in credentials:
-
-### 1. Super Administrator
-- **Sign In Tab:** Select **Super Admin** on the login screen.
-- **Email & Password:** Pre-configured in `backend/.env` (`admin@movement-tracking.local`).
-- **Features:**
-  - **Dashboard:** Fleet overview, active staff in the field, total captured leads, review pipeline.
-  - **Live Radar Map:** Full-screen real-time tracking map showing all field staff with interactive popups and status indicators.
-  - **Staff Management:** Create new field agents and supervisors, assign districts, reset passwords, suspend or activate accounts.
-  - **Route & Shift Playback:** Inspect historical routes on an interactive map with check-in/out locations, duration, stops, and distance in km.
-  - **Leads Review:** Review captured property leads, view photos, approve, reject, or convert leads.
-  - **Operational Regions:** Manage active states and districts.
-
-### 2. Field Supervisor
-- **Sign In Tab:** Select **Field Staff** on the login screen.
-- **Credentials:** Registered 10-digit phone number and password.
-- **Features:**
-  - **District Dashboard:** Performance metrics and agent activity for assigned district.
-  - **District Radar:** Live map tracking agents within the supervisor's district.
-  - **Team Oversight:** View assigned agents, their attendance, and shift histories.
-
-### 3. Field Agent
-- **Sign In Tab:** Select **Field Staff** on the login screen.
-- **Credentials:** Registered 10-digit phone number and password.
-- **Features:**
-  - **Shift Console:** One-tap **Check In** and **Check Out** with high-accuracy GPS capture.
-  - **Automatic Route Tracking:** GPS fixes are recorded every 30 seconds during active shift hours.
-  - **Offline Sync Queue:** Fixes recorded while offline are stored locally in SQLite/AsyncStorage and automatically uploaded when network resumes.
-  - **Today's Route:** View today's route path, distance covered, and visited stops directly on an interactive map.
-  - **Lead Capture:** Record properties, room inventory, owner contacts, interest level, and attach photos using camera or gallery (uploaded directly to Cloudinary).
-  - **Profile & Privacy:** View privacy policies and control tracking consent.
-
----
-
-## 🛠️ Architecture & Highlights
-
-- **Zero Map API Keys Required:** Uses Leaflet + OpenStreetMap tiles rendered via `react-native-webview`. Fully interactive with zoom, pan, and vector markers.
-- **Background Location Service:** Built using `expo-location` and `expo-task-manager` with foreground service notifications on Android and significant motion on iOS.
-- **Offline Resilient Queue:** Persistent fix queue (`src/tracking/queue.ts`) buffers locations if cellular connection drops and uploads in batches of up to 100 once connectivity restores.
-- **Cloudinary Photo Uploads:** Integrated multipart upload directly into Cloudinary CDN via the backend upload endpoint.
-- **Type-Safe API Client:** 100% TypeScript with strict null checks matching all NestJS backend DTOs.
-
----
-
-## 🧪 Testing
-
-Run the end-to-end API smoke test against the live backend:
-
-```bash
-# In mobile directory:
-$env:ADMIN_EMAIL="admin@movement-tracking.local"
-$env:ADMIN_PASSWORD="<password from backend/.env>"
-npm run test:api
-```
-
-This executes 54 automated checks verifying authentication, GPS fixes upload, filtering of inaccurate fixes, lead creation, Cloudinary photo uploads, live radar, and shift playback.
+To hand the APK to agents on the same Wi-Fi, copy it to the repository root as
+`MovementTracking.apk` and run `node serve_apk.js` there. Phones open `http://<this computer's IP>:3000`
+and tap download. APK files are git-ignored.
 
 ---
 
@@ -176,9 +152,10 @@ The apps start Firebase Cloud Messaging only when its config files are present. 
 1. In the Firebase console, create a project and add the apps: Android `com.ecosor.employee`, Android `com.ecosor.customer`, iOS `com.ecosor.customer`.
 2. Android: put each app's `google-services.json` in `<app>/android/app/`. Add the Google services Gradle plugin (`com.google.gms.google-services`, at the version the Firebase console shows): with `apply false` in `android/settings.gradle.kts` under `plugins { }`, and applied in `android/app/build.gradle.kts` under `plugins { }`.
 3. iOS: add `GoogleService-Info.plist` to `ios/Runner/` through Xcode (so it is part of the Runner target), turn on the **Push Notifications** capability, and upload an APNs key in the Firebase project settings. Background "remote notifications" is already set in `Info.plist`.
-4. Run the app: the device token is printed in the debug console as `FCM token: ...`.
+4. On the backend, set `FCM_SERVICE_ACCOUNT` to the project's service account key (Firebase console → Project settings → Service accounts → **Generate new private key**; paste the JSON on one line, or base64-encode it) and restart it. Its log then says `Push notifications are on (Firebase project ...)`.
+5. Run the app and sign in: the device token is printed in the debug console as `FCM token: ...`, and the app sends it to the backend (`POST /api/v1/notifications/devices`).
 
-The config files are git-ignored. The backend does not send FCM pushes yet: the apps register for push, and sending is a later backend step.
+The config files are git-ignored. Every in-app notification is then also pushed to the person's phones: customers hear about their complaints (registered, engineer assigned, status, closed), engineers about a new or reassigned job, sales executives about a new or rescheduled visit and about their order requests. A push that arrives while the app is open shows at the bottom of the screen. When the person logs out, changes or resets their password, every session ends and the backend forgets their phones.
 
 ## Permissions
 
@@ -186,14 +163,26 @@ Each permission is explained in a dialog before the system asks for it.
 
 | Permission | App | When |
 | --- | --- | --- |
-| Location (while using the app) | Employee | One GPS fix at attendance check-in and check-out, at a field-visit check-in and at a service check-in. No background tracking. |
+| Location (while using the app) | Employee | A GPS fix at attendance check-in and check-out, at a field-visit check-in and at a service check-in, and the route while on duty (see below). Nothing after check-out. |
 | Camera | Both | Before taking a photo (receipt, payment proof, visit or service photo, warranty card) and before scanning a serial number |
 | Microphone | Employee | When the mic is tapped for Hindi / English voice-to-text notes. The phone's speech recognition turns speech into text; Eco Sor saves only the text. |
 | Notifications | Both | At first start, once Firebase is set up |
 
+## Route recording on duty (Employee app)
+
+From check-in to check-out the Employee app records the person's route, also with the screen off or another app open. Nothing is recorded before check-in or after check-out.
+
+- **Before the first check-in** the app explains route recording and asks the person to agree. The agreement is saved on the server and in the audit log; check-in does not go ahead without it.
+- **How:** a GPS point about every 30 seconds, through an Android foreground service with a notification ("Eco Sor: on duty"). It is started while the app is open, so "while in use" location permission is enough. Points less accurate than 100 m, or outside India (emulators, fake-GPS apps), are not saved.
+- **Upload:** points wait on the phone and go to `POST /api/v1/attendance/tracking/fixes` every minute, up to 100 at a time. Without internet they stay saved on the phone (also across restarts) and go out later. At check-out the app sends what is left first, then checks out; the server then saves the day's distance on the attendance record.
+- **Server rules** (shared with the field-agent app): points outside the shift are dropped, repeats are ignored, impossible jumps (over 150 km/h) and GPS jitter are filtered out, and a stay of 5 minutes or more within 120 m counts as a stop.
+- **Who sees it:** the person (Attendance screen: on or paused, last point, km today, points waiting), and HR, managers and admin on the web dashboard: **HR → Live tracking** (everyone on duty on a map, refreshed every 30 seconds) and the **Route** button on **HR → Attendance** (map, distance, stops, timeline). The Super Admin's console **Live tracking** page shows them too.
+- **If it stops:** when location is off, permission is removed or only "approximate" location is allowed, the app says so and offers **Open settings**. Some phones (Xiaomi, Oppo, Vivo, Realme, Samsung) stop background work to save battery: set **Settings → Apps → Eco Sor Employee → Battery → Unrestricted**, and do not swipe the app away while on duty. If the phone closes the app, recording resumes the next time it is opened, and the map shows the gap.
+
 ## Sign-in, session and offline behaviour
 
 - Sign in with the 10-digit mobile number and password. Each app accepts only its own roles: staff use the Employee app, customers the Eco Sor app; distributors and admins use the web dashboard and portal.
+- The platform owner decides per company which modules it has (Sales, Orders & payments, Service, HR, Field tracking). The Employee app hides the tiles and tabs of a module that is off (for example Attendance, Expenses and Leave when HR is off, which also stops route recording), and the server refuses those screens anyway. The customer app cannot be signed in to while Service is off, and the field-agent app while Field tracking is off.
 - The token is kept in the phone's secure storage (Android Keystore / iOS Keychain). The app signs out by itself when the token expires (`ECO_JWT_EXPIRES_IN` on the backend, 8 hours by default) or when the server rejects it (401).
 - Lists show a "No internet connection" state with **Try again**, and refresh with pull-to-refresh.
 - When a submit fails because the phone is offline, the form keeps what was entered. Pressing the button again sends the same `Idempotency-Key`, so new purchase requests, complaints, expense claims and call logs are never created twice. Photos already uploaded are not uploaded again. Repeated steps such as a check-in, a visit or service report, or a resubmission are recognised and not reported as errors.
@@ -212,7 +201,7 @@ cd ../eco_customer     && flutter analyze
 
 | Who | Bottom bar | Screens |
 | --- | --- | --- |
-| Every role | — | Splash · Sign in · Forgot password (WhatsApp code) · Home · Attendance (GPS check-in / check-out, work hours, history) · Expenses and New expense claim (receipt photo) · Leave and Apply for leave · Notifications · Profile (change password, logout) |
+| Every role | — | Splash · Sign in · Forgot password (WhatsApp code) · Home · Attendance (GPS check-in / check-out, work hours, route recording on duty, history) · Expenses and New expense claim (receipt photo) · Leave and Apply for leave · Notifications · Profile (change password, logout) |
 | Field Sales, Tele-Sales | Home · Visits · Orders · Profile | My distributors (call, log call with outcome and next follow-up, order) · Field visits (Today / Upcoming / Done) · Visit detail (GPS check-in on the visit day; report with Hindi / English voice-to-text, photos, product requirements, next follow-up) · Follow-ups · My orders · New purchase request (distributor → products and quantity → payment amount, method, date, UTR and proof photo → submit) · Request submitted · Request detail (order timeline, items, payment) · Correct and resubmit |
 | Field Support | Home · Tickets · Attendance · Profile | My tickets (All / New / In Progress / Today) · Ticket detail (customer, product, warranty, address with Google Maps, call / WhatsApp; GPS check-in; service update with diagnosis, action taken, voice notes, photos, outcome and further action; request customer OTP → enter OTP → complete) · Completed jobs |
 | Sales Manager, Support Manager, HR | Home · Attendance · Alerts · Profile | The common screens; their management work is on the web dashboard |
@@ -221,4 +210,4 @@ cd ../eco_customer     && flutter analyze
 
 Splash · Sign in · Create account (details → WhatsApp code → signed in) · Forgot password · Home (alerts bell, six tiles, recent request) · My products (All / Under warranty / Review pending / Not covered) · Register product (inverter or battery, model, serial number typed or scanned from the barcode / QR code, purchase date, dealer, warranty proof photo) · Scan serial number · Raise service request (product, issue type, description, photos, service address, contact; installation requests are not taken here) · Request submitted (complaint number) · My requests (All / Open / In Progress / Closed) · Request detail (timeline, engineer with call button, OTP step when the service is done, reopen) · Notifications · Support (call / WhatsApp) · Profile (change password, logout)
 
-Not in these apps, as agreed in the SRS: quotations / GST, installation, spare-part requests, AMC and continuous location tracking.
+Not in these apps, as agreed in the SRS: quotations / GST, installation, spare-part requests and AMC. Route recording on duty was added later at the company's request (see above).
