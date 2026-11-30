@@ -1,6 +1,7 @@
 import { Transform } from "class-transformer";
-import { IsEmail, IsIn, IsOptional, IsString, MaxLength, MinLength, ValidateIf } from "class-validator";
+import { ArrayUnique, IsArray, IsEmail, IsIn, IsOptional, IsString, MaxLength, MinLength, ValidateIf } from "class-validator";
 import { ADMIN_STATUSES } from "../../../super-admin/domain/super-admin.constants";
+import { COMPANY_MODULES } from "../../domain/company-modules";
 import { COMPANY_STATUSES } from "../../domain/platform.constants";
 
 const trim = ({ value }: { value: unknown }) => (typeof value === "string" ? value.trim() : value);
@@ -19,6 +20,9 @@ export class CreateCompanyDto {
   @Transform(trim) @IsEmail() @MaxLength(160) adminEmail!: string;
   /** Leave out to have a strong temporary password generated (returned once). */
   @IsOptional() @IsString() @MinLength(10) @MaxLength(128) adminPassword?: string;
+
+  /** The modules the company may use (sales, orders, service, hr, field_tracking). Leave out for all of them. */
+  @IsOptional() @IsArray() @ArrayUnique() @IsIn(COMPANY_MODULES as unknown as string[], { each: true }) modules?: string[];
 }
 
 export class UpdateCompanyDto {
@@ -30,6 +34,11 @@ export class UpdateCompanyDto {
   @IsOptional() @Transform(trim) @ValidateIf((o) => o.contactEmail !== "") @IsEmail() @MaxLength(160) contactEmail?: string;
   @IsOptional() @Transform(trim) @IsString() @MaxLength(20) contactPhone?: string;
   @IsOptional() @Transform(trim) @IsString() @MaxLength(1000) notes?: string;
+  /**
+   * Every module the company may use; one left out is switched off for its Super Admins and
+   * staff from their next request. Send [] to switch every module off.
+   */
+  @IsOptional() @IsArray() @ArrayUnique() @IsIn(COMPANY_MODULES as unknown as string[], { each: true }) modules?: string[];
 }
 
 export class CompanyQueryDto {

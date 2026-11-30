@@ -478,6 +478,62 @@ describe("Movement Tracking API on a fresh database (real Postgres)", () => {
     await signIn(bAgent);
   });
 
+  it("lets the platform owner switch a company's modules off and on; Field tracking off closes the lead pages and the field-agent app", async () => {
+    const ALL = ["sales", "orders", "service", "hr", "field_tracking"];
+    const bAgent = { phone: "9876500011", password: "Beta-Pass-12" };
+    const bAgentToken = await signIn(bAgent);
+    expect(ok(await asOwner(http().get(`/api/platform/companies/${companyBId}`))).body.data.modules).toEqual(ALL);
+
+    // Only known modules, and only the platform owner may change them.
+    await asOwner(http().put(`/api/platform/companies/${companyBId}`)).send({ modules: ["payroll"] }).expect(400);
+    await asAdminB(http().put(`/api/platform/companies/${companyBId}`)).send({ modules: [] }).expect(403);
+
+    const off = ok(await asOwner(http().put(`/api/platform/companies/${companyBId}`)).send({ modules: ["sales", "orders", "service", "hr"] }));
+    expect(off.body.data.modules).toEqual(["sales", "orders", "service", "hr"]);
+    expect(off.body.message).toMatch(/Modules updated/);
+
+    // The Super Admin is still signed in, sees which modules are on, and every Field tracking route is refused.
+    expect(ok(await asAdminB(http().get("/api/auth/me"))).body.data.company.modules).toEqual(["sales", "orders", "service", "hr"]);
+    const refused = await asAdminB(http().get("/api/lead-collection/admin/users"));
+    expect(refused.status).toBe(403);
+    expect(refused.body).toMatchObject({ code: "MODULE_DISABLED" });
+    expect(refused.body.message).toMatch(/Field tracking module is not enabled for your company/);
+    await asAdminB(http().get("/api/lead-collection/admin/leads")).expect(403);
+    await asAdminB(http().get("/api/lead-collection/admin/tracking/live")).expect(403);
+    // The company's field agents: an open session is refused at once (401, so the app signs out), and a new sign-in too.
+    const agentSession = await bearer(bAgentToken)(http().get("/api/lead-collection/agent/leads"));
+    expect(agentSession.status).toBe(401);
+    expect(agentSession.body).toMatchObject({ code: "MODULE_DISABLED" });
+    const agentLogin = await http().post("/api/lead-collection/auth/login").send(bAgent);
+    expect(agentLogin.status).toBe(401);
+    expect(agentLogin.body.message).toMatch(/Field tracking module is not enabled/);
+    // Another company is not touched.
+    ok(await asAdmin(http().get("/api/lead-collection/admin/users")));
+    ok(await asAgent(http().get("/api/lead-collection/agent/leads")));
+
+    // On again: the same sessions work, and nothing was deleted.
+    expect(ok(await asOwner(http().put(`/api/platform/companies/${companyBId}`)).send({ modules: ALL })).body.data.modules).toEqual(ALL);
+    expect(ok(await asAdminB(http().get("/api/lead-collection/admin/users"))).body.data.total).toBe(1);
+    ok(await bearer(bAgentToken)(http().get("/api/lead-collection/agent/leads")));
+    await signIn(bAgent);
+
+    // A new company can start with only the modules it pays for.
+    const gamma = ok(
+      await asOwner(http().post("/api/platform/companies")).send({
+        name: "Gamma Works",
+        adminName: "Gamma Admin",
+        adminEmail: "gamma-admin@example.test",
+        modules: ["hr"],
+      }),
+    );
+    expect(gamma.body.data.company.modules).toEqual(["hr"]);
+    const gammaAdmin = ok(
+      await http().post("/api/auth/login").send({ email: "gamma-admin@example.test", password: gamma.body.data.temporaryPassword }),
+    ).body.data;
+    expect(gammaAdmin.admin.company.modules).toEqual(["hr"]);
+    await bearer(gammaAdmin.token)(http().get("/api/lead-collection/admin/users")).expect(403);
+  });
+
   it("lets the platform owner add, suspend and reset a company's Super Admins", async () => {
     const added = ok(
       await asOwner(http().post(`/api/platform/companies/${companyBId}/admins`)).send({

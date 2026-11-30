@@ -13,6 +13,7 @@ import { InjectModel } from "../../../database/orm-nest";
 import type { Model } from "../../../database/orm";
 import { LEAD_CONNECTION } from "../../lead-collection/domain/lead-collection.constants";
 import { COMPANY_MODEL, COMPANY_SUSPENDED_MESSAGE } from "../../platform/domain/platform.constants";
+import { enabledModules } from "../../platform/domain/company-modules";
 import {
   ADMIN_TOKEN_SCOPE,
   ADMIN_USER_MODEL,
@@ -54,8 +55,10 @@ export class AdminAuthService implements OnApplicationBootstrap {
   /** The company a Super Admin runs (null for the platform owner, or when it no longer exists). */
   private async companyOf(admin: any): Promise<AdminCompanyView | null> {
     if (!admin?.companyId) return null;
-    const company = await this.companies.findById(admin.companyId).select("name status").lean<any>();
-    return company ? { id: String(company._id), name: company.name, status: company.status } : null;
+    const company = await this.companies.findById(admin.companyId).select("name status disabledModules").lean<any>();
+    return company
+      ? { id: String(company._id), name: company.name, status: company.status, modules: enabledModules(company.disabledModules) }
+      : null;
   }
 
   private view(admin: any, company: AdminCompanyView | null): AdminProfile {

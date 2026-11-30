@@ -1107,6 +1107,11 @@ export const REGISTRY: Registry = {
      "field": "updatedAt",
      "column": "updated_at",
      "kind": "date"
+    },
+    {
+     "field": "disabledModules",
+     "column": "disabled_modules",
+     "kind": "string[]"
     }
    ],
    "indexes": [
@@ -3774,6 +3779,57 @@ export const REGISTRY: Registry = {
      "field": "deliveryStatus",
      "column": "delivery_status",
      "kind": "string"
+    },
+    {
+     "field": "createdAt",
+     "column": "created_at",
+     "kind": "date"
+    },
+    {
+     "field": "updatedAt",
+     "column": "updated_at",
+     "kind": "date"
+    }
+   ],
+   "indexes": []
+  },
+  {
+   "database": "movement_tracking",
+   "collection": "push_devices",
+   "schema": "leads",
+   "table": "push_devices",
+   "idKind": "objectId",
+   "managedBy": "sql",
+   "columns": [
+    {
+     "field": "companyId",
+     "column": "company_id",
+     "kind": "string"
+    },
+    {
+     "field": "userId",
+     "column": "user_id",
+     "kind": "string"
+    },
+    {
+     "field": "token",
+     "column": "token",
+     "kind": "string"
+    },
+    {
+     "field": "platform",
+     "column": "platform",
+     "kind": "string"
+    },
+    {
+     "field": "app",
+     "column": "app",
+     "kind": "string"
+    },
+    {
+     "field": "lastSeenAt",
+     "column": "last_seen_at",
+     "kind": "date"
     },
     {
      "field": "createdAt",

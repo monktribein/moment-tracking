@@ -2,11 +2,13 @@ import { Body, Delete, Get, Headers, HttpCode, Param, Patch, Post, Put, Query } 
 import { ok, paged } from "../../../common/eco/http";
 import { IdParam } from "../../../common/eco/params";
 import type { Principal } from "../../rbac/domain/principal";
-import { Actor, Permissions } from "../../rbac/presentation/decorators";
+import { Actor, Permissions, RequireModule } from "../../rbac/presentation/decorators";
 import { EcoController } from "../../rbac/presentation/eco-controller.decorator";
 import { AttendanceService } from "../application/attendance.service";
 import { ExpensesLeavesService } from "../application/expenses-leaves.service";
 import { PayrollService } from "../application/payroll.service";
+import { RouteTrackingService } from "../application/route-tracking.service";
+import { RecordFixesDto, TrackingConsentDto } from "../../lead-collection/presentation/dtos/lead-tracking.dto";
 import {
   AdjustmentDto,
   AttendanceCorrectionDto,
@@ -29,9 +31,13 @@ import {
   UpdateHolidayDto,
 } from "./hr.dto";
 
+@RequireModule("hr")
 @EcoController("attendance", "Eco Sor - Attendance")
 export class AttendanceController {
-  constructor(private readonly attendance: AttendanceService) {}
+  constructor(
+    private readonly attendance: AttendanceService,
+    private readonly routes: RouteTrackingService,
+  ) {}
 
   @Post("check-in")
   @HttpCode(200)
@@ -73,8 +79,48 @@ export class AttendanceController {
   async correct(@Actor() actor: Principal, @Body() dto: AttendanceCorrectionDto) {
     return ok(await this.attendance.correct(actor, dto));
   }
+
+  // ------------------------------------------------- route recording on duty
+
+  /** The app's route recording: consent, whether to record now, and today's distance so far. */
+  @Get("tracking")
+  @Permissions("attendance.own")
+  async trackingStatus(@Actor() actor: Principal) {
+    return ok(await this.routes.status(actor));
+  }
+
+  /** Turns route recording on or off for the signed-in person (asked once before the first check-in). */
+  @Post("tracking/consent")
+  @HttpCode(200)
+  @Permissions("attendance.own")
+  async trackingConsent(@Actor() actor: Principal, @Body() dto: TrackingConsentDto) {
+    return ok(await this.routes.setConsent(actor, dto));
+  }
+
+  /** A batch of up to 100 route points from the phone. Points outside the shift are dropped; repeats are ignored. */
+  @Post("tracking/fixes")
+  @HttpCode(200)
+  @Permissions("attendance.own")
+  async trackingFixes(@Actor() actor: Principal, @Body() dto: RecordFixesDto) {
+    return ok(await this.routes.record(actor, dto));
+  }
+
+  /** Who is on duty now and where (HR, managers, admin). */
+  @Get("live")
+  @Permissions("attendance.view")
+  async live(@Actor() actor: Principal) {
+    return ok(await this.routes.live(actor));
+  }
+
+  /** One day's route with distance, stops and timeline: your own, or anyone's with attendance.view. */
+  @Get(":id/route")
+  @Permissions("attendance.own", "attendance.view")
+  async route(@Actor() actor: Principal, @Param() { id }: IdParam) {
+    return ok(await this.routes.route(actor, id));
+  }
 }
 
+@RequireModule("hr")
 @EcoController("holidays", "Eco Sor - Holidays")
 export class HolidaysController {
   constructor(private readonly attendance: AttendanceService) {}
@@ -104,6 +150,7 @@ export class HolidaysController {
   }
 }
 
+@RequireModule("hr")
 @EcoController("expenses", "Eco Sor - Expenses")
 export class ExpensesController {
   constructor(private readonly hr: ExpensesLeavesService) {}
@@ -144,6 +191,7 @@ export class ExpensesController {
   }
 }
 
+@RequireModule("hr")
 @EcoController("leaves", "Eco Sor - Leave")
 export class LeavesController {
   constructor(private readonly hr: ExpensesLeavesService) {}
@@ -176,6 +224,7 @@ export class LeavesController {
   }
 }
 
+@RequireModule("hr")
 @EcoController("payroll", "Eco Sor - Payroll")
 export class PayrollController {
   constructor(private readonly payroll: PayrollService) {}
@@ -218,6 +267,7 @@ export class PayrollController {
   }
 }
 
+@RequireModule("hr")
 @EcoController("settings", "Eco Sor - Settings")
 export class SettingsController {
   constructor(private readonly payroll: PayrollService) {}

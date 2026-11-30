@@ -16,6 +16,7 @@ Future<void> main() async {
         allowedRoles: {'customer'},
         wrongAppMessage: 'This app is for Eco Sor customers. Staff use the Eco Sor Employee app.',
         tokenKey: 'eco_customer_token',
+        app: 'customer',
       )),
     ],
     child: const EcoCustomerApp(),
@@ -30,6 +31,8 @@ class EcoCustomerApp extends ConsumerWidget {
     return MaterialApp.router(
       title: 'Eco Sor',
       debugShowCheckedModeBanner: false,
+      // A push that arrives while the app is open shows here.
+      scaffoldMessengerKey: ecoMessengerKey,
       theme: ecoTheme(),
       routerConfig: ref.watch(routerProvider),
     );

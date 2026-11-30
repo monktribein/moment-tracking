@@ -57,13 +57,32 @@ How companies are kept apart:
 - Suspending a company signs out its Super Admins and staff at once and blocks their sign-in until
   it is activated again. Nothing is deleted.
 
+Modules per company (companies pay for different parts):
+- The platform owner switches each module on or off per company: `sales` (distributors, visits,
+  follow-ups, calls), `orders` (purchase requests, payments, products, distributor portal),
+  `service` (complaints, customers, customer app), `hr` (attendance, route tracking, expenses,
+  leave, holidays, payroll) and `field_tracking` (the lead pages and the field-agent app). Dashboard,
+  employees, roles, reports of the modules that are on, notifications and the audit log are always on.
+- `PUT /api/platform/companies/:id` with `{ "modules": [...] }` lists every module the company may
+  use; `POST companies` takes the same list (leave it out for all). Stored as
+  `companies.disabled_modules` (migration 0012); NULL or empty means every module, so existing
+  companies keep everything.
+- It takes effect on the next request, without signing anyone out: a switched-off module answers
+  **403** with `"code": "MODULE_DISABLED"` for everyone in the company, the Super Admin too
+  (`@RequireModule(...)` on the `/api/v1` controllers; `FieldTrackingGuard` on
+  `/api/lead-collection/admin/*`). Distributors cannot sign in without `orders`, customers without
+  `service`, field agents without `field_tracking`. Nothing is deleted; switching it on again
+  restores access, open sessions included.
+- `GET /api/auth/me` (console) returns the company's `modules`, and `GET /api/v1/auth/me` returns
+  `modules`, so the dashboard and the apps show only what is on.
+
 Platform owner:
 - On first start, if no platform owner exists, one is created from `PLATFORM_OWNER_EMAIL`,
   `PLATFORM_OWNER_PASSWORD` and `PLATFORM_OWNER_NAME` in `.env`. Later edits to these never change
   the existing account. (`SUPER_ADMIN_*` settings are no longer used: Super Admins are created by
   the platform owner.)
 - Routes (platform owner token): `GET`/`POST companies`, `GET`/`PUT companies/:id`
-  (`{ name, status: "active" | "suspended", contactPerson, contactEmail, contactPhone, notes }`),
+  (`{ name, status: "active" | "suspended", contactPerson, contactEmail, contactPhone, notes, modules }`),
   `POST companies/:id/admins` (`{ name, email, password? }`), `PUT admins/:adminId`
   (`{ name, email, status }`), `POST admins/:adminId/reset-password` (`{ password? }`).
   `POST companies` takes `{ name, ..., adminName, adminEmail, adminPassword? }` and creates the
@@ -73,7 +92,7 @@ Platform owner:
 Sign-in (both kinds of admin):
 - `POST /api/auth/login` with `{ "email", "password" }` → `data.token` and `data.admin`, whose
   `role` is `platform_owner` or `super_admin`; a Super Admin's also carries `company`
-  (`{ id, name, status }`). Send the token as `Authorization: Bearer <token>`.
+  (`{ id, name, status, modules }`). Send the token as `Authorization: Bearer <token>`.
 - A Super Admin token gets 403 on `/api/platform/*`, and the platform owner's gets 403 on
   `/api/lead-collection/admin/*`.
 - Change the password after the first sign-in: `POST /api/auth/change-password` with
@@ -146,7 +165,9 @@ Distributors, purchase requests and payment verification, sales visits, customer
 - **Audit:** every state change calls `AuditService.log(...)` inside the same transaction; `audit_logs` is append-only (`GET /api/v1/audit-logs`, admin).
 - **Purchase requests:** state machine in `modules/purchases/domain/purchase-state.ts`. `Idempotency-Key` header on `POST /purchase-requests`; approval needs a verified payment and runs under a row lock; a verified UTR can never be allocated twice.
 - **Private files:** payment proofs and receipts go to private storage (`STORAGE_DRIVER=local|s3`) and are opened only through short-lived signed links (`GET /payments/:id/proof-url`, `GET /uploads/url`).
+- **Route recording on duty:** the Employee app sends its points to `POST /api/v1/attendance/tracking/fixes` (batches of up to 100) between check-in and check-out, after the person agrees once (`POST /attendance/tracking/consent`; `GET /attendance/tracking` gives consent, duty and today's km). It reuses the field-agent tracking (`LeadTrackingService`, exported by `LeadCollectionModule`): same `lead_location_pings` table, filters, duplicate guard and distance rules, so points outside the shift are dropped and repeats ignored. Check-out saves the day's `distance_km`. HR, managers and admin read `GET /attendance/live` and `GET /attendance/:id/route` (the person can read their own route).
 - **WhatsApp:** `WHATSAPP_PROVIDER=log|meta|interakt|gupshup` (credentials in env only). Every message is saved in `whatsapp_logs`; failures are retried up to 3 times every minute. One-time codes are never stored or logged and are never retried.
+- **Push notifications:** the Employee and customer apps register their Firebase (FCM) token after sign-in with `POST /api/v1/notifications/devices` (`{ token, platform: android|ios, app: employee|customer }`; table `push_devices`, migration 0013); a phone can take itself off with `POST /api/v1/notifications/devices/remove`. A logout, password change or password reset ends every session and forgets all of the person's phones. Every in-app notification is then also pushed to the person's phones (FCM HTTP v1 with a service account, no SDK) once `FCM_SERVICE_ACCOUNT` is set; without it nothing is sent, and tokens are still saved. A failed push is not retried (the in-app notification is there either way); tokens Firebase reports as gone are deleted. Who gets one: customers about their complaints, the creator of a purchase request about its progress, an engineer about a new or reassigned job (`job_assigned`), and a sales executive about a new or rescheduled visit (`visit_assigned`).
 - **Tests:** `npm test` (rules), `npm run test:pg` (`test/eco-flow.pg-spec.ts` runs the whole API on a real Postgres).
 
 ## Deploying (separate server)

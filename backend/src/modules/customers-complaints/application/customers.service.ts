@@ -12,6 +12,7 @@ import { categoryFitsProduct } from "../domain/complaint-state";
 import type { ComplaintQueryDto, CreateComplaintDto, CustomerProductDto, CustomerProductQueryDto, CustomerQueryDto, RegisterCustomerDto, WarrantyReviewDto } from "../presentation/customers.dto";
 import { assertCanSeeComplaint, complaintDetail, loadComplaint, logComplaintStatus } from "./complaint-ledger";
 import { checkIdempotencyKey, findIdempotent, rememberIdempotent } from "../../../common/eco/idempotency";
+import { enabledModules, moduleDisabled } from "../../platform/domain/company-modules";
 
 const SYSTEM = { id: "", name: "Customer registration" };
 
@@ -46,6 +47,9 @@ export class CustomersService {
   async register(dto: RegisterCustomerDto) {
     const mobile = this.accounts.mobile(dto.mobile);
     const companyId = await this.resolveCompany(dto.companyId);
+    // The customer app is part of the Service module.
+    const company = await this.sql.one<{ disabledModules: string[] | null }>(`SELECT disabled_modules FROM leads.companies WHERE id = $1`, [companyId]);
+    if (!enabledModules(company?.disabledModules).includes("service")) throw moduleDisabled("service");
     await this.rbac.ensureCompanyRoles(companyId);
     const customerId = await guarded(
       () =>

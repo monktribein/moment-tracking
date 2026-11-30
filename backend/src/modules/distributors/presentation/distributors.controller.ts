@@ -4,11 +4,12 @@ import { memoryStorage } from "multer";
 import { ok, paged } from "../../../common/eco/http";
 import { IdParam } from "../../../common/eco/params";
 import type { Principal } from "../../rbac/domain/principal";
-import { Actor, Permissions } from "../../rbac/presentation/decorators";
+import { Actor, Permissions, RequireModule } from "../../rbac/presentation/decorators";
 import { EcoController } from "../../rbac/presentation/eco-controller.decorator";
 import { DistributorsService, MAX_IMPORT_BYTES } from "../application/distributors.service";
 import { AssignExecutiveDto, CreateDistributorDto, DistributorQueryDto, ImportQueryDto, PortalAccessDto, UpdateDistributorDto } from "./distributors.dto";
 
+@RequireModule("sales", "orders")
 @EcoController("distributors", "Eco Sor - Distributors")
 export class DistributorsController {
   constructor(private readonly distributors: DistributorsService) {}

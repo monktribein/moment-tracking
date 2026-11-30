@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../api/api_client.dart';
 import '../api/token_store.dart';
+import '../util/push.dart';
 
 /// The signed-in user, as GET /api/v1/auth/me returns them.
 class EcoUser {
@@ -21,7 +22,15 @@ class EcoUser {
   String get companyName => ((raw['company'] as Map?)?['name'] as String?) ?? '';
   List<String> get permissions => ((raw['permissions'] as List?) ?? []).map((e) => e.toString()).toList();
 
+  /// The modules the company may use: sales, orders, service, hr, field_tracking. The platform
+  /// owner switches the rest off (the server refuses them). An older server sends no list: all on.
+  List<String> get modules => raw['modules'] is List
+      ? (raw['modules'] as List).map((e) => e.toString()).toList()
+      : const ['sales', 'orders', 'service', 'hr', 'field_tracking'];
+
   bool can(String permission) => permissions.contains('*') || permissions.contains(permission);
+
+  bool hasModule(String module) => modules.contains(module);
 }
 
 sealed class AuthState {
@@ -44,11 +53,14 @@ class SignedIn extends AuthState {
 
 /// Which roles may use this app, and what to tell everyone else. Each app overrides it.
 class AuthConfig {
-  const AuthConfig({required this.allowedRoles, required this.wrongAppMessage, this.tokenKey = 'eco_token'});
+  const AuthConfig({required this.allowedRoles, required this.wrongAppMessage, this.tokenKey = 'eco_token', this.app = 'employee'});
 
   final Set<String> allowedRoles;
   final String wrongAppMessage;
   final String tokenKey;
+
+  /// Which app this is when the phone registers for push: 'employee' or 'customer'.
+  final String app;
 }
 
 final authConfigProvider = Provider<AuthConfig>((ref) => throw UnimplementedError('Override authConfigProvider in main()'));
@@ -102,6 +114,8 @@ class AuthController extends StateNotifier<AuthState> {
     }
     _scheduleExpiry(token);
     state = SignedIn(me);
+    // This phone receives the person's notifications as push messages (when Firebase is set up).
+    unawaited(PushSetup.register(_api, app: _config.app));
   }
 
   /// [identifier] is the 10-digit mobile number (or email).
@@ -114,6 +128,7 @@ class AuthController extends StateNotifier<AuthState> {
     await _loadMe(token);
   }
 
+  /// The server ends every session of the person and forgets their phones for push.
   Future<void> logout() async {
     try {
       await _api.post('/v1/auth/logout');
@@ -144,6 +159,7 @@ class AuthController extends StateNotifier<AuthState> {
 
   Future<void> _end(String? message) async {
     _expiry?.cancel();
+    PushSetup.forget();
     await _api.tokens.clear();
     if (mounted) state = SignedOut(message);
   }
