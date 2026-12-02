@@ -1,13 +1,13 @@
 import { Injectable, Logger, type OnApplicationBootstrap } from "@nestjs/common";
 import { type Db, SqlService } from "../../../database/sql/sql.service";
-import { ALL_PERMISSIONS, DEFAULT_GRANTS, ECO_ROLES, GRANTS_VERSION, PERMISSIONS, ROLE_DEFS } from "../domain/rbac.constants";
+import { ALL_PERMISSIONS, DEFAULT_GRANTS, GRANTS_VERSION, INDUSTRY_ROLES, PERMISSIONS, ROLE_DEFS } from "../domain/rbac.constants";
 import type { Principal } from "../domain/principal";
-import { enabledModules } from "../../platform/domain/company-modules";
+import { enabledModules, industryOf } from "../../platform/domain/company-modules";
 
 const USER_SQL = `
   SELECT u.id, u.company_id, u.name, u.phone, u.email, u.status, u.is_active, u.token_version, u.password_hash, u.role_id,
          r.code AS role_code, r.name AS role_name, r.is_active AS role_active,
-         c.status AS company_status, c.name AS company_name, c.disabled_modules AS company_disabled_modules,
+         c.status AS company_status, c.name AS company_name, c.disabled_modules AS company_disabled_modules, c.industry AS company_industry,
          e.id AS employee_id, e.is_active AS employee_active,
          d.id AS distributor_id, d.is_active AS distributor_active, d.portal_access,
          cu.id AS customer_id, cu.mobile_verified, cu.name AS customer_name
@@ -36,6 +36,8 @@ export interface UserRow {
   companyName: string | null;
   /** companies.disabled_modules: null or empty = every module on. */
   companyDisabledModules: string[] | null;
+  /** companies.industry: null = marketing. */
+  companyIndustry: string | null;
   employeeId: string | null;
   employeeActive: boolean | null;
   distributorId: string | null;
@@ -52,7 +54,7 @@ export function inactiveReason(u: UserRow): string | null {
   if (u.companyStatus !== "active") return "This company is suspended.";
   if (u.roleActive === false) return "This role is disabled.";
   // The distributor portal is part of Orders & payments, the customer app of Service.
-  const modules = enabledModules(u.companyDisabledModules);
+  const modules = enabledModules(u.companyDisabledModules, u.companyIndustry);
   if (u.roleCode === "distributor" && !modules.includes("orders")) return "The distributor portal is not enabled for this company.";
   if (u.roleCode === "customer" && !modules.includes("service")) return "The customer app is not enabled for this company.";
   if (u.roleCode === "distributor" && !(u.distributorId && u.distributorActive && u.portalAccess)) return "Portal access is not active for this distributor.";
@@ -91,14 +93,16 @@ export class RbacService implements OnApplicationBootstrap {
   }
 
   /**
-   * Creates the nine roles for a company when missing and adds the default grants
+   * Creates the roles of the company's industry when missing and adds the default grants
    * once per GRANTS_VERSION (never removes or re-adds a grant an admin changed).
    */
   async ensureCompanyRoles(companyId: string): Promise<void> {
     if (this.ensured.has(companyId)) return;
     await this.sql.tx(async (db) => {
       await this.syncCatalogue(db);
-      for (const code of ECO_ROLES)
+      // Each industry has its own roles: a pharma company gets the field-force hierarchy (NSM ... MR), not tele-sales or engineers.
+      const company = await db.one<{ industry: string | null }>(`SELECT industry FROM leads.companies WHERE id = $1`, [companyId]);
+      for (const code of INDUSTRY_ROLES[industryOf(company?.industry)])
         await db.exec(`INSERT INTO leads.roles (company_id, code, name, description) VALUES ($1, $2, $3, $4) ON CONFLICT (company_id, code) DO NOTHING`, [companyId, code, ROLE_DEFS[code].name, ROLE_DEFS[code].description]);
       const setting = await db.one<{ value: number }>(`SELECT value FROM leads.system_settings WHERE company_id = $1 AND key = 'rbac.grants_version'`, [companyId]);
       if ((Number(setting?.value) || 0) >= GRANTS_VERSION) return;
@@ -153,7 +157,8 @@ export class RbacService implements OnApplicationBootstrap {
       email: u.email ?? "",
       phone: u.phone ?? "",
       permissions: await this.permissionsOf(u.roleId!),
-      modules: enabledModules(u.companyDisabledModules),
+      modules: enabledModules(u.companyDisabledModules, u.companyIndustry),
+      industry: industryOf(u.companyIndustry),
       employeeId: u.employeeId,
       distributorId: u.distributorId,
       customerId: u.customerId,
@@ -165,7 +170,7 @@ export class RbacService implements OnApplicationBootstrap {
    * created_by ...) point at lead_users, so the admin gets an inactive stand-in row with the
    * same id the first time they act. It cannot sign in anywhere.
    */
-  async principalForAdmin(admin: { id: string; name: string; email: string; companyId: string; companyDisabledModules?: string[] | null }): Promise<Principal> {
+  async principalForAdmin(admin: { id: string; name: string; email: string; companyId: string; companyDisabledModules?: string[] | null; companyIndustry?: string | null }): Promise<Principal> {
     await this.ensureCompanyRoles(admin.companyId);
     const role = await this.sql.one<{ id: string }>(`SELECT id FROM leads.roles WHERE company_id = $1 AND code = 'admin'`, [admin.companyId]);
     if (!this.shadows.has(admin.id)) {
@@ -187,7 +192,8 @@ export class RbacService implements OnApplicationBootstrap {
       phone: "",
       permissions: [ALL_PERMISSIONS],
       // Admin holds every permission, but only in the modules the company has.
-      modules: enabledModules(admin.companyDisabledModules),
+      modules: enabledModules(admin.companyDisabledModules, admin.companyIndustry),
+      industry: industryOf(admin.companyIndustry),
       employeeId: null,
       distributorId: null,
       customerId: null,

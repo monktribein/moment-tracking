@@ -25,8 +25,8 @@ export class FieldTrackingGuard implements CanActivate {
     const companyId = String(user?.companyId ?? "").trim();
     // No company: the controller refuses the account itself.
     if (!companyId) return true;
-    const company = await this.companies.findById(companyId).select("disabledModules").lean<any>();
-    if (!enabledModules(company?.disabledModules).includes("field_tracking")) throw moduleDisabled("field_tracking");
+    const company = await this.companies.findById(companyId).select("disabledModules industry").lean<any>();
+    if (!enabledModules(company?.disabledModules, company?.industry).includes("field_tracking")) throw moduleDisabled("field_tracking");
     return true;
   }
 }

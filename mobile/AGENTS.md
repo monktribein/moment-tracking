@@ -8,8 +8,9 @@ Everything in this folder is **Flutter (Dart)**. There is no Expo or React Nativ
 | Folder | App | Stack |
 | --- | --- | --- |
 | `./` (`lib/`, `test/`, `android/`, `ios/` at the root) | **Movement Tracking field-agent app**: phone sign-in, check-in / check-out, route recording on duty, leads with Hinglish voice notes | `provider`, `http`, `shared_preferences`, `geolocator` |
-| `eco_core/` | Package shared by the two Eco Sor apps: API client, sign-in and session, theme, widgets, push set-up | `dio`, `flutter_riverpod` |
+| `eco_core/` | Package shared by the Eco Sor apps: API client, sign-in and session, theme, widgets, push set-up | `dio`, `flutter_riverpod` |
 | `eco_employee/` | **Eco Sor Employee** (Android): attendance, expenses, leave, field sales and field support work | `flutter_riverpod`, `go_router`, `eco_core` |
+| `eco_pharma/` | **Eco Sor Pharma** (Android): pharma field force (doctors, chemists, stockists, GPS visits, DCR, tour plans, approvals) plus attendance, expenses, leave | `flutter_riverpod`, `go_router`, `eco_core` |
 | `eco_customer/` | **Eco Sor** customer app (Android and iOS) | `flutter_riverpod`, `go_router`, `eco_core` |
 
 The field-agent app calls `/api/lead-collection/*`; the Eco Sor apps call `/api/v1/*`. Both are
@@ -31,7 +32,8 @@ documented in `backend/README.md`. Setup, settings, builds and screens are in `R
 - Explain each permission (location, camera, microphone, notifications) in a dialog before the
   system asks for it.
 - The platform owner switches paid modules on and off per company (`sales`, `orders`, `service`,
-  `hr`, `field_tracking`). In the Eco Sor apps, hide a screen whose module is off
+  `hr`, `field_tracking`; for pharma companies `pharma_doctors`, `pharma_trade`, `pharma_products`,
+  `pharma_visits`, `pharma_dcr`, `pharma_tour_plans`, `hr`). In the Eco Sor apps, hide a screen whose module is off
   (`EcoUser.hasModule(...)`). The server refuses it anyway with 403 and `code: MODULE_DISABLED`
   (`ApiException.moduleDisabled`).
 - Use fake names, phone numbers and coordinates in tests and examples.
@@ -49,6 +51,7 @@ flutter build apk --release
 # Eco Sor apps
 cd eco_core     && flutter pub get && flutter analyze && flutter test
 cd ../eco_employee && flutter pub get && flutter analyze
+cd ../eco_pharma && flutter pub get && flutter analyze
 cd ../eco_customer && flutter pub get && flutter analyze
 flutter run --dart-define=API_URL=https://<backend>/api
 ```

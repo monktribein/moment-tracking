@@ -99,7 +99,7 @@ export default function App() {
     const viewer = viewerFromEco(user);
     const home = landingFor(viewer);
     return (
-      <Layout notifications nav={ecoNav(viewer, [{ to: "/my-account", label: "My account", icon: ACCOUNT_ICON, section: "Account" }])} userName={user.name} userLine={`${ROLE_NAMES[user.role]}${user.company ? ` · ${user.company.name}` : ""}`}>
+      <Layout notifications company={user.company} nav={ecoNav(viewer, [{ to: "/my-account", label: "My account", icon: ACCOUNT_ICON, section: "Account" }])} userName={user.name} userLine={`${ROLE_NAMES[user.role]}${user.company ? ` · ${user.company.name}` : ""}`}>
         <Routes>
           {ecoRoutes(viewer)}
           <Route path="/my-account" element={<EcoAccount user={user} />} />
@@ -122,13 +122,15 @@ export default function App() {
     );
 
   if (state.status === "admin") {
-    const viewer = SUPER_ADMIN_VIEWER(state.admin.name, state.admin.company?.modules);
-    // Field tracking (the lead pages) is a module too: when the platform owner switches it off, its pages go.
+    const viewer = SUPER_ADMIN_VIEWER(state.admin.name, state.admin.company?.modules, state.admin.company?.industry);
+    // Field tracking (the lead pages) is a module too: when the platform owner switches it off (or the
+    // company is a pharma one, which never has it), its pages go.
     const fieldTracking = hasMod(viewer, "field_tracking");
     const fieldNav = ADMIN_NAV.filter((n) => fieldTracking || n.to === "/account");
     return (
       <Layout
         notifications
+        company={state.admin.company}
         // The company Super Admin runs both: Eco Sor operations and the existing field tracking pages.
         nav={ecoNav(viewer, fieldNav.map((n, i) => ({ ...n, section: n.to === "/account" ? "Account" : i === 0 ? "Field tracking" : undefined })))}
         userName={state.admin.name || state.admin.email}
@@ -145,7 +147,7 @@ export default function App() {
               <Route path="/regions" element={<Regions />} />
             </>
           ) : (
-            <Route path="/" element={<Navigate to="/eco" replace />} />
+            <Route path="/" element={<Navigate to={landingFor(viewer)} replace />} />
           )}
           <Route path="/account" element={<Account />} />
           {ecoRoutes(viewer)}

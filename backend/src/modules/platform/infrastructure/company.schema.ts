@@ -1,5 +1,6 @@
 import { Schema } from "../../../database/orm";
 import { COMPANY_COLLECTION, COMPANY_STATUSES } from "../domain/platform.constants";
+import { INDUSTRIES } from "../domain/company-modules";
 
 /**
  * A customer company. Every staff account, lead, region, attendance row and GPS
@@ -19,6 +20,16 @@ export const CompanySchema = new Schema(
      * company-modules.ts). Empty or missing means every module is on.
      */
     disabledModules: { type: [String], default: [] },
+    /**
+     * What the company does (see company-modules.ts): "marketing" or "pharma". Chosen once
+     * when the company is created; missing on older rows, which read as "marketing".
+     */
+    industry: { type: String, enum: INDUSTRIES, default: "marketing", immutable: true },
+    /**
+     * The company's logo as a data: URL (PNG, JPEG or WEBP, at most LOGO_MAX_CHARS). Shown
+     * in the dashboard of the company's Super Admins and staff. "" means none.
+     */
+    logo: { type: String, default: "" },
     createdByAdminId: { type: String, immutable: true, default: "" },
     createdByAdminName: { type: String, immutable: true, default: "" },
   },

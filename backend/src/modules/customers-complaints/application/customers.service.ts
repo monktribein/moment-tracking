@@ -48,8 +48,8 @@ export class CustomersService {
     const mobile = this.accounts.mobile(dto.mobile);
     const companyId = await this.resolveCompany(dto.companyId);
     // The customer app is part of the Service module.
-    const company = await this.sql.one<{ disabledModules: string[] | null }>(`SELECT disabled_modules FROM leads.companies WHERE id = $1`, [companyId]);
-    if (!enabledModules(company?.disabledModules).includes("service")) throw moduleDisabled("service");
+    const company = await this.sql.one<{ disabledModules: string[] | null; industry: string | null }>(`SELECT disabled_modules, industry FROM leads.companies WHERE id = $1`, [companyId]);
+    if (!enabledModules(company?.disabledModules, company?.industry).includes("service")) throw moduleDisabled("service");
     await this.rbac.ensureCompanyRoles(companyId);
     const customerId = await guarded(
       () =>

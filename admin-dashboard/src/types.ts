@@ -1,5 +1,5 @@
 /** Shapes returned by the Movement Tracking API (only the fields the dashboard uses). */
-import type { ModuleKey } from "./modules";
+import type { Industry, ModuleKey } from "./modules";
 
 export type StaffRole = "field_agent" | "field_supervisor" | "lead_executive" | "document_verifier";
 export type StaffStatus = "active" | "suspended";
@@ -25,7 +25,7 @@ export interface AdminProfile {
   /** The company a Super Admin runs; null for the platform owner. */
   companyId: string | null;
   /** `modules`: what the company may use (see modules.ts); missing from an older server = every module. */
-  company: { id: string; name: string; status: string; modules?: string[] } | null;
+  company: { id: string; name: string; status: string; modules?: string[]; industry?: Industry; logo?: string } | null;
   lastLoginAt: string | null;
   createdAt?: string;
 }
@@ -48,6 +48,10 @@ export interface Company {
   notes: string;
   /** The modules the company may use; the platform owner switches the rest off. */
   modules: ModuleKey[];
+  /** What the company does; fixed at creation. */
+  industry?: Industry;
+  /** The logo as a data: URL, or "" for none. */
+  logo?: string;
   createdByAdminName: string;
   createdAt?: string;
   updatedAt?: string;

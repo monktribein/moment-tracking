@@ -1,3 +1,5 @@
+import type { Industry } from "../../platform/domain/company-modules";
+
 /** Who is calling: the signed-in Eco Sor user (or a company Super Admin acting as the `admin` role). */
 export interface Principal {
   /** lead_users.id: valid in every actor / created_by column. For a Super Admin it is the admin's id. */
@@ -12,6 +14,8 @@ export interface Principal {
   permissions: string[];
   /** The modules the company may use (the platform owner switches the rest off). */
   modules: string[];
+  /** What the company does (marketing or pharma); decides its modules and roles. */
+  industry: Industry;
   employeeId: string | null;
   distributorId: string | null;
   customerId: string | null;

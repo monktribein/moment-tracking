@@ -2,7 +2,7 @@ import { useState, type FormEvent } from "react";
 import { useSearchParams } from "react-router-dom";
 import { KeyRound, Pencil, Plus, Search, UserCheck, UserX } from "lucide-react";
 import { eco, type Row } from "../../eco/api";
-import { EMPLOYEE_ROLES, ROLE_NAMES } from "../../eco/access";
+import { EMPLOYEE_ROLES_BY_INDUSTRY, ROLE_NAMES } from "../../eco/access";
 import { inDate, inr } from "../../eco/format";
 import { DataTable, ReasonModal, StatusBadge, TempPasswordModal, useAction, usePaged } from "../../eco/ui";
 import { useViewer } from "../../eco/viewer";
@@ -58,7 +58,7 @@ export default function Employees() {
             </div>
             <select value={role} onChange={(e) => (setRole(e.target.value), list.setPage(1))} aria-label="Role">
               <option value="">All roles</option>
-              {EMPLOYEE_ROLES.map((r) => (
+              {EMPLOYEE_ROLES_BY_INDUSTRY[viewer.industry].map((r) => (
                 <option key={r} value={r}>
                   {ROLE_NAMES[r]}
                 </option>
@@ -156,11 +156,13 @@ function EmployeeForm({
   onClose: () => void;
   onSaved: (result: { employee: Row; temporaryPassword?: string }) => void;
 }) {
+  // A pharma company has the field-force roles (NSM ... MR); a marketing one the sales and service roles.
+  const roles = EMPLOYEE_ROLES_BY_INDUSTRY[useViewer().industry];
   const [f, setF] = useState({
     name: employee?.name ?? "",
     mobile: employee?.mobile ?? "",
     email: employee?.email ?? "",
-    roleCode: employee?.role ?? "sales_manager",
+    roleCode: employee?.role ?? (roles.includes("mr") ? "mr" : "sales_manager"),
     managerId: employee?.managerId ?? "",
     designation: employee?.designation ?? "",
     department: employee?.department ?? "",
@@ -223,7 +225,7 @@ function EmployeeForm({
           <Field label="Role" required hint={canChangeRole ? "Decides what they can see and do." : "Only the Super Admin changes roles."}>
             {(id) => (
               <select id={id} value={f.roleCode} disabled={!canChangeRole} onChange={(e) => set("roleCode", e.target.value)}>
-                {EMPLOYEE_ROLES.map((r) => (
+                {roles.map((r) => (
                   <option key={r} value={r}>
                     {ROLE_NAMES[r]}
                   </option>

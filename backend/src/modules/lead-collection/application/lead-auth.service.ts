@@ -75,11 +75,11 @@ export class LeadAuthService {
     if (!user.createdByAdminId?.trim() || !user.companyId?.trim()) throw invalid;
     // Suspending a company also bumps every staff tokenVersion, so sessions
     // already open end too; this stops new sign-ins while it stays suspended.
-    const company = await this.companies.findById(user.companyId).select("status disabledModules").lean<any>();
+    const company = await this.companies.findById(user.companyId).select("status disabledModules industry").lean<any>();
     if (!company) throw invalid;
     if (company.status !== "active") throw new UnauthorizedException(COMPANY_SUSPENDED_MESSAGE);
     // This app is the Field tracking module; the platform owner may have switched it off.
-    if (!enabledModules(company.disabledModules).includes("field_tracking"))
+    if (!enabledModules(company.disabledModules, company.industry).includes("field_tracking"))
       throw new UnauthorizedException(moduleDisabledMessage(["field_tracking"]));
     if (!user.state?.trim() || !user.district?.trim())
       throw new UnauthorizedException(
@@ -146,8 +146,8 @@ export class LeadAuthService {
     // Switching Field tracking off takes effect on the next request. The whole app is that module,
     // so the session is refused (401: the app signs out and sign-in shows why). It works again,
     // with the same token, once the module is back on.
-    const company = await this.companies.findById(user.companyId).select("disabledModules").lean<any>();
-    if (!enabledModules(company?.disabledModules).includes("field_tracking"))
+    const company = await this.companies.findById(user.companyId).select("disabledModules industry").lean<any>();
+    if (!enabledModules(company?.disabledModules, company?.industry).includes("field_tracking"))
       throw new UnauthorizedException({ message: moduleDisabledMessage(["field_tracking"]), code: MODULE_DISABLED_CODE });
 
     return this.toAuthenticated(user);
