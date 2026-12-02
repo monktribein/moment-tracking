@@ -6,6 +6,7 @@ Everything in this folder is Flutter (Dart). There is no Expo or React Native ap
 | --- | --- | --- |
 | `./` (`lib/`, `test/`, `android/`, `ios/`) | **Movement Tracking** field-agent app | Field agents |
 | `eco_employee/` | **Eco Sor Employee** (Android) | Every Eco Sor staff member |
+| `eco_pharma/` | **Eco Sor Pharma** (Android) | Medical representatives and their managers in pharma companies |
 | `eco_customer/` | **Eco Sor** (Android and iOS) | Customers |
 | `eco_core/` | Package shared by the two Eco Sor apps | — |
 
@@ -71,6 +72,7 @@ Two Flutter apps for the Eco Sor Business Operations Platform live next to the f
 | --- | --- | --- |
 | `eco_core/` | Shared package: API client, sign-in and session, theme, widgets, common screens, helpers | — |
 | `eco_employee/` | **Eco Sor Employee**: every staff member (attendance, expenses, leave), plus Field Sales and Field Support work | Android (`com.ecosor.employee`) |
+| `eco_pharma/` | **Eco Sor Pharma**: the field force of pharma companies (MR, ASM, RSM, ZSM, NSM, HR): doctors, chemists, stockists, GPS visits, Daily Call Reports, tour plans, approvals, plus attendance, expenses and leave | Android (`com.ecosor.pharma`) |
 | `eco_customer/` | **Eco Sor**: customers register products, raise service requests and track them | Android and iOS (`com.ecosor.customer`) |
 
 The field-agent tracking app at the root of `mobile/` (`lib/`, `android/`, `ios/`, ...) is separate and unchanged. `mobile/analysis_options.yaml` excludes the three Eco Sor folders, so `flutter analyze` run in `mobile/` still checks only the field-agent app.
@@ -86,6 +88,7 @@ The field-agent tracking app at the root of `mobile/` (`lib/`, `android/`, `ios/
 ```bash
 cd mobile/eco_core     && flutter pub get
 cd ../eco_employee     && flutter pub get
+cd ../eco_pharma       && flutter pub get
 cd ../eco_customer     && flutter pub get
 ```
 
@@ -108,6 +111,9 @@ flutter run --dart-define=API_URL=https://api.example.com/api
 
 cd mobile/eco_customer
 flutter run --dart-define=API_URL=https://api.example.com/api --dart-define=SUPPORT_PHONE=919876543210
+
+cd mobile/eco_pharma
+flutter run --dart-define=API_URL=https://api.example.com/api
 ```
 
 On a real phone, `API_URL` must be an address the phone can reach (your computer's LAN IP, or the deployed backend).
@@ -149,7 +155,7 @@ dart run flutter_native_splash:create
 
 The apps start Firebase Cloud Messaging only when its config files are present. Without them the apps work normally: in-app notifications and WhatsApp messages still arrive, there are just no push notifications.
 
-1. In the Firebase console, create a project and add the apps: Android `com.ecosor.employee`, Android `com.ecosor.customer`, iOS `com.ecosor.customer`.
+1. In the Firebase console, create a project and add the apps: Android `com.ecosor.employee`, Android `com.ecosor.pharma`, Android `com.ecosor.customer`, iOS `com.ecosor.customer`.
 2. Android: put each app's `google-services.json` in `<app>/android/app/`. Add the Google services Gradle plugin (`com.google.gms.google-services`, at the version the Firebase console shows): with `apply false` in `android/settings.gradle.kts` under `plugins { }`, and applied in `android/app/build.gradle.kts` under `plugins { }`.
 3. iOS: add `GoogleService-Info.plist` to `ios/Runner/` through Xcode (so it is part of the Runner target), turn on the **Push Notifications** capability, and upload an APNs key in the Firebase project settings. Background "remote notifications" is already set in `Info.plist`.
 4. On the backend, set `FCM_SERVICE_ACCOUNT` to the project's service account key (Firebase console → Project settings → Service accounts → **Generate new private key**; paste the JSON on one line, or base64-encode it) and restart it. Its log then says `Push notifications are on (Firebase project ...)`.
@@ -192,6 +198,7 @@ From check-in to check-out the Employee app records the person's route, also wit
 ```bash
 cd mobile/eco_core     && flutter analyze && flutter test
 cd ../eco_employee     && flutter analyze
+cd ../eco_pharma       && flutter analyze
 cd ../eco_customer     && flutter analyze
 ```
 
@@ -205,6 +212,14 @@ cd ../eco_customer     && flutter analyze
 | Field Sales, Tele-Sales | Home · Visits · Orders · Profile | My distributors (call, log call with outcome and next follow-up, order) · Field visits (Today / Upcoming / Done) · Visit detail (GPS check-in on the visit day; report with Hindi / English voice-to-text, photos, product requirements, next follow-up) · Follow-ups · My orders · New purchase request (distributor → products and quantity → payment amount, method, date, UTR and proof photo → submit) · Request submitted · Request detail (order timeline, items, payment) · Correct and resubmit |
 | Field Support | Home · Tickets · Attendance · Profile | My tickets (All / New / In Progress / Today) · Ticket detail (customer, product, warranty, address with Google Maps, call / WhatsApp; GPS check-in; service update with diagnosis, action taken, voice notes, photos, outcome and further action; request customer OTP → enter OTP → complete) · Completed jobs |
 | Sales Manager, Support Manager, HR | Home · Attendance · Alerts · Profile | The common screens; their management work is on the web dashboard |
+
+**Eco Sor Pharma** (Android). Only staff of companies whose type is Pharmaceutical can sign in; marketing companies' staff are sent to Eco Sor Employee, and the other way round. Each tab and tile follows the modules the platform owner ticked for the company.
+
+| Who | Bottom bar | Screens |
+| --- | --- | --- |
+| Every role | Home · (Visits · Doctors · DCR, when ticked) · Profile | Splash · Sign in · Forgot password · Home (company logo, today's calls, doctor coverage, tiles) · Attendance with route recording · Expenses · Leave · Notifications · Profile |
+| MR (and managers for their own field work) | | Doctors / Chemists / Stockists (search, add, detail with call, directions and visit history) · Record visit (GPS taken on save; products detailed, samples, joint working, feedback, follow-up; safe to retry offline) · My visits by day · Daily Call Report (the day's calls from the visits, work type, area, remarks, submit; history) · Tour plan (this and next month, plan each day, save, submit, planned against actual) |
+| ASM, RSM, ZSM, NSM | | Approvals: team DCRs (with that day's visits) and tour plans: approve or return with a note |
 
 **Eco Sor** (customer app, Android and iOS)
 

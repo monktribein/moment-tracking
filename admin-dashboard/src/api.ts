@@ -20,7 +20,7 @@ import type {
   TrackingConsent,
   TrackingDay,
 } from "./types";
-import type { ModuleKey } from "./modules";
+import type { Industry, ModuleKey } from "./modules";
 
 /** The backend API base URL, e.g. http://localhost:5100/api (set VITE_API_URL to change it). */
 export const API_URL = String(import.meta.env.VITE_API_URL || "http://localhost:5100/api").replace(/\/+$/, "");
@@ -312,10 +312,14 @@ export interface CompanyInput {
   notes?: string;
   /** Every module the company may use; one left out is switched off for its Super Admins and staff. */
   modules?: ModuleKey[];
+  /** The logo as a data: URL (PNG, JPEG or WEBP); "" removes it. */
+  logo?: string;
 }
 
 export interface NewCompanyInput extends CompanyInput {
   name: string;
+  /** "marketing" (default) or "pharma"; cannot be changed later. */
+  industry?: Industry;
   adminName: string;
   adminEmail: string;
   adminPassword?: string;

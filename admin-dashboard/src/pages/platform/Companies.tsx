@@ -1,10 +1,10 @@
 import { useMemo, useState, type FormEvent } from "react";
-import { Building2, ClipboardList, Copy, KeyRound, Plus, Power, RefreshCw, Search, Settings2, UserPlus, Users } from "lucide-react";
+import { Building2, ClipboardList, Copy, ImagePlus, KeyRound, Plus, Power, RefreshCw, Search, Settings2, Trash2, UserPlus, Users } from "lucide-react";
 import { platformApi, type CompanyInput } from "../../api";
 import { Badge, Button, Drawer, Empty, ErrorBox, Field, Modal, PageHeader, Spinner, StatCard, errorText, useFeedback } from "../../components/ui";
 import { fmtDate, fmtDateTime, generatePassword } from "../../format";
 import { useAsync } from "../../hooks";
-import { ALL_MODULES, MODULES, moduleLabel, type ModuleKey } from "../../modules";
+import { INDUSTRIES, industryLabel, moduleLabel, modulesFor, toggleModules, type Industry, type ModuleKey } from "../../modules";
 import type { Company, CompanyAdmin, CompanyDetail } from "../../types";
 
 /** Sign-in details to show once (the password is never shown again). */
@@ -23,14 +23,94 @@ function CompanyStatus({ status }: { status: string }) {
   return status === "active" ? <Badge tone="green">Active</Badge> : <Badge tone="red">Suspended</Badge>;
 }
 
-/** How many of the paid modules a company has, with their names on hover. */
-function ModulesBadge({ modules }: { modules: string[] }) {
+/** The module keys a company of this industry can have. */
+const keysFor = (industry: Industry | string | undefined): ModuleKey[] => modulesFor(industry).map((m) => m.key);
+
+/** How many of its industry's paid modules a company has, with their names on hover. */
+function ModulesBadge({ modules, industry }: { modules: string[]; industry?: Industry }) {
+  const all = keysFor(industry);
   const names = modules.map(moduleLabel).join(", ") || "No modules";
-  if (modules.length === MODULES.length) return <Badge tone="green" title={names}>All {MODULES.length}</Badge>;
+  if (all.every((m) => modules.includes(m))) return <Badge tone="green" title={names}>All {all.length}</Badge>;
   return (
     <Badge tone={modules.length ? "amber" : "red"} title={names}>
-      {modules.length} of {MODULES.length}
+      {modules.length} of {all.length}
     </Badge>
+  );
+}
+
+/** Marketing or pharma, as a small badge. */
+function IndustryBadge({ industry }: { industry?: Industry }) {
+  return industry === "pharma" ? <Badge tone="violet">Pharma</Badge> : <Badge tone="blue">Marketing</Badge>;
+}
+
+/** The longest side of a stored logo, in pixels: big enough for the sidebar, small enough to store inline. */
+const LOGO_PX = 256;
+const LOGO_MAX_CHARS = 300_000;
+
+/** Reads an image file and shrinks it to a PNG data: URL the API accepts. */
+async function readLogo(file: File): Promise<string> {
+  if (!["image/png", "image/jpeg", "image/webp"].includes(file.type)) throw new Error("Choose a PNG, JPG or WEBP image.");
+  if (file.size > 5 * 1024 * 1024) throw new Error("The image is larger than 5 MB.");
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const i = new Image();
+      i.onload = () => resolve(i);
+      i.onerror = () => reject(new Error("That file could not be read as an image."));
+      i.src = url;
+    });
+    const scale = Math.min(1, LOGO_PX / Math.max(img.naturalWidth, img.naturalHeight));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+    canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+    canvas.getContext("2d")!.drawImage(img, 0, 0, canvas.width, canvas.height);
+    let data = canvas.toDataURL("image/png");
+    if (data.length > LOGO_MAX_CHARS) data = canvas.toDataURL("image/webp", 0.85);
+    // A browser without WEBP encoding returns PNG again; JPEG is the last resort.
+    if (data.length > LOGO_MAX_CHARS || !/^data:image\/(png|webp);/.test(data)) data = canvas.toDataURL("image/jpeg", 0.85);
+    if (data.length > LOGO_MAX_CHARS) throw new Error("The logo is too detailed to store. Try a simpler image.");
+    return data;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+/** Pick, preview and remove a logo. `value` is a data: URL or "". */
+function LogoPicker({ value, onChange, busy }: { value: string; onChange: (logo: string) => void; busy?: boolean }) {
+  const [error, setError] = useState("");
+  return (
+    <div className="stack">
+      {value ? <img className="logo-preview" src={value} alt="Company logo" /> : <span className="muted small">No logo yet: the dashboard shows the Eco Sor name.</span>}
+      <div className="inline-gap">
+        <label className={`btn btn-secondary btn-sm`} style={{ width: "fit-content" }}>
+          <ImagePlus size={15} /> {value ? "Replace logo" : "Choose logo"}
+          <input
+            type="file"
+            accept="image/png,image/jpeg,image/webp"
+            hidden
+            disabled={busy}
+            onChange={async (e) => {
+              const file = e.target.files?.[0];
+              e.target.value = "";
+              if (!file) return;
+              setError("");
+              try {
+                onChange(await readLogo(file));
+              } catch (err) {
+                setError((err as Error).message);
+              }
+            }}
+          />
+        </label>
+        {value && (
+          <Button size="sm" icon={<Trash2 size={14} />} disabled={busy} onClick={() => onChange("")}>
+            Remove
+          </Button>
+        )}
+      </div>
+      {error && <span className="field-error">{error}</span>}
+      <span className="field-hint">PNG, JPG or WEBP. It is shrunk to {LOGO_PX} px and shown in the sidebar for the company's Super Admins and staff.</span>
+    </div>
   );
 }
 
@@ -41,16 +121,19 @@ function ModulePicks({
   busy,
   disabled,
   columns = 1,
+  industry,
 }: {
   value: string[];
   onToggle: (key: ModuleKey, on: boolean) => void;
   busy?: ModuleKey | null;
   disabled?: boolean;
   columns?: 1 | 2;
+  /** Only this industry's modules are offered. */
+  industry?: Industry;
 }) {
   return (
     <div className={`module-picks${columns === 2 ? " two" : ""}`}>
-      {MODULES.map((m) => {
+      {modulesFor(industry).map((m) => {
         const on = value.includes(m.key);
         return (
           <label key={m.key} className={`module-pick${on ? "" : " is-off"}${busy === m.key ? " is-busy" : ""}`}>
@@ -201,8 +284,15 @@ export default function Companies() {
                   // Clicking a company opens its details: modules, Super Admins, totals.
                   <tr key={c.id} className="clickable" onClick={() => setOpenId(c.id)}>
                     <td>
-                      <div className="cell-title">{c.name}</div>
-                      <div className="cell-sub">{[c.contactPerson, c.contactPhone, c.contactEmail].filter(Boolean).join(" · ") || "—"}</div>
+                      <div className="inline-gap">
+                        {c.logo && <img className="company-cell-logo" src={c.logo} alt="" />}
+                        <div>
+                          <div className="cell-title inline-gap">
+                            {c.name} <IndustryBadge industry={c.industry} />
+                          </div>
+                          <div className="cell-sub">{[c.contactPerson, c.contactPhone, c.contactEmail].filter(Boolean).join(" · ") || "—"}</div>
+                        </div>
+                      </div>
                     </td>
                     <td className="num">{c.counts.superAdmins}</td>
                     <td className="num" title={`${c.counts.activeStaff} active`}>
@@ -210,7 +300,7 @@ export default function Companies() {
                     </td>
                     <td className="num">{c.counts.leads}</td>
                     <td>
-                      <ModulesBadge modules={c.modules ?? ALL_MODULES} />
+                      <ModulesBadge modules={c.modules ?? keysFor(c.industry)} industry={c.industry} />
                     </td>
                     <td className="nowrap">{fmtDate(c.createdAt)}</td>
                     <td>
@@ -341,8 +431,15 @@ function CreateCompany({
     adminEmail: "",
     adminPassword: generatePassword(14),
   });
-  // Every module to start with; untick the ones this company does not pay for.
-  const [modules, setModules] = useState<ModuleKey[]>(ALL_MODULES);
+  // What the company does decides which modules it can have; it cannot be changed later.
+  const [industry, setIndustry] = useState<Industry>("marketing");
+  // Every module of its industry to start with; untick the ones this company does not pay for.
+  const [modules, setModules] = useState<ModuleKey[]>(keysFor("marketing"));
+  const [logo, setLogo] = useState("");
+  const pickIndustry = (next: Industry) => {
+    setIndustry(next);
+    setModules(keysFor(next));
+  };
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -371,7 +468,9 @@ function CreateCompany({
         adminName: f.adminName.trim(),
         adminEmail: f.adminEmail.trim(),
         adminPassword: f.adminPassword,
+        industry,
         modules,
+        ...(logo ? { logo } : {}),
       });
       onCreated(result.company, result.admin, f.adminPassword);
     } catch (err) {
@@ -395,10 +494,27 @@ function CreateCompany({
       }
     >
       <form id="company-form" className="form" onSubmit={submit} noValidate>
+        <h3 className="form-section">Type of company</h3>
+        <p className="muted small">Decides the menus, modules and roles its Super Admin and staff get. It cannot be changed after the company is created.</p>
+        <div className="module-picks two">
+          {INDUSTRIES.map((i) => (
+            <label key={i.key} className={`module-pick${industry === i.key ? "" : " is-off"}`}>
+              <input type="radio" name="industry" checked={industry === i.key} onChange={() => pickIndustry(i.key)} />
+              <span className="module-main">
+                <span className="cell-title">{i.label}</span>
+                <span className="cell-sub" style={{ display: "block" }}>
+                  {i.description}
+                </span>
+              </span>
+            </label>
+          ))}
+        </div>
+
         <h3 className="form-section">Company</h3>
         <Field label="Company name" required error={errors.name}>
           {(id) => <input id={id} value={f.name} onChange={(e) => set("name", e.target.value)} autoFocus />}
         </Field>
+        <Field label="Logo">{() => <LogoPicker value={logo} onChange={setLogo} />}</Field>
         <div className="grid-2">
           <Field label="Contact person">
             {(id) => <input id={id} value={f.contactPerson} onChange={(e) => set("contactPerson", e.target.value)} />}
@@ -421,8 +537,9 @@ function CreateCompany({
         </p>
         <ModulePicks
           columns={2}
+          industry={industry}
           value={modules}
-          onToggle={(key, on) => setModules((cur) => ALL_MODULES.filter((m) => (m === key ? on : cur.includes(m))))}
+          onToggle={(key, on) => setModules((cur) => toggleModules(cur, key, on, industry))}
         />
 
         <h3 className="form-section">Super Admin</h3>
@@ -463,6 +580,7 @@ function CompanyDrawer({
   const [resetting, setResetting] = useState<CompanyAdmin | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [moduleBusy, setModuleBusy] = useState<ModuleKey | null>(null);
+  const [logoBusy, setLogoBusy] = useState(false);
 
   const company = data.data;
   const f: CompanyInput = form ?? {
@@ -506,12 +624,16 @@ function CompanyDrawer({
   const toggleModule = async (key: ModuleKey, on: boolean) => {
     if (!company || moduleBusy) return;
     const label = moduleLabel(key);
-    const current = company.modules ?? ALL_MODULES;
+    const current = company.modules ?? keysFor(company.industry);
+    // Dependencies move together: Daily Call Reports goes with Field visits; ticking it brings Visits back.
+    const next = toggleModules(current, key, on, company.industry);
+    const alsoOff = current.filter((m) => m !== key && !next.includes(m)).map(moduleLabel);
+    const alsoOn = next.filter((m) => m !== key && !current.includes(m)).map(moduleLabel);
     if (
       !on &&
       !(await confirm({
         title: `Switch off ${label} for ${company.name}?`,
-        message: `Its Super Admins and staff lose ${label} at once: the pages leave their menu and the server refuses every ${label} request, in the dashboard and in the apps. Nothing is deleted. Switch it on again to give the access back.`,
+        message: `Its Super Admins and staff lose ${label} at once: the pages leave their menu and the server refuses every ${label} request, in the dashboard and in the apps.${alsoOff.length ? ` ${alsoOff.join(" and ")} cannot work without it and switch off too.` : ""} Nothing is deleted. Switch it on again to give the access back.`,
         confirmLabel: `Switch off ${label}`,
         danger: true,
       }))
@@ -519,16 +641,30 @@ function CompanyDrawer({
       return;
     setModuleBusy(key);
     try {
-      const saved = await platformApi.updateCompany(company.id, {
-        modules: ALL_MODULES.filter((m) => (m === key ? on : current.includes(m))),
-      });
+      const saved = await platformApi.updateCompany(company.id, { modules: next });
       setDetail(saved);
       onChanged(saved);
-      toast(on ? `${label} switched on for ${company.name}` : `${label} switched off for ${company.name}`);
+      toast(on ? `${[label, ...alsoOn].join(", ")} switched on for ${company.name}` : `${[label, ...alsoOff].join(", ")} switched off for ${company.name}`);
     } catch (err) {
       toast(errorText(err), "error");
     } finally {
       setModuleBusy(null);
+    }
+  };
+
+  /** Saves the logo at once; the company's dashboards show it from their next page load. */
+  const saveLogo = async (logo: string) => {
+    if (!company) return;
+    setLogoBusy(true);
+    try {
+      const saved = await platformApi.updateCompany(company.id, { logo });
+      setDetail(saved);
+      onChanged(saved);
+      toast(logo ? "Logo saved" : "Logo removed");
+    } catch (err) {
+      toast(errorText(err), "error");
+    } finally {
+      setLogoBusy(false);
     }
   };
 
@@ -570,14 +706,25 @@ function CompanyDrawer({
         <>
           <section className="card">
             <div className="card-head">
+              <h2>Type and logo</h2>
+              <IndustryBadge industry={company.industry} />
+            </div>
+            <p className="muted small">
+              {industryLabel(company.industry)} company. The type was chosen when the company was created and cannot be changed.
+            </p>
+            <LogoPicker value={company.logo ?? ""} onChange={saveLogo} busy={logoBusy} />
+          </section>
+
+          <section className="card">
+            <div className="card-head">
               <h2>Modules</h2>
-              <ModulesBadge modules={company.modules ?? ALL_MODULES} />
+              <ModulesBadge modules={company.modules ?? keysFor(company.industry)} industry={company.industry} />
             </div>
             <p className="muted small">
               Tick the modules this company pays for. Unticking one takes it away from the company&apos;s Super Admins and staff at once;
               ticking it again gives it back with all its data. Dashboard, employees, reports and the audit log are always included.
             </p>
-            <ModulePicks value={company.modules ?? ALL_MODULES} onToggle={toggleModule} busy={moduleBusy} disabled={moduleBusy !== null} />
+            <ModulePicks industry={company.industry} value={company.modules ?? keysFor(company.industry)} onToggle={toggleModule} busy={moduleBusy} disabled={moduleBusy !== null} />
           </section>
 
           <section className="card">

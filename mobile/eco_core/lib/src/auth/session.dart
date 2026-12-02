@@ -20,6 +20,12 @@ class EcoUser {
   String? get employeeId => raw['employeeId'] as String?;
   String? get customerId => raw['customerId'] as String?;
   String get companyName => ((raw['company'] as Map?)?['name'] as String?) ?? '';
+
+  /// What the company does: 'marketing' or 'pharma' (an older server sends nothing: marketing).
+  String get industry => (raw['industry'] as String?) ?? ((raw['company'] as Map?)?['industry'] as String?) ?? 'marketing';
+
+  /// The company logo as a data: URL, or '' for none.
+  String get companyLogo => ((raw['company'] as Map?)?['logo'] as String?) ?? '';
   List<String> get permissions => ((raw['permissions'] as List?) ?? []).map((e) => e.toString()).toList();
 
   /// The modules the company may use: sales, orders, service, hr, field_tracking. The platform
@@ -53,11 +59,15 @@ class SignedIn extends AuthState {
 
 /// Which roles may use this app, and what to tell everyone else. Each app overrides it.
 class AuthConfig {
-  const AuthConfig({required this.allowedRoles, required this.wrongAppMessage, this.tokenKey = 'eco_token', this.app = 'employee'});
+  const AuthConfig({required this.allowedRoles, required this.wrongAppMessage, this.tokenKey = 'eco_token', this.app = 'employee', this.allowedIndustries});
 
   final Set<String> allowedRoles;
   final String wrongAppMessage;
   final String tokenKey;
+
+  /// The company types this app serves ('marketing', 'pharma'); null = any. Staff of the other
+  /// type are sent to their own app with [wrongAppMessage].
+  final Set<String>? allowedIndustries;
 
   /// Which app this is when the phone registers for push: 'employee' or 'customer'.
   final String app;
@@ -108,7 +118,7 @@ class AuthController extends StateNotifier<AuthState> {
 
   Future<void> _loadMe(String token) async {
     final me = EcoUser(((await _api.get('/v1/auth/me')) as Map).cast<String, dynamic>());
-    if (!_config.allowedRoles.contains(me.role)) {
+    if (!_config.allowedRoles.contains(me.role) || !(_config.allowedIndustries?.contains(me.industry) ?? true)) {
       await _api.tokens.clear();
       throw ApiException(_config.wrongAppMessage);
     }
@@ -123,7 +133,8 @@ class AuthController extends StateNotifier<AuthState> {
     final res = (await _api.post('/v1/auth/login', body: {'identifier': identifier.trim(), 'password': password}, auth: false)) as Map;
     final token = res['token'] as String;
     final role = ((res['user'] as Map?)?['role'] as String?) ?? '';
-    if (!_config.allowedRoles.contains(role)) throw ApiException(_config.wrongAppMessage);
+    final industry = EcoUser(((res['user'] as Map?) ?? {}).cast<String, dynamic>()).industry;
+    if (!_config.allowedRoles.contains(role) || !(_config.allowedIndustries?.contains(industry) ?? true)) throw ApiException(_config.wrongAppMessage);
     await _api.tokens.write(token);
     await _loadMe(token);
   }

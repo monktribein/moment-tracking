@@ -20,7 +20,15 @@ export const WHATSAPP_EVENTS = [
 export type WhatsAppEvent = (typeof WHATSAPP_EVENTS)[number];
 
 /** Events for staff in the apps only (in-app notification and push, never WhatsApp). */
-export const IN_APP_EVENTS = ["job_assigned", "visit_assigned"] as const;
+export const IN_APP_EVENTS = [
+  "job_assigned",
+  "visit_assigned",
+  // Pharma edition: a manager reviewed a DCR or tour plan.
+  "pharma_dcr_approved",
+  "pharma_dcr_rejected",
+  "pharma_tour_plan_approved",
+  "pharma_tour_plan_rejected",
+] as const;
 export type InAppEvent = (typeof IN_APP_EVENTS)[number];
 
 export interface OutboundMessage {

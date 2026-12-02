@@ -130,6 +130,8 @@ class ApiClient {
 
   Future<dynamic> patch(String path, {Object? body}) async => _data(await _send(() => _dio.patch(path, data: body)));
 
+  Future<dynamic> put(String path, {Object? body}) async => _data(await _send(() => _dio.put(path, data: body ?? <String, dynamic>{})));
+
   /// A paged list (`{ data: [...], meta: { page, limit, total } }`).
   Future<Paged> page(String path, {Map<String, dynamic>? query}) async {
     final res = await _send(() => _dio.get(path, queryParameters: _clean(query)));
