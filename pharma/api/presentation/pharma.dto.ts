@@ -20,10 +20,10 @@ import {
   ValidateIf,
   ValidateNested,
 } from "class-validator";
-import { IsEntityId } from "../../../common/decorators/is-entity-id.decorator";
-import { MONTH_RE } from "../../../common/eco/http";
-import { PageQueryDto } from "../../../common/eco/pagination";
-import { IsDay, Trim } from "../../../common/eco/params";
+import { IsEntityId } from "../../../backend/src/common/decorators/is-entity-id.decorator";
+import { MONTH_RE } from "../../../backend/src/common/eco/http";
+import { PageQueryDto } from "../../../backend/src/common/eco/pagination";
+import { IsDay, Trim } from "../../../backend/src/common/eco/params";
 import { DOSAGE_FORMS, PARTY_TYPES, STOCKIST_KINDS, WORK_TYPES } from "../domain/pharma-rules";
 
 const bool = ({ value }: { value: unknown }) => (value === "true" ? true : value === "false" ? false : value);

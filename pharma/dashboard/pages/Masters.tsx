@@ -1,14 +1,14 @@
 import { useState, type FormEvent, type ReactNode } from "react";
 import { useSearchParams } from "react-router-dom";
 import { MapPin, Pencil, Plus, Search } from "lucide-react";
-import type { Row } from "../../eco/api";
-import { inr, words } from "../../eco/format";
-import { DOSAGE_FORMS, pharma, STOCKIST_KINDS, type MasterKind } from "../../eco/pharmaApi";
-import { DataTable, StatusBadge, useAction, usePaged, type Col } from "../../eco/ui";
-import { useViewer } from "../../eco/viewer";
-import { can, ROLE_NAMES } from "../../eco/access";
-import { Button, Field, Modal, PageHeader } from "../../components/ui";
-import { useAsync, useDebounced } from "../../hooks";
+import type { Row } from "../../../admin-dashboard/src/eco/api";
+import { inr, words } from "../../../admin-dashboard/src/eco/format";
+import { DOSAGE_FORMS, pharma, STOCKIST_KINDS, type MasterKind } from "../pharmaApi";
+import { DataTable, StatusBadge, useAction, usePaged, type Col } from "../../../admin-dashboard/src/eco/ui";
+import { useViewer } from "../../../admin-dashboard/src/eco/viewer";
+import { can, ROLE_NAMES } from "../../../admin-dashboard/src/eco/access";
+import { Button, Field, Modal, PageHeader } from "../../../admin-dashboard/src/components/ui";
+import { useAsync, useDebounced } from "../../../admin-dashboard/src/hooks";
 
 /** One form field of a master record. */
 interface FieldDef {

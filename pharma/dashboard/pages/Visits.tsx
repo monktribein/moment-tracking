@@ -1,14 +1,14 @@
 import { useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Crosshair, MapPin, Plus, Search, Trash2, Users } from "lucide-react";
-import type { Row } from "../../eco/api";
-import { inDate, inDateTime, todayIn, words } from "../../eco/format";
-import { clientRef, currentFix, pharma, type PartyType } from "../../eco/pharmaApi";
-import { DataTable, KV, useAction, usePaged } from "../../eco/ui";
-import { useViewer } from "../../eco/viewer";
-import { can, hasMod } from "../../eco/access";
-import { Badge, Button, Drawer, ErrorBox, Field, Modal, PageHeader, Spinner } from "../../components/ui";
-import { useAsync, useDebounced } from "../../hooks";
+import type { Row } from "../../../admin-dashboard/src/eco/api";
+import { inDate, inDateTime, todayIn, words } from "../../../admin-dashboard/src/eco/format";
+import { clientRef, currentFix, pharma, type PartyType } from "../pharmaApi";
+import { DataTable, KV, useAction, usePaged } from "../../../admin-dashboard/src/eco/ui";
+import { useViewer } from "../../../admin-dashboard/src/eco/viewer";
+import { can, hasMod } from "../../../admin-dashboard/src/eco/access";
+import { Badge, Button, Drawer, ErrorBox, Field, Modal, PageHeader, Spinner } from "../../../admin-dashboard/src/components/ui";
+import { useAsync, useDebounced } from "../../../admin-dashboard/src/hooks";
 
 const PARTY_LABEL: Record<PartyType, string> = { doctor: "Doctor", chemist: "Chemist", stockist: "Stockist" };
 const PARTY_TONE: Record<PartyType, "blue" | "green" | "violet"> = { doctor: "blue", chemist: "green", stockist: "violet" };

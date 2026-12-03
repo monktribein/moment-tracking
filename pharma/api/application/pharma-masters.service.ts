@@ -1,10 +1,10 @@
 import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
-import { guarded } from "../../../common/eco/http";
-import { paginate, Where } from "../../../common/eco/pagination";
-import { type Db, SqlService } from "../../../database/sql/sql.service";
-import { AuditService } from "../../audit/application/audit.service";
-import type { Principal } from "../../rbac/domain/principal";
-import { NEW_ID } from "../../users-employees/application/account.service";
+import { guarded } from "../../../backend/src/common/eco/http";
+import { paginate, Where } from "../../../backend/src/common/eco/pagination";
+import { type Db, SqlService } from "../../../backend/src/database/sql/sql.service";
+import { AuditService } from "../../../backend/src/modules/audit/application/audit.service";
+import type { Principal } from "../../../backend/src/modules/rbac/domain/principal";
+import { NEW_ID } from "../../../backend/src/modules/users-employees/application/account.service";
 import type { MasterQueryDto } from "../presentation/pharma.dto";
 import type { Scope } from "../domain/pharma-rules";
 import { PharmaScopeService } from "./pharma-scope.service";

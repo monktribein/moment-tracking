@@ -1,15 +1,15 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
-import { addDays, guarded, todayIst } from "../../../common/eco/http";
-import { paginate, Where } from "../../../common/eco/pagination";
-import { distanceMeters } from "../../../database/pg/geo";
-import { type Db, SqlService } from "../../../database/sql/sql.service";
-import { AuditService } from "../../audit/application/audit.service";
-import { WhatsAppService } from "../../notifications/application/whatsapp.service";
-import type { InAppEvent } from "../../notifications/domain/whatsapp.types";
-import { can, type Principal } from "../../rbac/domain/principal";
-import { readFix } from "../../sales/domain/visit-state";
-import { moduleDisabled, type CompanyModule } from "../../platform/domain/company-modules";
-import { NEW_ID } from "../../users-employees/application/account.service";
+import { addDays, guarded, todayIst } from "../../../backend/src/common/eco/http";
+import { paginate, Where } from "../../../backend/src/common/eco/pagination";
+import { distanceMeters } from "../../../backend/src/database/pg/geo";
+import { type Db, SqlService } from "../../../backend/src/database/sql/sql.service";
+import { AuditService } from "../../../backend/src/modules/audit/application/audit.service";
+import { WhatsAppService } from "../../../backend/src/modules/notifications/application/whatsapp.service";
+import type { InAppEvent } from "../../../backend/src/modules/notifications/domain/whatsapp.types";
+import { can, type Principal } from "../../../backend/src/modules/rbac/domain/principal";
+import { readFix } from "../../../backend/src/modules/sales/domain/visit-state";
+import { moduleDisabled, type CompanyModule } from "../../../backend/src/modules/platform/domain/company-modules";
+import { NEW_ID } from "../../../backend/src/modules/users-employees/application/account.service";
 import {
   countCalls,
   daysOfMonth,

@@ -1,14 +1,14 @@
 import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Check, ClipboardCheck, Plus, Search, X } from "lucide-react";
-import type { Row } from "../../eco/api";
-import { inDate, inDateTime, todayIn, words } from "../../eco/format";
-import { pharma, WORK_TYPES, type PartyType } from "../../eco/pharmaApi";
-import { DataTable, KV, ReasonModal, StatusBadge, useAction, usePaged } from "../../eco/ui";
-import { useViewer } from "../../eco/viewer";
-import { can } from "../../eco/access";
-import { Badge, Button, Drawer, Empty, ErrorBox, Field, PageHeader, Spinner, Tabs } from "../../components/ui";
-import { useAsync, useDebounced } from "../../hooks";
+import type { Row } from "../../../admin-dashboard/src/eco/api";
+import { inDate, inDateTime, todayIn, words } from "../../../admin-dashboard/src/eco/format";
+import { pharma, WORK_TYPES, type PartyType } from "../pharmaApi";
+import { DataTable, KV, ReasonModal, StatusBadge, useAction, usePaged } from "../../../admin-dashboard/src/eco/ui";
+import { useViewer } from "../../../admin-dashboard/src/eco/viewer";
+import { can } from "../../../admin-dashboard/src/eco/access";
+import { Badge, Button, Drawer, Empty, ErrorBox, Field, PageHeader, Spinner, Tabs } from "../../../admin-dashboard/src/components/ui";
+import { useAsync, useDebounced } from "../../../admin-dashboard/src/hooks";
 import { DistanceBadge, RecordVisit } from "./Visits";
 
 const addDays = (day: string, n: number) => {

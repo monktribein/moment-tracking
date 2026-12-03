@@ -1,16 +1,16 @@
 import { useNavigate } from "react-router-dom";
 import { Activity, BarChart3, CalendarRange, ClipboardCheck, FlaskConical, MapPin, PieChart, Pill, Stethoscope, Store, Trophy, UserPlus, Users, Warehouse, Zap } from "lucide-react";
-import type { Row } from "../../eco/api";
-import { ECO_COLORS, Donut } from "../../eco/charts";
-import { ColumnChart } from "../../components/charts";
-import { inDateTime, monthLabel } from "../../eco/format";
-import { pharma } from "../../eco/pharmaApi";
-import { Kpi, Panel, QuickTile } from "../../eco/widgets";
-import { useViewer } from "../../eco/viewer";
-import { can, hasMod } from "../../eco/access";
-import type { ModuleKey } from "../../modules";
-import { ErrorBox, PageHeader, Spinner } from "../../components/ui";
-import { useAsync } from "../../hooks";
+import type { Row } from "../../../admin-dashboard/src/eco/api";
+import { ECO_COLORS, Donut } from "../../../admin-dashboard/src/eco/charts";
+import { ColumnChart } from "../../../admin-dashboard/src/components/charts";
+import { inDateTime, monthLabel } from "../../../admin-dashboard/src/eco/format";
+import { pharma } from "../pharmaApi";
+import { Kpi, Panel, QuickTile } from "../../../admin-dashboard/src/eco/widgets";
+import { useViewer } from "../../../admin-dashboard/src/eco/viewer";
+import { can, hasMod } from "../../../admin-dashboard/src/eco/access";
+import type { ModuleKey } from "../../../admin-dashboard/src/modules";
+import { ErrorBox, PageHeader, Spinner } from "../../../admin-dashboard/src/components/ui";
+import { useAsync } from "../../../admin-dashboard/src/hooks";
 import { DistanceBadge } from "./Visits";
 
 const PARTY_LABEL: Record<string, string> = { doctor: "Doctor", chemist: "Chemist", stockist: "Stockist" };

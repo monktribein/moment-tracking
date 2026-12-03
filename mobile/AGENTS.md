@@ -10,7 +10,7 @@ Everything in this folder is **Flutter (Dart)**. There is no Expo or React Nativ
 | `./` (`lib/`, `test/`, `android/`, `ios/` at the root) | **Movement Tracking field-agent app**: phone sign-in, check-in / check-out, route recording on duty, leads with Hinglish voice notes | `provider`, `http`, `shared_preferences`, `geolocator` |
 | `eco_core/` | Package shared by the Eco Sor apps: API client, sign-in and session, theme, widgets, push set-up | `dio`, `flutter_riverpod` |
 | `eco_employee/` | **Eco Sor Employee** (Android): attendance, expenses, leave, field sales and field support work | `flutter_riverpod`, `go_router`, `eco_core` |
-| `eco_pharma/` | **Eco Sor Pharma** (Android): pharma field force (doctors, chemists, stockists, GPS visits, DCR, tour plans, approvals) plus attendance, expenses, leave | `flutter_riverpod`, `go_router`, `eco_core` |
+| `../pharma/app/` | **Eco Sor Pharma** (Android): pharma field force (doctors, chemists, stockists, GPS visits, DCR, tour plans, approvals) plus attendance, expenses, leave | `flutter_riverpod`, `go_router`, `eco_core` |
 | `eco_customer/` | **Eco Sor** customer app (Android and iOS) | `flutter_riverpod`, `go_router`, `eco_core` |
 
 The field-agent app calls `/api/lead-collection/*`; the Eco Sor apps call `/api/v1/*`. Both are
@@ -51,7 +51,6 @@ flutter build apk --release
 # Eco Sor apps
 cd eco_core     && flutter pub get && flutter analyze && flutter test
 cd ../eco_employee && flutter pub get && flutter analyze
-cd ../eco_pharma && flutter pub get && flutter analyze
 cd ../eco_customer && flutter pub get && flutter analyze
 flutter run --dart-define=API_URL=https://<backend>/api
 ```

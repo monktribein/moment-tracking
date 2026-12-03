@@ -10,6 +10,7 @@
     "mobile:customer": "cd mobile/eco_customer && flutter run",
     "backend": "npm --prefix backend run start:dev",
     "dashboard": "npm --prefix admin-dashboard run dev",
-    "check": "npm --prefix backend run typecheck && npm --prefix backend run lint && npm --prefix backend test && npm --prefix admin-dashboard run build"
+    "check": "npm --prefix backend run typecheck && npm --prefix backend run lint && npm --prefix backend test && npm --prefix admin-dashboard run build",
+    "mobile:pharma": "cd pharma/app && flutter run"
   }
 }
