@@ -68,7 +68,21 @@ included. The **Modules** column of the list shows how many modules each company
 A lead executive can only assign field agents of their own district, and only while the lead is
 still pending review. The Super Admin can assign any active field agent at any time.
 
-## Deploy (Render static site)
+## Deploy (Vercel, live at https://moment-tracking.vercel.app)
+
+| Setting | Value |
+| --- | --- |
+| Git repository | `monktribein/moment-tracking`, production branch `main` |
+| Root Directory | `admin-dashboard` |
+| Include files outside the root directory in the Build Step | On (the build also bundles `../pharma/dashboard`) |
+| Framework preset | Vite (build `npm run build`, output `dist`) |
+| Environment variable | `VITE_API_URL` = `https://moment-tracking.onrender.com/api` |
+| Environment variable | `VITE_GOOGLE_MAPS_API_KEY` = your Google Maps key (see above) |
+
+A merge to `main` deploys to production; other branches get a preview link. The backend's
+`CORS_ORIGINS` must include `https://moment-tracking.vercel.app`.
+
+## Deploy (Render static site, alternative)
 
 | Setting | Value |
 | --- | --- |
