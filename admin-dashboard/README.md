@@ -68,7 +68,21 @@ included. The **Modules** column of the list shows how many modules each company
 A lead executive can only assign field agents of their own district, and only while the lead is
 still pending review. The Super Admin can assign any active field agent at any time.
 
-## Deploy (Render static site)
+## Deploy (Vercel, live at https://moment-tracking.vercel.app)
+
+| Setting | Value |
+| --- | --- |
+| Git repository | , production branch  |
+| Root Directory |  |
+| Include files outside the root directory in the Build Step | On (the build also bundles ) |
+| Framework preset | Vite (build , output ) |
+| Environment variable |  =  |
+| Environment variable |  = your Google Maps key (see above) |
+
+A merge to  deploys to production; other branches get a preview link. The backend's
+ must include .
+
+## Deploy (Render static site, alternative)
 
 | Setting | Value |
 | --- | --- |
