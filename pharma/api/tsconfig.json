@@ -1,0 +1,6 @@
+{
+  // Pharma API module. It is compiled, tested and linted by ../../backend (same server, same deploy);
+  // this file only lets editors and ESLint use the backend's settings for these files.
+  "extends": "../../backend/tsconfig.json",
+  "include": ["**/*.ts"]
+}

@@ -1,14 +1,14 @@
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { CalendarRange, Check, Pencil, Search, Send, Trash2, X } from "lucide-react";
-import type { Row } from "../../eco/api";
-import { inDate, inDateTime, monthLabel, todayIn, words } from "../../eco/format";
-import { pharma, WORK_TYPES } from "../../eco/pharmaApi";
-import { DataTable, KV, ReasonModal, StatusBadge, useAction, usePaged } from "../../eco/ui";
-import { useViewer } from "../../eco/viewer";
-import { can, hasMod } from "../../eco/access";
-import { Badge, Button, Drawer, ErrorBox, Field, Modal, PageHeader, Spinner, Tabs } from "../../components/ui";
-import { useAsync, useDebounced } from "../../hooks";
+import type { Row } from "../../../admin-dashboard/src/eco/api";
+import { inDate, inDateTime, monthLabel, todayIn, words } from "../../../admin-dashboard/src/eco/format";
+import { pharma, WORK_TYPES } from "../pharmaApi";
+import { DataTable, KV, ReasonModal, StatusBadge, useAction, usePaged } from "../../../admin-dashboard/src/eco/ui";
+import { useViewer } from "../../../admin-dashboard/src/eco/viewer";
+import { can, hasMod } from "../../../admin-dashboard/src/eco/access";
+import { Badge, Button, Drawer, ErrorBox, Field, Modal, PageHeader, Spinner, Tabs } from "../../../admin-dashboard/src/components/ui";
+import { useAsync, useDebounced } from "../../../admin-dashboard/src/hooks";
 
 interface PlanDay {
   date: string;

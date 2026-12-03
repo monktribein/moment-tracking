@@ -6,7 +6,7 @@ Everything in this folder is Flutter (Dart). There is no Expo or React Native ap
 | --- | --- | --- |
 | `./` (`lib/`, `test/`, `android/`, `ios/`) | **Movement Tracking** field-agent app | Field agents |
 | `eco_employee/` | **Eco Sor Employee** (Android) | Every Eco Sor staff member |
-| `eco_pharma/` | **Eco Sor Pharma** (Android) | Medical representatives and their managers in pharma companies |
+| `../pharma/app/` | **Eco Sor Pharma** (Android), kept with the rest of the pharma code in `pharma/` | Medical representatives and their managers in pharma companies |
 | `eco_customer/` | **Eco Sor** (Android and iOS) | Customers |
 | `eco_core/` | Package shared by the two Eco Sor apps | — |
 
@@ -72,7 +72,7 @@ Two Flutter apps for the Eco Sor Business Operations Platform live next to the f
 | --- | --- | --- |
 | `eco_core/` | Shared package: API client, sign-in and session, theme, widgets, common screens, helpers | — |
 | `eco_employee/` | **Eco Sor Employee**: every staff member (attendance, expenses, leave), plus Field Sales and Field Support work | Android (`com.ecosor.employee`) |
-| `eco_pharma/` | **Eco Sor Pharma**: the field force of pharma companies (MR, ASM, RSM, ZSM, NSM, HR): doctors, chemists, stockists, GPS visits, Daily Call Reports, tour plans, approvals, plus attendance, expenses and leave | Android (`com.ecosor.pharma`) |
+| `../pharma/app/` | **Eco Sor Pharma**: the field force of pharma companies (MR, ASM, RSM, ZSM, NSM, HR): doctors, chemists, stockists, GPS visits, Daily Call Reports, tour plans, approvals, plus attendance, expenses and leave | Android (`com.ecosor.pharma`) |
 | `eco_customer/` | **Eco Sor**: customers register products, raise service requests and track them | Android and iOS (`com.ecosor.customer`) |
 
 The field-agent tracking app at the root of `mobile/` (`lib/`, `android/`, `ios/`, ...) is separate and unchanged. `mobile/analysis_options.yaml` excludes the three Eco Sor folders, so `flutter analyze` run in `mobile/` still checks only the field-agent app.
@@ -85,10 +85,11 @@ The field-agent tracking app at the root of `mobile/` (`lib/`, `android/`, `ios/
 
 ## First-time setup
 
+The pharma app (Eco Sor Pharma) is in `pharma/app` at the repo root; see `pharma/README.md`. It uses `mobile/eco_core` like the apps below.
+
 ```bash
 cd mobile/eco_core     && flutter pub get
 cd ../eco_employee     && flutter pub get
-cd ../eco_pharma       && flutter pub get
 cd ../eco_customer     && flutter pub get
 ```
 
@@ -112,7 +113,7 @@ flutter run --dart-define=API_URL=https://api.example.com/api
 cd mobile/eco_customer
 flutter run --dart-define=API_URL=https://api.example.com/api --dart-define=SUPPORT_PHONE=919876543210
 
-cd mobile/eco_pharma
+cd pharma/app
 flutter run --dart-define=API_URL=https://api.example.com/api
 ```
 
@@ -198,7 +199,6 @@ From check-in to check-out the Employee app records the person's route, also wit
 ```bash
 cd mobile/eco_core     && flutter analyze && flutter test
 cd ../eco_employee     && flutter analyze
-cd ../eco_pharma       && flutter analyze
 cd ../eco_customer     && flutter analyze
 ```
 

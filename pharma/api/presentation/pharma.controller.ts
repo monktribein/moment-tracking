@@ -1,10 +1,10 @@
 import { Body, Get, HttpCode, Param, Post, Put, Query } from "@nestjs/common";
-import { ok, paged } from "../../../common/eco/http";
-import { IdParam } from "../../../common/eco/params";
-import type { Principal } from "../../rbac/domain/principal";
-import { Actor, Permissions, RequireModule } from "../../rbac/presentation/decorators";
-import { PHARMA_MODULES } from "../../platform/domain/company-modules";
-import { EcoController } from "../../rbac/presentation/eco-controller.decorator";
+import { ok, paged } from "../../../backend/src/common/eco/http";
+import { IdParam } from "../../../backend/src/common/eco/params";
+import type { Principal } from "../../../backend/src/modules/rbac/domain/principal";
+import { Actor, Permissions, RequireModule } from "../../../backend/src/modules/rbac/presentation/decorators";
+import { PHARMA_MODULES } from "../../../backend/src/modules/platform/domain/company-modules";
+import { EcoController } from "../../../backend/src/modules/rbac/presentation/eco-controller.decorator";
 import { CHEMISTS, DOCTORS, PharmaMastersService, PRODUCTS, STOCKISTS } from "../application/pharma-masters.service";
 import { PharmaFieldService } from "../application/pharma-field.service";
 import { PharmaScopeService } from "../application/pharma-scope.service";

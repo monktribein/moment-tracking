@@ -7,7 +7,7 @@ import 'router.dart';
 import 'tracking/route_tracker.dart';
 
 /// Staff roles that use this app. Admins use the web dashboard; distributors the portal; customers their own app.
-// Pharma companies' staff use their own app, Eco Sor Pharma (mobile/eco_pharma).
+// Pharma companies' staff use their own app, Eco Sor Pharma (pharma/app).
 const employeeRoles = {'field_sales', 'tele_sales', 'sales_manager', 'field_support', 'support_manager', 'hr'};
 
 Future<void> main() async {

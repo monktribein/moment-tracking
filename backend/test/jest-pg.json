@@ -18,5 +18,13 @@
         "isolatedModules": true
       }
     ]
-  }
+  },
+  "roots": [
+    "<rootDir>",
+    "<rootDir>/../pharma/api"
+  ],
+  "moduleDirectories": [
+    "node_modules",
+    "<rootDir>/node_modules"
+  ]
 }

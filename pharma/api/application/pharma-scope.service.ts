@@ -1,6 +1,6 @@
 import { BadRequestException, ForbiddenException, Injectable } from "@nestjs/common";
-import { type Db, SqlService } from "../../../database/sql/sql.service";
-import type { Principal } from "../../rbac/domain/principal";
+import { type Db, SqlService } from "../../../backend/src/database/sql/sql.service";
+import type { Principal } from "../../../backend/src/modules/rbac/domain/principal";
 import { type Scope, seesWholeCompany } from "../domain/pharma-rules";
 
 /**

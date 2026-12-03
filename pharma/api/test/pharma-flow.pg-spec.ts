@@ -13,7 +13,7 @@ import { ValidationPipe, VERSION_NEUTRAL, VersioningType, type INestApplication 
 import { Test } from "@nestjs/testing";
 import request from "supertest";
 
-const BACKEND = path.resolve(__dirname, "..");
+const BACKEND = path.resolve(__dirname, "../../../backend");
 const OWNER = { email: "owner@pharma.test", password: "Owner-Pass-12345", name: "Pharma Test Owner" };
 // A 1x1 PNG.
 const LOGO = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
@@ -77,10 +77,10 @@ describe("Pharma edition (real Postgres)", () => {
       PLATFORM_OWNER_PASSWORD: OWNER.password,
       PLATFORM_OWNER_NAME: OWNER.name,
     });
-    const { configureDatabase } = await import("../src/database/database");
+    const { configureDatabase } = await import("../../../backend/src/database/database");
     configureDatabase();
-    const { AppModule } = await import("../src/app.module");
-    const { ApiExceptionFilter } = await import("../src/common/filters/api-exception.filter");
+    const { AppModule } = await import("../../../backend/src/app.module");
+    const { ApiExceptionFilter } = await import("../../../backend/src/common/filters/api-exception.filter");
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
     app = moduleRef.createNestApplication();
     app.setGlobalPrefix("api");
@@ -92,7 +92,7 @@ describe("Pharma edition (real Postgres)", () => {
 
   afterAll(async () => {
     await app?.close();
-    const { closePostgresDriver } = await import("../src/database/pg/pg-driver");
+    const { closePostgresDriver } = await import("../../../backend/src/database/pg/pg-driver");
     await closePostgresDriver();
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const { Client } = require("pg");

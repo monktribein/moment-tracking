@@ -63,15 +63,15 @@ const LiveTracking = page(() => import("../pages/hr/LiveTracking"), "LiveTrackin
 const Leaves = page(hr, "Leaves");
 const Payroll = page(hr, "Payroll");
 const Reports = page(() => import("../pages/reports/Reports"), "default");
-const PharmaDashboard = page(() => import("../pages/pharma/PharmaDashboard"), "default");
-const pharmaMasters = () => import("../pages/pharma/Masters");
+const PharmaDashboard = page(() => import("../../../pharma/dashboard/pages/PharmaDashboard"), "default");
+const pharmaMasters = () => import("../../../pharma/dashboard/pages/Masters");
 const Doctors = page(pharmaMasters, "Doctors");
 const Chemists = page(pharmaMasters, "Chemists");
 const Stockists = page(pharmaMasters, "Stockists");
 const PharmaProducts = page(pharmaMasters, "PharmaProducts");
-const PharmaVisits = page(() => import("../pages/pharma/Visits"), "default");
-const DcrPage = page(() => import("../pages/pharma/Dcr"), "default");
-const TourPlans = page(() => import("../pages/pharma/TourPlans"), "default");
+const PharmaVisits = page(() => import("../../../pharma/dashboard/pages/Visits"), "default");
+const DcrPage = page(() => import("../../../pharma/dashboard/pages/Dcr"), "default");
+const TourPlans = page(() => import("../../../pharma/dashboard/pages/TourPlans"), "default");
 
 export interface EcoRoute {
   path: string;

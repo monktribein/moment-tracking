@@ -2,7 +2,7 @@
  * Pharma edition rules that need no database: who sees whom, how a Daily Call Report counts
  * the day's calls, how far back a DCR may be filed, and planned-against-actual for a tour plan.
  */
-import { PHARMA_SEE_ALL_ROLES } from "../../rbac/domain/rbac.constants";
+import { PHARMA_SEE_ALL_ROLES } from "../../../backend/src/modules/rbac/domain/rbac.constants";
 
 export const PARTY_TYPES = ["doctor", "chemist", "stockist"] as const;
 export type PartyType = (typeof PARTY_TYPES)[number];

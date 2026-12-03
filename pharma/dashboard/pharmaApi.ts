@@ -1,5 +1,5 @@
-import { apiRequest, requestPage, type Query } from "../api";
-import type { Row } from "./api";
+import { apiRequest, requestPage, type Query } from "../../admin-dashboard/src/api";
+import type { Row } from "../../admin-dashboard/src/eco/api";
 
 /** The pharma edition's /api/v1/pharma endpoints (see the backend's pharma.controller.ts). */
 const P = "/v1/pharma";
