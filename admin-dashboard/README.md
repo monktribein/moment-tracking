@@ -72,15 +72,15 @@ still pending review. The Super Admin can assign any active field agent at any t
 
 | Setting | Value |
 | --- | --- |
-| Git repository | , production branch  |
-| Root Directory |  |
-| Include files outside the root directory in the Build Step | On (the build also bundles ) |
-| Framework preset | Vite (build , output ) |
-| Environment variable |  =  |
-| Environment variable |  = your Google Maps key (see above) |
+| Git repository | `monktribein/moment-tracking`, production branch `main` |
+| Root Directory | `admin-dashboard` |
+| Include files outside the root directory in the Build Step | On (the build also bundles `../pharma/dashboard`) |
+| Framework preset | Vite (build `npm run build`, output `dist`) |
+| Environment variable | `VITE_API_URL` = `https://moment-tracking.onrender.com/api` |
+| Environment variable | `VITE_GOOGLE_MAPS_API_KEY` = your Google Maps key (see above) |
 
-A merge to  deploys to production; other branches get a preview link. The backend's
- must include .
+A merge to `main` deploys to production; other branches get a preview link. The backend's
+`CORS_ORIGINS` must include `https://moment-tracking.vercel.app`.
 
 ## Deploy (Render static site, alternative)
 
