@@ -38,7 +38,7 @@ export default function RouteModal({ attendanceId, onClose }: { attendanceId: st
           </div>
           {points < 2 ? (
             <p className="cell-sub">
-              No route was recorded for this shift yet. The phone records it while the employee is checked in; it needs location on and the Eco Sor Employee app open or in the background.
+              No route was recorded for this shift yet. The phone records it while the employee is checked in; it needs location on and the Employee app open or in the background.
             </p>
           ) : null}
           <RouteMap route={r} />

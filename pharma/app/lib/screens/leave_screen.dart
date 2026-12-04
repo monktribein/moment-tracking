@@ -51,6 +51,7 @@ class _LeaveScreenState extends ConsumerState<LeaveScreen> {
                       Text(leaveTypes[l['leaveType']] ?? words(l['leaveType']), style: const TextStyle(fontWeight: FontWeight.w700)),
                       Text(l['fromDate'] == l['toDate'] ? inDate(l['fromDate']) : '${inDate(l['fromDate'])} – ${inDate(l['toDate'])}', style: const TextStyle(color: EcoColors.muted)),
                       if (l['decisionNote'] != null) Text('${l['decisionNote']}', style: const TextStyle(fontSize: 12)),
+                      if (l['lastMessage'] != null) Text('Message: ${l['lastMessage']}', style: const TextStyle(fontSize: 12, color: EcoColors.blue)),
                     ]),
                   ),
                   StatusChip('${l['status']}'),

@@ -314,6 +314,10 @@ export interface CompanyInput {
   modules?: ModuleKey[];
   /** The logo as a data: URL (PNG, JPEG or WEBP); "" removes it. */
   logo?: string;
+  /** The web name: the company's sign-in page is the dashboard address + /<slug>. */
+  slug?: string;
+  /** The company's own domain, e.g. indopride.com; "" removes it. */
+  customDomain?: string;
 }
 
 export interface NewCompanyInput extends CompanyInput {

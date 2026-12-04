@@ -1,18 +1,26 @@
+import { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { BarChart3, CalendarCheck, CalendarDays, Clock, Coins, FileClock, PieChart, Receipt, UserCheck, UserPlus, Users, Wallet, Zap } from "lucide-react";
+import { BarChart3, CalendarCheck, CalendarDays, Check, Clock, Coins, FileClock, MessageSquare, PieChart, Receipt, UserCheck, UserPlus, Users, Wallet, X, Zap } from "lucide-react";
 import { eco, type Row } from "../../eco/api";
+import { can } from "../../eco/access";
 import { inDate, inr, monthLabel, words } from "../../eco/format";
 import { Donut, ECO_COLORS, TrendChart } from "../../eco/charts";
-import { StatusBadge } from "../../eco/ui";
+import { ReasonModal, StatusBadge, useAction } from "../../eco/ui";
 import { useViewer } from "../../eco/viewer";
 import { Kpi, Panel, QuickTile } from "../../eco/widgets";
-import { ErrorBox, Spinner } from "../../components/ui";
+import { Button, ErrorBox, Spinner, useFeedback } from "../../components/ui";
 import { useAsync } from "../../hooks";
+import { LeaveMessageModal } from "./Hr";
 
 /** HR dashboard (design page 4), all figures from GET /dashboard/hr. */
 export function HrHome() {
   const navigate = useNavigate();
   const viewer = useViewer();
+  const canApproveLeaves = can(viewer, "leaves.approve");
+  const [messaging, setMessaging] = useState<Row | null>(null);
+  const [rejecting, setRejecting] = useState<Row | null>(null);
+  const { confirm } = useFeedback();
+  const { run } = useAction();
   const d = useAsync(() => eco.dashboard("hr"), []);
   const x = d.data;
   if (d.error) return <ErrorBox error={d.error} onRetry={() => d.reload()} />;
@@ -20,6 +28,11 @@ export function HrHome() {
   const trend: Row[] = x.trend ?? [];
   const notIn = Math.max(0, x.activeEmployees - x.presentToday - x.onLeaveToday);
   const expenses: Row[] = x.expensesByCategory ?? [];
+
+  const approveLeave = async (l: Row) => {
+    if (await confirm({ title: "Approve leave?", message: `${l.employeeName} · ${inDate(l.fromDate)} to ${inDate(l.toDate)} · ${words(l.leaveType)}`, confirmLabel: "Approve" }))
+      if (await run(() => eco.leaveAction(l.id, "approve"), "Leave approved")) d.reload(true);
+  };
 
   return (
     <>
@@ -65,10 +78,29 @@ export function HrHome() {
           ) : (
             <div className="table-wrap">
               <table className="table">
-                <thead><tr><th>Employee</th><th>Type</th><th>From – to</th><th>Status</th></tr></thead>
+                <thead><tr><th>Employee</th><th>Type</th><th>From – to</th><th>Status</th>{canApproveLeaves && <th></th>}</tr></thead>
                 <tbody>
                   {x.recentLeaves.map((l: Row) => (
-                    <tr key={l.id}><td>{l.employeeName}</td><td>{words(l.leaveType)}</td><td>{l.fromDate === l.toDate ? inDate(l.fromDate) : `${inDate(l.fromDate)} – ${inDate(l.toDate)}`}</td><td><StatusBadge status={l.status} /></td></tr>
+                    <tr key={l.id}>
+                      <td>{l.employeeName}</td>
+                      <td>{words(l.leaveType)}</td>
+                      <td>{l.fromDate === l.toDate ? inDate(l.fromDate) : `${inDate(l.fromDate)} – ${inDate(l.toDate)}`}</td>
+                      <td>
+                        <StatusBadge status={l.status} />
+                        {l.lastMessage && <div className="cell-sub">Message: {l.lastMessage}</div>}
+                      </td>
+                      {canApproveLeaves && (
+                        <td>
+                          {l.status === "pending" && l.employeeId !== viewer.employeeId && (
+                            <div className="row-actions">
+                              <Button size="sm" icon={<MessageSquare size={14} />} onClick={() => setMessaging(l)}>Message</Button>
+                              <Button size="sm" variant="success" icon={<Check size={14} />} onClick={() => approveLeave(l)}>Approve</Button>
+                              <Button size="sm" variant="danger" icon={<X size={14} />} onClick={() => setRejecting(l)}>Reject</Button>
+                            </div>
+                          )}
+                        </td>
+                      )}
+                    </tr>
                   ))}
                 </tbody>
               </table>
@@ -102,6 +134,8 @@ export function HrHome() {
           )}
         </Panel>
       </div>
+      {messaging && <LeaveMessageModal leave={messaging} onClose={() => setMessaging(null)} onSent={() => d.reload(true)} />}
+      {rejecting && <ReasonModal title="Reject leave" label="Note to the employee" danger confirmLabel="Reject" onClose={() => setRejecting(null)} onSubmit={async (note) => (await eco.leaveAction(rejecting.id, "reject", { note }), d.reload(true))} />}
     </>
   );
 }

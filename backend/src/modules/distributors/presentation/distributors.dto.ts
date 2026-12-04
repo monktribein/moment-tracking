@@ -16,6 +16,7 @@ export class CreateDistributorDto {
   @Trim() @IsOptional() @IsString() @MaxLength(80) city?: string;
   @Trim() @IsOptional() @IsString() @MaxLength(80) state?: string;
   @Trim() @IsOptional() @Matches(/^\d{6}$/, { message: "pin must be 6 digits" }) pin?: string;
+  @Trim() @IsOptional() @IsString() @MaxLength(500) termsAndConditions?: string;
   @Trim() @IsOptional() @IsString() @MaxLength(500) remarks?: string;
   @IsOptional() @IsEntityId() assignedExecutiveId?: string;
 }
@@ -31,6 +32,7 @@ export class UpdateDistributorDto {
   @Trim() @IsOptional() @IsString() @MaxLength(80) city?: string;
   @Trim() @IsOptional() @IsString() @MaxLength(80) state?: string;
   @Trim() @IsOptional() @Matches(/^\d{6}$/, { message: "pin must be 6 digits" }) pin?: string;
+  @Trim() @IsOptional() @IsString() @MaxLength(500) termsAndConditions?: string;
   @Trim() @IsOptional() @IsString() @MaxLength(500) remarks?: string;
   @IsOptional() @IsBoolean() isActive?: boolean;
 }

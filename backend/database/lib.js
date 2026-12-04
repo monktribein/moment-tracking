@@ -24,6 +24,12 @@ function loadEnv() {
 }
 
 function registerTypeScript() {
+  // ../pharma/api is loaded from source too; let it find packages in backend/node_modules.
+  const modules = path.join(BACKEND_DIR, "node_modules");
+  if (!(process.env.NODE_PATH ?? "").split(path.delimiter).includes(modules)) {
+    process.env.NODE_PATH = [modules, process.env.NODE_PATH].filter(Boolean).join(path.delimiter);
+    require("module").Module._initPaths();
+  }
   require(path.join(BACKEND_DIR, "node_modules/ts-node")).register({ transpileOnly: true, project: path.join(BACKEND_DIR, "tsconfig.json") });
   require(path.join(BACKEND_DIR, "node_modules/reflect-metadata"));
 }

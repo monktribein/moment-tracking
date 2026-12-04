@@ -70,7 +70,7 @@ export function LiveTracking() {
         ) : board.error ? (
           <ErrorBox error={board.error} onRetry={() => board.reload()} />
         ) : people.length === 0 ? (
-          <Empty title="Nobody is on duty right now">Employees appear here once they check in on the Eco Sor Employee app.</Empty>
+          <Empty title="Nobody is on duty right now">Employees appear here once they check in on the Employee app.</Empty>
         ) : (
           <div className="table-wrap">
             <table className="table">

@@ -1,6 +1,7 @@
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useEffect } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
 import {
+  BarChart3,
   Building2,
   CalendarCheck,
   ClipboardList,
@@ -11,6 +12,7 @@ import {
   Users,
 } from "lucide-react";
 import { useAuth } from "./auth";
+import { COMPANY_DOMAIN, applyDocumentBrand, domainBrand, rememberBrand, storedBrand } from "./brand";
 import { Layout, type NavItem } from "./components/Layout";
 import { Spinner } from "./components/ui";
 import { place, roleLabel } from "./format";
@@ -20,6 +22,7 @@ import Leads from "./pages/admin/Leads";
 import StaffPage from "./pages/admin/Staff";
 import Attendance from "./pages/admin/Attendance";
 import Regions from "./pages/admin/Regions";
+import FieldReports from "./pages/admin/FieldReports";
 import Account from "./pages/admin/Account";
 import MyLeads from "./pages/staff/MyLeads";
 import FieldAgents from "./pages/staff/FieldAgents";
@@ -41,6 +44,7 @@ const ADMIN_NAV: NavItem[] = [
   { to: "/attendance", label: "Attendance", icon: <CalendarCheck size={18} /> },
   { to: "/tracking", label: "Live tracking", icon: <MapPin size={18} /> },
   { to: "/regions", label: "Regions", icon: <MapIcon size={18} /> },
+  { to: "/field-reports", label: "Reports", icon: <BarChart3 size={18} /> },
   { to: "/account", label: "My account", icon: <UserCog size={18} /> },
 ];
 
@@ -74,7 +78,29 @@ const ecoRoutes = (viewer: Viewer) =>
   ));
 
 export default function App() {
-  const { state } = useAuth();
+  const { state, signOut } = useAuth();
+
+  // On a company's own domain only that company's accounts may stay signed in (not the platform
+  // owner, not another company's people). Lead staff carry no company and are let through.
+  useEffect(() => {
+    if (!COMPANY_DOMAIN || (state.status !== "eco" && state.status !== "admin")) return;
+    const companyId = state.status === "eco" ? state.user.company?.id : state.admin.company?.id;
+    let live = true;
+    domainBrand().then((owner) => {
+      if (live && owner && owner.id !== companyId) signOut(`This account does not belong to ${owner.name}.`);
+    });
+    return () => {
+      live = false;
+    };
+  }, [state, signOut]);
+
+  // White label: a company's people see its name and logo (sidebar, tab title, the sign-in page
+  // after logout); the platform owner sees the platform's. Lead staff keep the remembered brand.
+  useEffect(() => {
+    if (state.status === "eco") rememberBrand(state.user.company);
+    else if (state.status === "admin") rememberBrand(state.admin.company);
+    if (state.status === "eco" || state.status === "admin" || state.status === "staff") applyDocumentBrand(storedBrand());
+  }, [state]);
 
   if (state.status === "loading")
     return (
@@ -112,7 +138,7 @@ export default function App() {
 
   if (state.status === "admin" && state.admin.role === "platform_owner")
     return (
-      <Layout nav={PLATFORM_NAV} userName={state.admin.name || state.admin.email} userLine="Platform Owner">
+      <Layout company={null} nav={PLATFORM_NAV} userName={state.admin.name || state.admin.email} userLine="Platform Owner">
         <Routes>
           <Route path="/" element={<Companies />} />
           <Route path="/account" element={<Account />} />
@@ -145,6 +171,7 @@ export default function App() {
               <Route path="/attendance" element={<Attendance />} />
               <Route path="/tracking" element={<Suspense fallback={<Spinner label="Loading map…" />}><Tracking /></Suspense>} />
               <Route path="/regions" element={<Regions />} />
+              <Route path="/field-reports" element={<FieldReports />} />
             </>
           ) : (
             <Route path="/" element={<Navigate to={landingFor(viewer)} replace />} />

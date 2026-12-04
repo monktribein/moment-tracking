@@ -17,7 +17,7 @@ export default function Visits() {
   const navigate = useNavigate();
   const assign = can(viewer, "visits.assign");
   const [params, setParams] = useSearchParams();
-  const [view, setView] = useState<"list" | "calendar">("list");
+  const [view, setView] = useState<"calendar" | "list">("calendar");
   const [status, setStatus] = useState("");
   const [employeeId, setEmployeeId] = useState("");
   const [search, setSearch] = useState("");
@@ -38,7 +38,7 @@ export default function Visits() {
       />
       <div className="card">
         <div className="toolbar">
-          <Tabs<"list" | "calendar"> value={view} onChange={setView} items={[{ value: "list", label: "List" }, { value: "calendar", label: "Calendar" }]} />
+          <Tabs<"calendar" | "list"> value={view} onChange={setView} items={[{ value: "calendar", label: "Calendar" }, { value: "list", label: "List" }]} />
           <div className="filters">
             {view === "list" && (
               <>

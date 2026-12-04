@@ -59,6 +59,14 @@ export class DashboardController {
   async distributor(@Actor() actor: Principal) {
     return ok(await this.dashboard.distributor(actor));
   }
+
+  @Get("orders")
+  @RequireModule("orders")
+  @RequireRoles("sales_manager")
+  @Permissions("purchases.view")
+  async orders(@Actor() actor: Principal) {
+    return ok(await this.dashboard.orders(actor));
+  }
 }
 
 @EcoController("reports", "Eco Sor - Reports")
@@ -69,7 +77,7 @@ export class ReportsController {
     const csv = query.format === "csv";
     if (csv && !can(actor, "reports.export")) throw new ForbiddenException("You do not have permission to export reports");
     const result = await this.reports.run(actor, section, query, csv);
-    if (!csv) return { ...paged(result.rows, result.page, result.limit, result.total), section: result.section, columns: result.columns };
+    if (!csv) return { ...paged(result.rows, result.page, result.limit, result.total), section: result.section, columns: result.columns, summary: result.summary };
     res.set({ "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": `attachment; filename="${section}-${result.section}-${new Date().toISOString().slice(0, 10)}.csv"`, "Cache-Control": "no-store", ...(result.truncated ? { "X-Report-Truncated": "true" } : {}) });
     res.send(this.reports.csv(result));
     return undefined;

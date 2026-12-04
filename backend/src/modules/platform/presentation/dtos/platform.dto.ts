@@ -40,6 +40,15 @@ export class CreateCompanyDto {
   @IsOptional() @IsArray() @ArrayUnique() @IsIn(COMPANY_MODULES as unknown as string[], { each: true }) modules?: string[];
 
   @Logo() logo?: string;
+
+  /**
+   * The web name: the company's own sign-in page is the dashboard address + /<slug>.
+   * Lower-case letters, digits and hyphens. Leave out to make one from the name.
+   */
+  @IsOptional() @Transform(({ value }) => (typeof value === "string" ? value.trim().toLowerCase() : value)) @IsString() @MaxLength(60) slug?: string;
+
+  /** The company's own domain, e.g. indopride.com (a URL is reduced to its domain). Send "" to remove it. */
+  @IsOptional() @IsString() @MaxLength(300) customDomain?: string;
 }
 
 export class UpdateCompanyDto {
@@ -58,6 +67,15 @@ export class UpdateCompanyDto {
   @IsOptional() @IsArray() @ArrayUnique() @IsIn(COMPANY_MODULES as unknown as string[], { each: true }) modules?: string[];
 
   @Logo() logo?: string;
+
+  /**
+   * The web name: the company's own sign-in page is the dashboard address + /<slug>.
+   * Lower-case letters, digits and hyphens. Leave out to make one from the name.
+   */
+  @IsOptional() @Transform(({ value }) => (typeof value === "string" ? value.trim().toLowerCase() : value)) @IsString() @MaxLength(60) slug?: string;
+
+  /** The company's own domain, e.g. indopride.com (a URL is reduced to its domain). Send "" to remove it. */
+  @IsOptional() @IsString() @MaxLength(300) customDomain?: string;
 }
 
 export class CompanyQueryDto {

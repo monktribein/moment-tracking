@@ -95,10 +95,10 @@ export class RouteTrackingService {
     return { accepted: out.accepted, rejected: out.rejected, reasons: out.reasons, onDuty: out.onDuty };
   }
 
-  /** One day's route. The person sees their own; HR, managers and admin anyone's in the company. */
+  /** One day's route. The person sees their own; HR and admin anyone's; managers their own team's. */
   async route(actor: Principal, attendanceId: string) {
-    const row = await this.sql.one<{ agentId: string; companyId: string; agentName: string; employeeCode: string | null; role: string | null }>(
-      `SELECT a.agent_id, a.company_id, a.agent_name, e.employee_code, r.code AS role
+    const row = await this.sql.one<{ agentId: string; companyId: string; agentName: string; employeeId: string | null; managerId: string | null; employeeCode: string | null; role: string | null }>(
+      `SELECT a.agent_id, a.company_id, a.agent_name, e.id AS employee_id, e.manager_id, e.employee_code, r.code AS role
          FROM leads.lead_attendances a
          LEFT JOIN leads.employees e ON e.user_id = a.agent_id AND e.company_id = a.company_id
          LEFT JOIN leads.roles r ON r.id = e.role_id
@@ -106,16 +106,36 @@ export class RouteTrackingService {
       [attendanceId],
     );
     if (!row || row.companyId !== actor.companyId) throw new NotFoundException("Attendance record not found");
-    if (row.agentId !== actor.id && !can(actor, "attendance.view")) throw new ForbiddenException("You can see only your own route");
+    if (row.agentId !== actor.id) {
+      if (!can(actor, "attendance.view")) throw new ForbiddenException("You can see only your own route");
+      if (actor.role === "support_manager" && row.role && ["sales_manager", "tele_sales", "field_sales"].includes(row.role)) {
+        throw new ForbiddenException("Support managers cannot view sales employees' routes");
+      }
+      if (actor.role === "sales_manager" && row.role && ["support_manager", "field_support"].includes(row.role)) {
+        throw new ForbiddenException("Sales managers cannot view support employees' routes");
+      }
+    }
     const route = await this.tracking.shiftRoute(row.agentId, attendanceId);
     return { ...route, employee: { name: row.agentName, employeeCode: row.employeeCode, role: row.role } };
   }
 
   /**
    * Everyone on duty right now with their latest point (or the check-in point until the first one
-   * arrives), for the live map. Eco Sor employees only; field agents have the console's board.
+   * arrives), for the live map. HR/admin see all; department managers see only their own team.
    */
   async live(actor: Principal) {
+    const params: unknown[] = [actor.companyId, todayIst()];
+    let scopeSql = "";
+    if (actor.role === "support_manager") {
+      params.push(actor.employeeId ?? "none");
+      scopeSql = `AND (e.id = $3 OR e.manager_id = $3 OR r.code = 'field_support') AND coalesce(r.code, '') NOT IN ('sales_manager', 'tele_sales', 'field_sales')`;
+    } else if (actor.role === "sales_manager") {
+      params.push(actor.employeeId ?? "none");
+      scopeSql = `AND (e.id = $3 OR e.manager_id = $3 OR r.code IN ('tele_sales', 'field_sales')) AND coalesce(r.code, '') NOT IN ('support_manager', 'field_support')`;
+    } else if (actor.role !== "admin" && actor.role !== "hr") {
+      params.push(actor.employeeId ?? "none");
+      scopeSql = `AND (e.id = $3 OR e.manager_id = $3)`;
+    }
     const rows = await this.sql.all<any>(
       `SELECT a.id AS attendance_id, a.agent_name AS name, e.id AS employee_id, e.employee_code, r.code AS role,
               a.check_in_time, a.check_in_coords, lp.lat, lp.lng, lp.accuracy, lp.recorded_at AS last_point_at
@@ -127,9 +147,9 @@ export class RouteTrackingService {
             WHERE p.agent_id = a.agent_id AND p.recorded_at >= a.check_in_time - interval '5 minutes'
             ORDER BY p.recorded_at DESC LIMIT 1
          ) lp ON true
-        WHERE a.company_id = $1 AND a.date = $2 AND a.checked_in AND a.checked_out IS NOT TRUE
+        WHERE a.company_id = $1 AND a.date = $2 AND a.checked_in AND a.checked_out IS NOT TRUE ${scopeSql}
         ORDER BY lp.recorded_at DESC NULLS LAST, a.agent_name`,
-      [actor.companyId, todayIst()],
+      params,
     );
     return rows.map((r) => {
       const fromPoint = r.lat !== null && r.lat !== undefined;

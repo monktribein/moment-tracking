@@ -11,7 +11,7 @@ serves no pages. It is shared by many companies, and has these sign-ins:
 
 Field agents and document verifiers use the mobile app, not this dashboard.
 
-Stack: React 19, TypeScript, Vite, React Router (hash routes, so any static host works), Google
+Stack: React 19, TypeScript, Vite, React Router (plain addresses like /leads; the host must send every path to index.html: vercel.json does it on Vercel), Google
 Maps JavaScript API for the Live tracking map.
 
 ## Run locally

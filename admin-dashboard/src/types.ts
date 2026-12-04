@@ -52,6 +52,10 @@ export interface Company {
   industry?: Industry;
   /** The logo as a data: URL, or "" for none. */
   logo?: string;
+  /** The web name: its own sign-in page is the dashboard address + /<slug>. Missing before migration 0016. */
+  slug?: string;
+  /** The company's own domain (e.g. indopride.com), "" for none. Missing before migration 0017. */
+  customDomain?: string;
   createdByAdminName: string;
   createdAt?: string;
   updatedAt?: string;

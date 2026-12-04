@@ -7,7 +7,7 @@ import { WhatsAppService } from "../../notifications/application/whatsapp.servic
 import { can, type Principal } from "../../rbac/domain/principal";
 import { NEW_ID } from "../../users-employees/application/account.service";
 import { checkIdempotencyKey, findIdempotent, rememberIdempotent } from "../../../common/eco/idempotency";
-import type { CreateExpenseDto, CreateLeaveDto, ExpenseQueryDto, LeaveQueryDto } from "../presentation/hr.dto";
+import type { ApproveExpenseDto, CreateExpenseDto, CreateLeaveDto, ExpenseQueryDto, LeaveQueryDto } from "../presentation/hr.dto";
 
 /** HR and admin approve for everyone; any other approver only for the people who report to them, and never for themselves. */
 const seesEveryone = (actor: Principal): boolean => actor.role === "admin" || actor.role === "hr";
@@ -34,6 +34,8 @@ export class ExpensesLeavesService {
     const me = where.param(actor.employeeId ?? "none");
     if (can(actor, "expenses.approve") || can(actor, "leaves.approve")) where.raw(`(e.id = ${me} OR e.manager_id = ${me})`);
     else where.raw(`e.id = ${me}`);
+    if (actor.role === "support_manager") where.raw(`coalesce(r.code, '') NOT IN ('sales_manager', 'tele_sales', 'field_sales')`);
+    else if (actor.role === "sales_manager") where.raw(`coalesce(r.code, '') NOT IN ('support_manager', 'field_support')`);
     if (filterEmployee) where.eq("e.id = ?", filterEmployee);
   }
 
@@ -50,8 +52,12 @@ export class ExpensesLeavesService {
     this.visibility(actor, where, query.employeeId);
     where.search(["e.name", "x.category", "x.description"], query.search);
     return paginate(this.sql, {
-      select: "x.id, x.employee_id, e.name AS employee_name, x.expense_date, x.category, x.amount, x.description, x.receipt_key, x.visit_id, x.status, x.rejection_reason, x.reimbursed_at, x.reimbursement_ref, x.created_at",
-      from: "leads.expenses x JOIN leads.employees e ON e.id = x.employee_id",
+      select: `x.id, x.employee_id, e.name AS employee_name, x.expense_date, x.category,
+        coalesce((x._extra->>'claimedAmount')::double precision, x.amount) AS claimed_amount,
+        x.amount,
+        coalesce((x._extra->>'remainingAmount')::double precision, 0) AS remaining_amount,
+        x.description, x._extra->>'approvalReason' AS approval_reason, x.receipt_key, x.visit_id, x.status, x.rejection_reason, x.reimbursed_at, x.reimbursement_ref, x.created_at`,
+      from: "leads.expenses x JOIN leads.employees e ON e.id = x.employee_id LEFT JOIN leads.roles r ON r.id = e.role_id",
       where,
       sorts: { expenseDate: "x.expense_date", createdAt: "x.created_at", amount: "x.amount", status: "x.status" },
       query,
@@ -83,23 +89,66 @@ export class ExpensesLeavesService {
     );
   }
 
-  private decideExpense(actor: Principal, id: string, action: "approved" | "rejected" | "reimbursed", reason: string | null, ref?: string) {
+  private decideExpense(actor: Principal, id: string, action: "approved" | "rejected" | "reimbursed", reason: string | null, ref?: string, approvedAmount?: number) {
     const from = action === "reimbursed" ? "approved" : "submitted";
     return this.sql.tx(async (db) => {
       const x = await db.one<any>(`SELECT * FROM leads.expenses WHERE id = $1 AND company_id = $2 FOR UPDATE`, [id, actor.companyId]);
       if (!x) throw new NotFoundException("Expense not found");
       await this.assertCanDecide(db, actor, x.employeeId, "expense");
       if (x.status !== from) throw new ConflictException(`A ${x.status} expense cannot be ${action}`);
-      if (action === "reimbursed") await db.exec(`UPDATE leads.expenses SET status = 'reimbursed', reimbursed_at = now(), reimbursed_by = $2, reimbursement_ref = $3 WHERE id = $1`, [id, actor.id, ref ?? null]);
-      else await db.exec(`UPDATE leads.expenses SET status = $2, rejection_reason = $3 WHERE id = $1`, [id, action, action === "rejected" ? reason : null]);
-      await db.exec(`INSERT INTO leads.expense_approvals (company_id, expense_id, action, actor_id, reason) VALUES ($1, $2, $3, $4, $5)`, [actor.companyId, id, action, actor.id, reason ?? ref ?? null]);
-      await this.audit.log(actor, `expense.${action}`, "expense", id, { status: x.status }, { status: action }, reason, db);
-      return db.one(`SELECT * FROM leads.expenses WHERE id = $1`, [id]);
+      const cleanReason = reason?.trim() || null;
+      let logReason = cleanReason ?? ref ?? null;
+      let nextAmount = Number(x.amount);
+      let remaining = 0;
+
+      if (action === "reimbursed") {
+        await db.exec(`UPDATE leads.expenses SET status = 'reimbursed', reimbursed_at = now(), reimbursed_by = $2, reimbursement_ref = $3 WHERE id = $1`, [id, actor.id, ref ?? null]);
+      } else if (action === "approved") {
+        const claimed = Math.round(Number(x.amount) * 100) / 100;
+        const approved = approvedAmount !== undefined ? Math.round(Number(approvedAmount) * 100) / 100 : claimed;
+        if (!Number.isFinite(approved) || approved <= 0) throw new BadRequestException("Approved amount must be greater than zero");
+        if (approved > claimed) throw new BadRequestException("Approved amount cannot exceed claimed amount");
+        remaining = Math.round((claimed - approved) * 100) / 100;
+        if (remaining > 0 && !cleanReason) throw new BadRequestException("Enter a description/reason for the remaining deducted amount");
+        nextAmount = approved;
+        const extraPatch = {
+          claimedAmount: claimed,
+          approvedAmount: approved,
+          remainingAmount: remaining,
+          ...(cleanReason ? { approvalReason: cleanReason } : {}),
+        };
+        if (remaining > 0) logReason = `Approved ₹${approved} of ₹${claimed} (₹${remaining} remaining) · ${cleanReason}`;
+        await db.exec(
+          `UPDATE leads.expenses SET status = 'approved', amount = $2, rejection_reason = NULL, _extra = coalesce(_extra, '{}'::jsonb) || $3::jsonb WHERE id = $1`,
+          [id, approved, JSON.stringify(extraPatch)],
+        );
+      } else {
+        await db.exec(`UPDATE leads.expenses SET status = $2, rejection_reason = $3 WHERE id = $1`, [id, action, cleanReason]);
+      }
+
+      await db.exec(`INSERT INTO leads.expense_approvals (company_id, expense_id, action, actor_id, reason) VALUES ($1, $2, $3, $4, $5)`, [actor.companyId, id, action, actor.id, logReason]);
+      await this.audit.log(
+        actor,
+        `expense.${action}`,
+        "expense",
+        id,
+        { status: x.status, amount: Number(x.amount) },
+        { status: action, amount: nextAmount, ...(remaining > 0 ? { remainingAmount: remaining } : {}) },
+        logReason,
+        db,
+      );
+      return db.one(
+        `SELECT *, coalesce((_extra->>'claimedAmount')::double precision, amount) AS claimed_amount,
+          coalesce((_extra->>'remainingAmount')::double precision, 0) AS remaining_amount,
+          _extra->>'approvalReason' AS approval_reason
+        FROM leads.expenses WHERE id = $1`,
+        [id],
+      );
     });
   }
 
-  approveExpense(actor: Principal, id: string) {
-    return this.decideExpense(actor, id, "approved", null);
+  approveExpense(actor: Principal, id: string, dto: ApproveExpenseDto = {}) {
+    return this.decideExpense(actor, id, "approved", dto.reason ?? null, undefined, dto.approvedAmount);
   }
 
   rejectExpense(actor: Principal, id: string, reason: string) {
@@ -117,8 +166,9 @@ export class ExpensesLeavesService {
     this.visibility(actor, where, query.employeeId);
     where.search(["e.name", "l.reason"], query.search);
     return paginate(this.sql, {
-      select: "l.id, l.employee_id, e.name AS employee_name, l.from_date, l.to_date, l.leave_type, l.reason, l.status, l.approver_id, l.decided_at, l.decision_note, l.created_at",
-      from: "leads.leaves l JOIN leads.employees e ON e.id = l.employee_id",
+      select: `l.id, l.employee_id, e.name AS employee_name, l.from_date, l.to_date, l.leave_type, l.reason, l.status, l.approver_id, l.decided_at, l.decision_note, l.created_at,
+        (SELECT n.body FROM leads.notifications n WHERE n.company_id = l.company_id AND n.event = 'leave_message' AND n.data->>'entityId' = l.id ORDER BY n.created_at DESC LIMIT 1) AS last_message`,
+      from: "leads.leaves l JOIN leads.employees e ON e.id = l.employee_id LEFT JOIN leads.roles r ON r.id = e.role_id",
       where,
       sorts: { fromDate: "l.from_date", createdAt: "l.created_at", status: "l.status" },
       query,
@@ -175,5 +225,47 @@ export class ExpensesLeavesService {
 
   rejectLeave(actor: Principal, id: string, note: string) {
     return this.decideLeave(actor, id, "rejected", note);
+  }
+
+  /** Lists messages sent to the employee about one leave request. */
+  async listLeaveMessages(actor: Principal, id: string) {
+    const l = await this.sql.one<{ id: string; employeeId: string; userId: string }>(
+      `SELECT l.id, l.employee_id, e.user_id FROM leads.leaves l JOIN leads.employees e ON e.id = l.employee_id WHERE l.id = $1 AND l.company_id = $2`,
+      [id, actor.companyId],
+    );
+    if (!l) throw new NotFoundException("Leave not found");
+    if (!seesEveryone(actor) && l.employeeId !== actor.employeeId) {
+      const owner = await this.sql.one<{ managerId: string | null }>(`SELECT manager_id FROM leads.employees WHERE id = $1`, [l.employeeId]);
+      if (!can(actor, "leaves.approve") || !actor.employeeId || owner?.managerId !== actor.employeeId) throw new NotFoundException("Leave not found");
+    }
+    return this.sql.all(
+      `SELECT n.id, n.title, n.body AS message, n.is_read, n.created_at FROM leads.notifications n
+        WHERE n.company_id = $1 AND n.event = 'leave_message' AND n.data->>'entityId' = $2
+        ORDER BY n.created_at ASC`,
+      [actor.companyId, id],
+    );
+  }
+
+  /** Sends an in-app + push notification to the employee asking for documents, guarantee, or clarification before approval. */
+  async messageLeave(actor: Principal, id: string, message: string) {
+    const l = await this.sql.one<{ id: string; employeeId: string; userId: string; employeeName: string; fromDate: string; toDate: string; leaveType: string }>(
+      `SELECT l.id, l.employee_id, e.user_id, e.name AS employee_name, l.from_date, l.to_date, l.leave_type
+         FROM leads.leaves l JOIN leads.employees e ON e.id = l.employee_id
+        WHERE l.id = $1 AND l.company_id = $2`,
+      [id, actor.companyId],
+    );
+    if (!l) throw new NotFoundException("Leave not found");
+    await this.assertCanDecide(this.sql, actor, l.employeeId, "leave");
+    await this.notification.notify({
+      companyId: actor.companyId,
+      event: "leave_message",
+      userId: l.userId,
+      title: `Leave message · ${actor.name}`,
+      body: message,
+      entity: "leave",
+      entityId: id,
+    });
+    await this.audit.log(actor, "leave.messaged", "leave", id, null, { message, employeeId: l.employeeId, userId: l.userId }, message);
+    return { sent: true, message, byName: actor.name, sentAt: new Date().toISOString() };
   }
 }

@@ -79,7 +79,6 @@ export default function EcoDashboard() {
       <div className="kpi-grid">
         {on("service") && <Kpi icon={<Users size={22} />} tone="blue" label="Total customers" value={x.customers} delta={changePct(trend, "customers")} hint={`${thisMonth.customers ?? 0} new this month`} />}
         {on("sales", "orders") && <Kpi icon={<Store size={22} />} tone="violet" label="Distributors" value={x.distributors} hint={`${thisMonth.distributors ?? 0} added this month`} to="/distributors" />}
-        {on("orders") && <Kpi icon={<ShoppingCart size={22} />} tone="green" label="Order requests (this month)" value={thisMonth.requests ?? 0} delta={changePct(trend, "requests")} to="/purchase-requests" />}
         {on("service") && <Kpi icon={<TriangleAlert size={22} />} tone="orange" label="Open complaints" value={sumOf(c, OPEN_COMPLAINTS)} delta={changePct(trend, "complaints")} goodWhenDown hint="change = complaints received" to="/complaints" />}
         {on("orders") && <Kpi icon={<CreditCard size={22} />} tone="teal" label="Payments to verify" value={x.paymentsAwaitingVerification} to="/payments" />}
         {on("hr") ? (
@@ -169,7 +168,7 @@ export default function EcoDashboard() {
           <div className="quick-grid">
             <QuickTile tone="blue" icon={<UserPlus size={20} />} label="Add employee" onClick={() => navigate("/employees?new=1")} />
             {on("sales", "orders") && <QuickTile tone="green" icon={<Store size={20} />} label="Add distributor" onClick={() => navigate("/distributors?new=1")} />}
-            {on("orders") && <QuickTile tone="violet" icon={<ShoppingCart size={20} />} label="Create order request" onClick={() => navigate("/purchase-requests/new")} />}
+            {on("sales") && <QuickTile tone="violet" icon={<CalendarClock size={20} />} label="View leads" onClick={() => navigate("/sales/leads")} />}
             {on("sales") && <QuickTile tone="orange" icon={<CalendarClock size={20} />} label="Schedule field visit" onClick={() => navigate("/sales/visits?new=1")} />}
             {on("orders") && <QuickTile tone="teal" icon={<ClipboardCheck size={20} />} label="Verify payments" onClick={() => navigate("/payments")} />}
             {report && <QuickTile tone="blue" icon={<FileText size={20} />} label="View reports" onClick={() => navigate(`/reports/${report.kind}`)} />}

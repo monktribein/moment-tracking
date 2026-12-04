@@ -72,7 +72,7 @@ export const eco = {
   forgotPassword: (identifier: string) => apiRequest<Row>(`${V}/auth/forgot-password`, { method: "POST", body: { identifier }, auth: false }),
   resetPassword: (identifier: string, otp: string, newPassword: string) => apiRequest<Row>(`${V}/auth/reset-password`, { method: "POST", body: { identifier, otp, newPassword }, auth: false }),
 
-  dashboard: (kind: "admin" | "sales-manager" | "tele-sales" | "support-manager" | "hr" | "distributor") => get(`/dashboard/${kind}`),
+  dashboard: (kind: "admin" | "sales-manager" | "tele-sales" | "support-manager" | "hr" | "distributor" | "orders") => get(`/dashboard/${kind}`),
 
   // people
   employees: (q: Query) => list("/employees", q),
@@ -113,6 +113,14 @@ export const eco = {
   followupAction: (id: string, action: "complete" | "cancel") => post(`/sales/followups/${enc(id)}/${action}`),
   calls: (q: Query) => list("/sales/call-logs", q),
   createCall: (body: Row) => post("/sales/call-logs", body),
+  salesLeadAgents: () => get<Row[]>("/sales/leads/agents"),
+  salesLeads: (q: Query) => list("/sales/leads", q),
+  createSalesLead: (body: Row) => post("/sales/leads", body),
+  assignSalesLead: (id: string, employeeId: string, notes?: string) => post(`/sales/leads/${enc(id)}/assign`, { employeeId, ...(notes ? { notes } : {}) }),
+  updateSalesLeadStatus: (id: string, status: string, notes?: string) => patch(`/sales/leads/${enc(id)}/status`, { status, ...(notes ? { notes } : {}) }),
+  raiseLeadServiceComplaint: (id: string, body: Row) => post<{ complaintId: string; complaintNo: string; lead: Row }>(`/sales/leads/${enc(id)}/service-request`, body),
+  salesTargets: (q: Query) => get<Row>("/sales/targets", q),
+  saveSalesTarget: (body: Row) => post("/sales/targets", body),
 
   // purchases and payments
   requests: (q: Query) => list("/purchase-requests", q),
@@ -127,6 +135,7 @@ export const eco = {
   proofUrl: (paymentId: string) => get<{ url: string; expiresAt: string }>(`/payments/${enc(paymentId)}/proof-url`),
 
   // service
+  customers: (q: Query) => list("/customers", q),
   complaints: (q: Query) => list("/complaints", q),
   complaint: (id: string) => get(`/complaints/${enc(id)}`),
   complaintAction: (id: string, action: "assign" | "reassign" | "reopen", body: Row) => post(`/complaints/${enc(id)}/${action}`, body),
@@ -142,6 +151,8 @@ export const eco = {
   expenseAction: (id: string, action: "approve" | "reject" | "reimburse", body: Row = {}) => post(`/expenses/${enc(id)}/${action}`, body),
   leaves: (q: Query) => list("/leaves", q),
   leaveAction: (id: string, action: "approve" | "reject", body: Row = {}) => post(`/leaves/${enc(id)}/${action}`, body),
+  leaveMessages: (id: string) => get<Row[]>(`/leaves/${enc(id)}/messages`),
+  messageLeave: (id: string, message: string) => post(`/leaves/${enc(id)}/message`, { message }),
   holidays: (year?: string) => get<Row[]>("/holidays", { year }),
   createHoliday: (body: Row) => post("/holidays", body),
   deleteHoliday: (id: string) => del(`/holidays/${enc(id)}`),

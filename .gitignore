@@ -22,3 +22,6 @@ Thumbs.db
 *.aab
 .vercel
 .env*
+
+# Private files stored by a local API run (STORAGE_DRIVER=local): payment proofs, receipts
+backend/storage/

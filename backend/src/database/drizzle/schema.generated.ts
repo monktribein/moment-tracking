@@ -192,6 +192,8 @@ export const leadsCompanies = leadsSchema.table("companies", {
   "disabledModules": text("disabled_modules").array(), // model: disabledModules
   "industry": text("industry"), // model: industry
   "logo": text("logo"), // model: logo
+  "slug": text("slug"), // model: slug
+  "customDomain": text("custom_domain"), // model: customDomain
   _nulls: text("_nulls").array(),
   _extra: jsonb("_extra"),
 });

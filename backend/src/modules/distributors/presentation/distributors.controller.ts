@@ -19,7 +19,7 @@ export class DistributorsController {
   @Permissions("distributors.view", "distributors.manage")
   async list(@Actor() actor: Principal, @Query() query: DistributorQueryDto) {
     const r = await this.distributors.list(actor, query);
-    return paged(r.items, r.page, r.limit, r.total);
+    return { ...paged(r.items, r.page, r.limit, r.total), summary: r.summary };
   }
 
   @Post()

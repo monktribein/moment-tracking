@@ -6,6 +6,7 @@ import { fmtDate, fmtDateTime, generatePassword } from "../../format";
 import { useAsync } from "../../hooks";
 import { INDUSTRIES, industryLabel, moduleLabel, modulesFor, toggleModules, type Industry, type ModuleKey } from "../../modules";
 import type { Company, CompanyAdmin, CompanyDetail } from "../../types";
+import { companySignInLink, domainProblem, normalizeDomain, slugFromName, slugProblem } from "../../brand";
 
 /** Sign-in details to show once (the password is never shown again). */
 interface Credentials {
@@ -80,7 +81,7 @@ function LogoPicker({ value, onChange, busy }: { value: string; onChange: (logo:
   const [error, setError] = useState("");
   return (
     <div className="stack">
-      {value ? <img className="logo-preview" src={value} alt="Company logo" /> : <span className="muted small">No logo yet: the dashboard shows the Eco Sor name.</span>}
+      {value ? <img className="logo-preview" src={value} alt="Company logo" /> : <span className="muted small">No logo yet: the dashboard shows the company name.</span>}
       <div className="inline-gap">
         <label className={`btn btn-secondary btn-sm`} style={{ width: "fit-content" }}>
           <ImagePlus size={15} /> {value ? "Replace logo" : "Choose logo"}
@@ -436,6 +437,10 @@ function CreateCompany({
   // Every module of its industry to start with; untick the ones this company does not pay for.
   const [modules, setModules] = useState<ModuleKey[]>(keysFor("marketing"));
   const [logo, setLogo] = useState("");
+  // The web name follows the company name until the owner types one of their own.
+  const [slugTyped, setSlugTyped] = useState<string | null>(null);
+  const slug = slugTyped ?? slugFromName(f.name);
+  const [domain, setDomain] = useState("");
   const pickIndustry = (next: Industry) => {
     setIndustry(next);
     setModules(keysFor(next));
@@ -450,6 +455,8 @@ function CreateCompany({
     setError("");
     const next: Record<string, string> = {};
     if (f.name.trim().length < 2) next.name = "Enter the company name.";
+    if (slug && slugProblem(slug)) next.slug = slugProblem(slug);
+    if (normalizeDomain(domain) && domainProblem(normalizeDomain(domain))) next.domain = domainProblem(normalizeDomain(domain));
     if (f.contactEmail.trim() && !isEmail(f.contactEmail)) next.contactEmail = "Enter a valid email or leave it empty.";
     if (f.adminName.trim().length < 2) next.adminName = "Enter the Super Admin's name.";
     if (!isEmail(f.adminEmail)) next.adminEmail = "Enter the email they will sign in with.";
@@ -471,6 +478,9 @@ function CreateCompany({
         industry,
         modules,
         ...(logo ? { logo } : {}),
+        // A typed web name is checked by the server; a generated one is made free there (-2, -3 ...).
+        ...(slugTyped ? { slug: slugTyped } : {}),
+        ...(normalizeDomain(domain) ? { customDomain: normalizeDomain(domain) } : {}),
       });
       onCreated(result.company, result.admin, f.adminPassword);
     } catch (err) {
@@ -515,6 +525,35 @@ function CreateCompany({
           {(id) => <input id={id} value={f.name} onChange={(e) => set("name", e.target.value)} autoFocus />}
         </Field>
         <Field label="Logo">{() => <LogoPicker value={logo} onChange={setLogo} />}</Field>
+        <Field
+          label="Web address"
+          error={errors.slug}
+          hint={
+            slug ? (
+              <>
+                The company&apos;s own sign-in page: <b style={{ wordBreak: "break-all" }}>{companySignInLink(slug)}</b>. It shows only the company&apos;s name and logo.
+              </>
+            ) : (
+              "Made from the company name. The company's own sign-in page, showing only its name and logo."
+            )
+          }
+        >
+          {(id) => (
+            <input
+              id={id}
+              value={slug}
+              placeholder="company-name"
+              onChange={(e) => setSlugTyped(e.target.value.toLowerCase().replace(/\s+/g, "-"))}
+            />
+          )}
+        </Field>
+        <Field
+          label="Company's own domain (optional)"
+          error={errors.domain}
+          hint="If the company has bought a domain, e.g. indopride.com, the whole site opens there with only its name and logo. You can add it later too."
+        >
+          {(id) => <input id={id} value={domain} placeholder="indopride.com" onChange={(e) => setDomain(e.target.value)} />}
+        </Field>
         <div className="grid-2">
           <Field label="Contact person">
             {(id) => <input id={id} value={f.contactPerson} onChange={(e) => set("contactPerson", e.target.value)} />}
@@ -581,6 +620,7 @@ function CompanyDrawer({
   const [busy, setBusy] = useState<string | null>(null);
   const [moduleBusy, setModuleBusy] = useState<ModuleKey | null>(null);
   const [logoBusy, setLogoBusy] = useState(false);
+  const [slugBusy, setSlugBusy] = useState(false);
 
   const company = data.data;
   const f: CompanyInput = form ?? {
@@ -652,6 +692,44 @@ function CompanyDrawer({
     }
   };
 
+  /** Changes the web name: the old link stops working at once. */
+  const saveSlug = async (slug: string) => {
+    if (!company) return false;
+    if (company.slug && !(await confirm({ title: "Change the web address?", message: `The old link ${companySignInLink(company.slug)} stops working. Send the company the new one.`, confirmLabel: "Change" })))
+      return false;
+    setSlugBusy(true);
+    try {
+      const saved = await platformApi.updateCompany(company.id, { slug });
+      setDetail(saved);
+      onChanged(saved);
+      toast("Web address saved");
+      return true;
+    } catch (err) {
+      toast(errorText(err), "error");
+      return false;
+    } finally {
+      setSlugBusy(false);
+    }
+  };
+
+  /** Sets or removes the company's own domain. */
+  const saveDomain = async (customDomain: string) => {
+    if (!company) return false;
+    setSlugBusy(true);
+    try {
+      const saved = await platformApi.updateCompany(company.id, { customDomain });
+      setDetail(saved);
+      onChanged(saved);
+      toast(customDomain ? "Domain saved" : "Domain removed");
+      return true;
+    } catch (err) {
+      toast(errorText(err), "error");
+      return false;
+    } finally {
+      setSlugBusy(false);
+    }
+  };
+
   /** Saves the logo at once; the company's dashboards show it from their next page load. */
   const saveLogo = async (logo: string) => {
     if (!company) return;
@@ -713,6 +791,56 @@ function CompanyDrawer({
               {industryLabel(company.industry)} company. The type was chosen when the company was created and cannot be changed.
             </p>
             <LogoPicker value={company.logo ?? ""} onChange={saveLogo} busy={logoBusy} />
+          </section>
+
+          <section className="card">
+            <div className="card-head">
+              <h2>Sign-in link</h2>
+            </div>
+            <p className="muted small">
+              Share this link with the company. It opens the company&apos;s own sign-in page, with only its name and logo; after the first
+              sign-in the browser remembers it, so staff never see the platform&apos;s name.
+            </p>
+            {company.slug || company.customDomain ? (
+              <div className="inline-gap">
+                <code className="small" style={{ wordBreak: "break-all", flex: 1 }}>{companySignInLink(company.slug ?? "", company.customDomain)}</code>
+                <Button variant="secondary" size="sm" onClick={() => copy(companySignInLink(company.slug ?? "", company.customDomain), toast)}>
+                  <Copy size={15} /> Copy
+                </Button>
+              </div>
+            ) : (
+              <p className="muted small">No web address yet: the server needs migration 0016 (npm run db:migrate).</p>
+            )}
+            <SlugEditor
+              value={company.slug ?? ""}
+              busy={slugBusy}
+              onSave={saveSlug}
+            />
+          </section>
+
+          <section className="card">
+            <div className="card-head">
+              <h2>Company&apos;s own domain</h2>
+              {company.customDomain ? <Badge tone="green">{company.customDomain}</Badge> : <Badge>None</Badge>}
+            </div>
+            <p className="muted small">
+              If the company has its own domain (e.g. indopride.com), the whole site opens there with only its name and logo, and only
+              its own accounts can sign in.
+            </p>
+            <DomainEditor value={company.customDomain ?? ""} busy={slugBusy} onSave={saveDomain} />
+            {company.customDomain && (
+              <div className="muted small">
+                <b>To make {company.customDomain} work (once):</b>
+                <ol style={{ margin: "6px 0 0", paddingLeft: 18 }}>
+                  <li>Vercel → this dashboard&apos;s project → Settings → Domains → add <b>{company.customDomain}</b> (and www.{company.customDomain}).</li>
+                  <li>
+                    At the company&apos;s domain provider (GoDaddy, Hostinger …) add the DNS records Vercel shows: usually <code>A @ 76.76.21.21</code>{" "}
+                    and <code>CNAME www cname.vercel-dns.com</code>.
+                  </li>
+                  <li>Wait for Vercel to show &quot;Valid&quot; (minutes to a few hours), then open https://{company.customDomain}.</li>
+                </ol>
+              </div>
+            )}
           </section>
 
           <section className="card">
@@ -965,5 +1093,69 @@ function ResetAdminPassword({
         <PasswordField value={password} onChange={setPassword} error={error} />
       </form>
     </Modal>
+  );
+}
+
+/** Change a company's web name (the /<web name> part of its sign-in link). */
+function SlugEditor({ value, busy, onSave }: { value: string; busy: boolean; onSave: (slug: string) => Promise<boolean> }) {
+  const [draft, setDraft] = useState(value);
+  const [editing, setEditing] = useState(false);
+  const problem = slugProblem(draft);
+  if (!editing)
+    return (
+      <Button size="sm" style={{ width: "fit-content" }} onClick={() => (setDraft(value), setEditing(true))}>
+        {value ? "Change web address" : "Set web address"}
+      </Button>
+    );
+  return (
+    <Field label="Web address" error={draft && problem ? problem : undefined} hint={draft && !problem ? companySignInLink(draft) : undefined}>
+      {(id) => (
+        <div className="inline-gap">
+          <input id={id} value={draft} autoFocus onChange={(e) => setDraft(e.target.value.toLowerCase().replace(/\s+/g, "-"))} style={{ flex: 1 }} />
+          <Button size="sm" variant="primary" busy={busy} disabled={Boolean(problem) || draft === value} onClick={async () => (await onSave(draft)) && setEditing(false)}>
+            Save
+          </Button>
+          <Button size="sm" onClick={() => setEditing(false)}>
+            Cancel
+          </Button>
+        </div>
+      )}
+    </Field>
+  );
+}
+
+/** Set, change or remove a company's own domain. */
+function DomainEditor({ value, busy, onSave }: { value: string; busy: boolean; onSave: (domain: string) => Promise<boolean> }) {
+  const [draft, setDraft] = useState(value);
+  const [editing, setEditing] = useState(false);
+  const domain = normalizeDomain(draft);
+  const problem = domain ? domainProblem(domain) : "";
+  if (!editing)
+    return (
+      <div className="inline-gap">
+        <Button size="sm" style={{ width: "fit-content" }} onClick={() => (setDraft(value), setEditing(true))}>
+          {value ? "Change domain" : "Add domain"}
+        </Button>
+        {value && (
+          <Button size="sm" variant="danger" busy={busy} onClick={() => onSave("")}>
+            Remove
+          </Button>
+        )}
+      </div>
+    );
+  return (
+    <Field label="Domain" error={problem || undefined} hint={domain && !problem ? `https://${domain}` : "e.g. indopride.com"}>
+      {(id) => (
+        <div className="inline-gap">
+          <input id={id} value={draft} autoFocus placeholder="indopride.com" onChange={(e) => setDraft(e.target.value)} style={{ flex: 1 }} />
+          <Button size="sm" variant="primary" busy={busy} disabled={!domain || Boolean(problem) || domain === value} onClick={async () => (await onSave(domain)) && setEditing(false)}>
+            Save
+          </Button>
+          <Button size="sm" onClick={() => setEditing(false)}>
+            Cancel
+          </Button>
+        </div>
+      )}
+    </Field>
   );
 }

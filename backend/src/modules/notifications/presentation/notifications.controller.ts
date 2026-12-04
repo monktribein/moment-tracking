@@ -61,7 +61,7 @@ export class NotificationsController {
   @Permissions("notifications.view")
   @HttpCode(200)
   async registerDevice(@Actor() actor: Principal, @Body() dto: RegisterDeviceDto) {
-    if (actor.kind !== "user") throw new BadRequestException("Push notifications are for the Eco Sor mobile apps");
+    if (actor.kind !== "user") throw new BadRequestException("Push notifications are for the mobile apps");
     return ok(await this.push.register(actor, dto));
   }
 

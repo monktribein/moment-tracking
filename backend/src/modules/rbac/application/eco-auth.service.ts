@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, Injectable, UnauthorizedException } from "@nestjs/common";
+import { BadRequestException, ConflictException, Injectable, NotFoundException, UnauthorizedException } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { JwtService } from "@nestjs/jwt";
 import { compare, hash } from "bcryptjs";
@@ -9,6 +9,7 @@ import { inactiveReason, RbacService, type UserRow } from "./rbac.service";
 import { MobileOtpService } from "./mobile-otp.service";
 import { tenDigits } from "../../notifications/application/whatsapp.service";
 import { industryOf, type Industry } from "../../platform/domain/company-modules";
+import { domainProblem, normalizeDomain } from "../../platform/domain/company-domain";
 
 const DUMMY_HASH = "$2b$10$CwTycUXWue0Thq9StjUM0uJ8.2LzvJFuG7cJ5SvQ2m5r7L1Z8d1mK";
 
@@ -70,6 +71,25 @@ export class EcoAuthService {
     return row ? { id: row.id, name: row.name, industry: industryOf(row.industry), logo: row.logo ?? "" } : null;
   }
 
+  /** A company's name and logo for its own sign-in page, by web name (slug) or id. No other company data. */
+  async brand(key: string): Promise<{ id: string; name: string; logo: string; slug: string; domain: string }> {
+    const invalid = new NotFoundException("This sign-in link is not valid");
+    const k = key.trim().toLowerCase();
+    type Row = { id: string; name: string; logo: string | null; slug: string | null; domain: string | null };
+    let row: Row | null = null;
+    if (k.includes(".")) {
+      // The company's own domain (the dashboard opened at https://indopride.com asks for "indopride.com").
+      const domain = normalizeDomain(k);
+      if (!domain || domainProblem(domain)) throw invalid;
+      row = await this.sql.one<Row>(`SELECT id, name, logo, slug, custom_domain AS domain FROM leads.companies WHERE custom_domain = $1 LIMIT 1`, [domain]);
+    } else {
+      if (!/^[a-z0-9-]{1,60}$/.test(k)) throw invalid;
+      row = await this.sql.one<Row>(`SELECT id, name, logo, slug, custom_domain AS domain FROM leads.companies WHERE slug = $1 OR id = $1 LIMIT 1`, [k]);
+    }
+    if (!row) throw invalid;
+    return { id: row.id, name: row.name, logo: row.logo ?? "", slug: row.slug ?? "", domain: row.domain ?? "" };
+  }
+
   private sign(user: { id: string; role: string; tokenVersion: number }): string {
     const payload: EcoTokenPayload = { sub: user.id, scope: ECO_TOKEN_SCOPE, role: user.role, tv: user.tokenVersion ?? 0 };
     return this.jwt.sign(payload, { expiresIn: this.expiresIn as never });
@@ -116,7 +136,7 @@ export class EcoAuthService {
         `SELECT a.id, a.name, a.email, a.role, a.status, a.token_version, a.company_id, c.status AS company_status, c.disabled_modules AS company_disabled_modules, c.industry AS company_industry FROM leads.admin_users a LEFT JOIN leads.companies c ON c.id = a.company_id WHERE a.id = $1`,
         [payload.sub],
       );
-      if (!admin || admin.role !== "super_admin" || !admin.companyId) throw new UnauthorizedException("This token cannot use the Eco Sor API");
+      if (!admin || admin.role !== "super_admin" || !admin.companyId) throw new UnauthorizedException("This token cannot use this API");
       if ((payload.tv ?? 0) !== (admin.tokenVersion ?? 0)) throw expired;
       if (admin.status !== "active" || admin.companyStatus !== "active") throw new UnauthorizedException("This account is suspended.");
       return this.rbac.principalForAdmin({ id: admin.id, name: admin.name, email: admin.email, companyId: admin.companyId, companyDisabledModules: admin.companyDisabledModules, companyIndustry: admin.companyIndustry });

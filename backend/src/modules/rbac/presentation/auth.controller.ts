@@ -1,4 +1,4 @@
-import { Body, Get, HttpCode, Post } from "@nestjs/common";
+import { Body, Get, HttpCode, Param, Post } from "@nestjs/common";
 import { Throttle } from "@nestjs/throttler";
 import { accountRateLimitTracker } from "../../../common/throttling/rate-limit-trackers";
 import { ok } from "../../../common/eco/http";
@@ -21,6 +21,18 @@ export class EcoAuthController {
   @Throttle(perAccount(10))
   async login(@Body() dto: EcoLoginDto) {
     return ok(await this.auth.login(dto.identifier, dto.password));
+  }
+
+  /**
+   * A company's name and logo for its own sign-in page (the dashboard link /<web name>), so its
+   * staff never see the platform's brand. Takes the web name (slug) or the company id. Public on
+   * purpose: only what that login page shows.
+   */
+  @Get("brand/:key")
+  @OpenRoute()
+  @Throttle({ default: { limit: 60, ttl: 60_000 } })
+  async brand(@Param("key") key: string) {
+    return ok(await this.auth.brand(key));
   }
 
   @Get("me")

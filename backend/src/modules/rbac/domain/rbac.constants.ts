@@ -68,6 +68,11 @@ export const PERMISSIONS: Record<string, string> = {
   "visits.report": "Submit a visit report",
   "calls.log": "Log distributor calls",
   "followups.manage": "Create and complete follow-ups",
+  "leads.view": "See sales and distributor leads",
+  "leads.create": "Generate leads",
+  "leads.assign": "Assign leads to a sales agent",
+  "targets.view": "See monthly sales targets and order progress",
+  "targets.manage": "Set and edit monthly sales and order targets",
   "purchases.view": "See purchase requests",
   "purchases.create": "Create and submit purchase requests",
   "purchases.review": "Review requests and ask for correction",
@@ -76,6 +81,7 @@ export const PERMISSIONS: Record<string, string> = {
   "payments.verify": "Verify or reject payments",
   "complaints.view": "See complaints",
   "complaints.create": "Raise a complaint (customer)",
+  "complaints.raise": "Raise a service complaint from leads or distributors",
   "complaints.assign": "Assign engineers to complaints",
   "complaints.service": "Check in, report and request the OTP on assigned jobs",
   "complaints.close": "Close a complaint after OTP verification",
@@ -117,10 +123,10 @@ const PHARMA_MANAGER = [...PHARMA_FIELD, "stockists.manage", "dcr.approve", "tou
 
 /** admin holds every permission ("*"); the others are listed. */
 export const DEFAULT_GRANTS: Record<Exclude<EcoRole, "admin">, string[]> = {
-  sales_manager: [...COMMON, "products.view", "distributors.view", "distributors.manage", "visits.view", "visits.assign", "followups.manage", "calls.log", "purchases.view", "purchases.create", "purchases.review", "reports.view", "reports.export", "expenses.approve", "leaves.approve", "attendance.view"],
-  tele_sales: [...COMMON, "products.view", "distributors.view", "calls.log", "followups.manage", "visits.view", "purchases.view", "purchases.create"],
-  field_sales: [...COMMON, "products.view", "distributors.view", "visits.view", "visits.checkin", "visits.report", "followups.manage", "calls.log", "purchases.view", "purchases.create"],
-  support_manager: [...COMMON, "complaints.view", "complaints.assign", "complaints.close", "customers.manage", "reports.view", "reports.export", "expenses.approve", "leaves.approve", "attendance.view"],
+  sales_manager: [...COMMON, "products.view", "distributors.view", "distributors.manage", "visits.view", "visits.assign", "followups.manage", "calls.log", "leads.view", "leads.create", "leads.assign", "targets.view", "targets.manage", "complaints.raise", "purchases.view", "purchases.create", "purchases.review", "reports.view", "reports.export", "expenses.approve", "leaves.approve", "attendance.view"],
+  tele_sales: [...COMMON, "products.view", "distributors.view", "distributors.manage", "calls.log", "followups.manage", "visits.view", "leads.view", "leads.create", "leads.assign", "targets.view", "complaints.raise", "purchases.view", "purchases.create"],
+  field_sales: [...COMMON, "products.view", "distributors.view", "visits.view", "visits.checkin", "visits.report", "followups.manage", "calls.log", "leads.view", "leads.create", "targets.view", "purchases.view", "purchases.create"],
+  support_manager: [...COMMON, "complaints.view", "complaints.assign", "complaints.close", "complaints.raise", "customers.manage", "leads.view", "reports.view", "reports.export", "expenses.approve", "leaves.approve", "attendance.view"],
   field_support: [...COMMON, "complaints.view", "complaints.service", "complaints.close"],
   hr: [...COMMON, "employees.manage", "users.manage", "attendance.view", "attendance.correct", "expenses.approve", "leaves.approve", "holidays.manage", "payroll.manage", "reports.view", "reports.export"],
   distributor: ["products.view", "distributors.view", "purchases.view", "purchases.create", "notifications.view", "dashboard.view"],
@@ -133,6 +139,6 @@ export const DEFAULT_GRANTS: Record<Exclude<EcoRole, "admin">, string[]> = {
 };
 
 /** Bump when DEFAULT_GRANTS gains entries: companies get the new defaults added once (nothing is removed). */
-export const GRANTS_VERSION = 3;
+export const GRANTS_VERSION = 5;
 
 export const ALL_PERMISSIONS = "*";
