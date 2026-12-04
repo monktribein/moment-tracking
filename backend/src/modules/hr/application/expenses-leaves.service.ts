@@ -256,7 +256,7 @@ export class ExpensesLeavesService {
     );
     if (!l) throw new NotFoundException("Leave not found");
     await this.assertCanDecide(this.sql, actor, l.employeeId, "leave");
-    await this.whatsapp.notify({
+    await this.notification.notify({
       companyId: actor.companyId,
       event: "leave_message",
       userId: l.userId,
