@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "174958565968",
+    "project_id": "moment-tracking",
+    "storage_bucket": "moment-tracking.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:174958565968:android:9519eb547581e6b1118f55",
+        "android_client_info": {
+          "package_name": "com.movementtracking.movement_tracking"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyD-pLKukyxj_oV_REXO6vlJ50aqWRhgtkE"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

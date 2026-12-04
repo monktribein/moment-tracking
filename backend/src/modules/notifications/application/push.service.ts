@@ -1,6 +1,5 @@
 import { Injectable, Logger } from "@nestjs/common";
 import { SqlService } from "../../../database/sql/sql.service";
-import type { Principal } from "../../rbac/domain/principal";
 import { FcmClient, fcmAccountFromEnv, type PushMessage, type PushResult } from "../infrastructure/fcm-client";
 
 /** Sends one notification to one device (FcmClient; a fake in tests). */
@@ -11,13 +10,17 @@ export interface PushSender {
 export interface DeviceInput {
   token: string;
   platform: "android" | "ios";
-  app: "employee" | "customer";
+  /** employee / customer: the Eco Sor apps. field: the Movement Tracking field-agent app. */
+  app: "employee" | "customer" | "field";
 }
+
+/** Who a token belongs to: any signed-in person (Eco Sor Principal or field agent). */
+export type DeviceOwner = { companyId: string; id: string };
 
 /**
  * Push notifications through Firebase Cloud Messaging. The apps register their FCM token after
  * sign-in; every in-app notification is then also pushed to that person's phones. Without
- * FCM_SERVICE_ACCOUNT nothing is sent: tokens are still saved, so push starts working as soon as
+ * a Firebase service account (FCM_SERVICE_ACCOUNT or FIREBASE_SERVICE_ACCOUNT_JSON) nothing is sent: tokens are still saved, so push starts working as soon as
  * it is set. A push that fails is not retried: the in-app notification is there either way.
  */
 @Injectable()
@@ -44,7 +47,7 @@ export class PushService {
   }
 
   /** Saves this phone's token for the signed-in person (moving it from whoever had it before). */
-  async register(actor: Principal, device: DeviceInput): Promise<{ registered: true; pushEnabled: boolean }> {
+  async register(actor: DeviceOwner, device: DeviceInput): Promise<{ registered: true; pushEnabled: boolean }> {
     await this.sql.exec(
       `INSERT INTO leads.push_devices (company_id, user_id, token, platform, app, last_seen_at) VALUES ($1, $2, $3, $4, $5, now())
        ON CONFLICT (token) DO UPDATE SET company_id = excluded.company_id, user_id = excluded.user_id, platform = excluded.platform, app = excluded.app, last_seen_at = now()`,
@@ -53,8 +56,14 @@ export class PushService {
     return { registered: true, pushEnabled: this.enabled };
   }
 
+  /** FCM gave the phone a new token: the old one (when known) is dropped, the new one saved. */
+  async refresh(actor: DeviceOwner, device: DeviceInput, oldToken?: string | null): Promise<{ registered: true; pushEnabled: boolean }> {
+    if (oldToken && oldToken !== device.token) await this.unregister(actor, oldToken);
+    return this.register(actor, device);
+  }
+
   /** This phone stops receiving the person's notifications (sign-out). */
-  async unregister(actor: Principal, token: string): Promise<{ removed: number }> {
+  async unregister(actor: Pick<DeviceOwner, "id">, token: string): Promise<{ removed: number }> {
     return { removed: await this.sql.exec(`DELETE FROM leads.push_devices WHERE token = $1 AND user_id = $2`, [token, actor.id]) };
   }
 

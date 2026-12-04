@@ -128,8 +128,14 @@ class ApiClient {
     );
   }
 
-  Future<dynamic> delete(String path) {
+  Future<dynamic> delete(String path, {dynamic body}) {
     final uri = Uri.parse('$baseUrl$path');
-    return _send(() => http.delete(uri, headers: _headers()));
+    return _send(
+      () => http.delete(
+        uri,
+        headers: _headers(),
+        body: body != null ? jsonEncode(body) : null,
+      ),
+    );
   }
 }

@@ -195,6 +195,61 @@ Distributors, purchase requests and payment verification, sales visits, customer
 3. Sign in to the dashboard as the platform owner, rename *Default company*, and add the other
    companies. `SUPER_ADMIN_*` can be removed from the environment.
 
+## Push notifications (Firebase Cloud Messaging)
+
+One push system serves the Eco Sor Employee and Customer apps and the Movement Tracking field
+app: `PushService` + `FcmClient` (FCM HTTP v1, no SDK) and the `leads.push_devices` table
+(migrations 0013 and 0016). Every notification goes through `WhatsAppService.notify()`: it writes
+the in-app row in `leads.notifications` (what the app's notification list shows) and pushes it, in
+the background, to every phone of that person. A failed push is not retried (the in-app
+notification is there either way); tokens Firebase reports as gone are deleted at once. A phone
+can belong to one person at a time: registering a token again moves it.
+
+Sent automatically:
+
+| Event | When | To |
+|---|---|---|
+| `lead_assigned` / `lead_reassigned` | a lead is created with, assigned or reassigned to a field agent (only when the agent actually changes) | the new agent |
+| `job_assigned` | a service complaint is assigned or reassigned to an engineer | the engineer |
+| `visit_assigned` | a sales visit is assigned or rescheduled | the sales executive |
+| `leave_approved` / `leave_rejected` | a leave is decided | the employee |
+| `attendance_reminder` | `ATTENDANCE_REMINDER_CRON` (default 09:30 Mon-Sat IST) | active staff with a phone who have not checked in (not on company holidays; once a day) |
+| `admin_announcement` | an admin posts an announcement | every active user, or only the given roles |
+| existing events with a user (complaint registered, purchase request progress, ...) | as before | that user |
+
+Endpoints:
+
+| Method | Path | Who |
+|---|---|---|
+| POST | `/api/v1/notifications/devices` (`{ token, platform, app: employee\|customer }`), `/devices/remove` | Eco Sor apps, after sign-in / at sign-out |
+| POST / PUT / DELETE | `/api/lead-collection/agent/device-token` (`{ fcmToken, platform?, oldToken? }`) | field app: register / refresh / remove on logout |
+| GET | `/api/lead-collection/agent/notifications` (`?unread=true&page=&limit=`) | field app history |
+| POST | `/api/lead-collection/agent/notifications/:id/read`, `.../read-all` | field app |
+| POST / GET | `/api/lead-collection/admin/announcements` | console: super_admin, hr, executive |
+| POST / GET | `/api/v1/notifications/announcements` | Eco Sor company admin |
+
+### Deploying push on Render
+
+1. Firebase console > Project settings > Service accounts > **Generate new private key**. Keep the
+   file off git.
+2. Render > the API service > Environment: set `FCM_SERVICE_ACCOUNT` (or `FIREBASE_SERVICE_ACCOUNT_JSON`,
+   the same thing; `FCM_SERVICE_ACCOUNT` wins if both are set) to the file's contents, base64-encoded
+   (`base64 -w0 key.json`; PowerShell: `[Convert]::ToBase64String([IO.File]::ReadAllBytes("key.json"))`)
+   or as one line of JSON. Optional: `ATTENDANCE_REMINDER_CRON`, `ATTENDANCE_REMINDER_ENABLED`,
+   `PUSH_ENABLED=false` (kill switch), `FCM_PROJECT_ID`.
+3. Apply the migrations to the production database **before** the new code serves traffic:
+   `npm run db:migrate` (0012 announcements, 0016 lets `push_devices` hold the field app's phones
+   and carries over any phones saved in an earlier `leads.device_tokens`; nothing is dropped), either
+   from a machine with `SUPABASE_MIGRATION_URL` set, or in the build command:
+   `npm ci --include=dev && npm run build && npm run db:migrate`.
+4. Deploy. The log shows `Push notifications are on (Firebase project <id>)` and
+   `Attendance reminder scheduled`. Without a key push stays off and tokens are still saved.
+5. Check: sign in on a phone, then `SELECT user_id, app, last_seen_at FROM leads.push_devices`
+   shows it; assign a lead or post an announcement and the phone shows it.
+
+On the free Render plan the service sleeps when idle, so the 09:30 reminder only runs if the
+service is awake: use a paid instance (or an external ping) for reliable reminders.
+
 ## Changing the database layout
 
 Edit the model schema, then `npm run db:generate -- <name>` (writes the next

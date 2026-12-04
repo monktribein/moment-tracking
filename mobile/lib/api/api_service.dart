@@ -23,6 +23,36 @@ class ApiService {
     return res as Map<String, dynamic>;
   }
 
+  // ── Push notifications ──────────────────────────────────────────────────────
+
+  /// Saves this device's FCM token for the signed-in agent.
+  Future<void> registerDeviceToken(String fcmToken) async {
+    await client.post(
+      '/lead-collection/agent/device-token',
+      body: {'fcmToken': fcmToken, 'platform': 'android'},
+    );
+  }
+
+  /// FCM rotated the token: replaces [oldToken] (when known) with [fcmToken].
+  Future<void> refreshDeviceToken(String fcmToken, {String? oldToken}) async {
+    await client.put(
+      '/lead-collection/agent/device-token',
+      body: {
+        'fcmToken': fcmToken,
+        'platform': 'android',
+        if (oldToken != null && oldToken.isNotEmpty) 'oldToken': oldToken,
+      },
+    );
+  }
+
+  /// Logout: stops pushes to this device.
+  Future<void> removeDeviceToken(String fcmToken) async {
+    await client.delete(
+      '/lead-collection/agent/device-token',
+      body: {'fcmToken': fcmToken},
+    );
+  }
+
   // ── Field Agent: Shift & Attendance ─────────────────────────────────────────
 
   Future<AttendanceRecord?> fieldAttendanceToday() async {

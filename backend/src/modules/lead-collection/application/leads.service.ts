@@ -5,8 +5,10 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from "@nestjs/common";
 import { InjectModel } from "../../../database/orm-nest";
+import { WhatsAppService } from "../../notifications/application/whatsapp.service";
 import { Types, type Model } from "../../../database/orm";
 import { escapeRegex } from "../../../common/utils/escape-regex";
 import {
@@ -77,7 +79,25 @@ export class LeadsService {
     private readonly leads: Model<LeadDocument>,
     @InjectModel(LEAD_USER_MODEL, LEAD_CONNECTION)
     private readonly leadUsers: Model<LeadUserDocument>,
+    @Optional() private readonly notifications?: WhatsAppService,
   ) {}
+
+  /** Tells a field agent (in-app + push) that a lead is now theirs. Only on a real change of assignee. */
+  private async notifyAssigned(companyId: string, lead: LeadRecord | null, previousAgentId: unknown, by?: string): Promise<void> {
+    const agentId = lead?.assignedAgentId ? String(lead.assignedAgentId) : "";
+    const previous = String(previousAgentId ?? "");
+    if (!this.notifications || !lead || !agentId || agentId === previous) return;
+    const place = [(lead as any).district, (lead as any).state].filter(Boolean).join(", ");
+    await this.notifications.notify({
+      companyId,
+      userId: agentId,
+      event: previous ? "lead_reassigned" : "lead_assigned",
+      title: previous ? "Lead reassigned to you" : "New lead assigned",
+      body: [lead.name, place, by ? `by ${by}` : null].filter(Boolean).join(" · "),
+      entity: "lead",
+      entityId: String((lead as any)._id ?? ""),
+    });
+  }
 
   private objectId(id: string): Types.ObjectId {
     if (!Types.ObjectId.isValid(id))
@@ -443,7 +463,9 @@ export class LeadsService {
       capturedByName: agent.name,
       capturedAt: new Date(),
     });
-    return this.findOne(agent.companyId, created._id.toString());
+    const lead = await this.findOne(agent.companyId, created._id.toString());
+    await this.notifyAssigned(agent.companyId, lead, null, agent.name);
+    return lead;
   }
 
   async createAsAdmin(companyId: string, dto: SaveLeadDto): Promise<LeadRecord> {
@@ -461,7 +483,9 @@ export class LeadsService {
       capturedByName: "Admin console",
       capturedAt: new Date(),
     });
-    return this.findOne(companyId, created._id.toString());
+    const lead = await this.findOne(companyId, created._id.toString());
+    await this.notifyAssigned(companyId, lead, null, "Admin");
+    return lead;
   }
 
   /**
@@ -496,6 +520,7 @@ export class LeadsService {
       )
       .lean<LeadRecord>();
     if (!row) throw new NotFoundException("Lead not found");
+    await this.notifyAssigned(companyId, row, existing.assignedAgentId, assigner.name);
     return row;
   }
 
@@ -566,6 +591,7 @@ export class LeadsService {
       )
       .lean<LeadRecord>();
     if (!row) throw new NotFoundException("Lead not found");
+    await this.notifyAssigned(companyId, row, existing.assignedAgentId, actor?.name);
     return row;
   }
 

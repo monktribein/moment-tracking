@@ -57,7 +57,7 @@ export class WhatsAppService {
   }
 
   /**
-   * Records the message in whatsapp_logs, sends it and updates the row with the
+   * Creates the in-app notification (and push) for userId, records the message in whatsapp_logs, sends it and updates the row with the
    * outcome. Never throws: a failed message must not fail the business action
    * that triggered it (the retry job picks failures up).
    */
@@ -93,6 +93,16 @@ export class WhatsAppService {
       this.logger.error(`notify(${input.event}) failed: ${(error as Error).message}`);
       return { status: "failed" };
     }
+  }
+
+  /**
+   * The same in-app notification (and push) for many people, a few at a time so a big company
+   * does not open hundreds of database connections at once. Returns how many were notified.
+   */
+  async notifyUsers(userIds: string[], input: Omit<NotifyInput, "userId" | "mobile" | "otp" | "params">): Promise<number> {
+    const ids = [...new Set(userIds.filter(Boolean))];
+    for (let i = 0; i < ids.length; i += 20) await Promise.all(ids.slice(i, i + 20).map((userId) => this.notify({ ...input, userId })));
+    return ids.length;
   }
 
   private async dispatch(logId: string, to: string, template: string, params: string[], otp: string | undefined, retries: number): Promise<boolean> {
