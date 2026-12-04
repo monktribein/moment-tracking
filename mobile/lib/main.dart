@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import 'api/api_client.dart';
 import 'api/api_service.dart';
 import 'screens/auth/login_screen.dart';
+import 'screens/field/field_notifications_screen.dart';
 import 'screens/field/field_shell.dart';
 import 'services/auth_service.dart';
 import 'services/notification_service.dart';
@@ -41,10 +42,15 @@ class MovementTrackingApp extends StatefulWidget {
   State<MovementTrackingApp> createState() => _MovementTrackingAppState();
 }
 
-class _MovementTrackingAppState extends State<MovementTrackingApp> {
+class _MovementTrackingAppState extends State<MovementTrackingApp>
+    with WidgetsBindingObserver {
   final _navigatorKey = GlobalKey<NavigatorState>();
   late final AuthService _auth;
   bool _wasSignedIn = false;
+
+  /// A notification tap waiting for the agent to be signed in and the first
+  /// screen to be on display (the app may have been closed when it was tapped).
+  Map<String, dynamic>? _pendingTap;
 
   @override
   void initState() {
@@ -52,12 +58,45 @@ class _MovementTrackingAppState extends State<MovementTrackingApp> {
     _auth = context.read<AuthService>();
     _auth.addListener(_onAuthChanged);
     _auth.init();
+    WidgetsBinding.instance.addObserver(this);
+    final push = NotificationService.instance;
+    push.onNotificationTap = _onNotificationTap;
+    final early = push.takeEarlyTap();
+    if (early != null) _onNotificationTap(early);
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    NotificationService.instance.onNotificationTap = null;
     _auth.removeListener(_onAuthChanged);
     super.dispose();
+  }
+
+  /// Back in the foreground: pushes may have arrived meanwhile.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && _auth.isAuthenticated) {
+      NotificationService.instance.notifyInboxChanged();
+    }
+  }
+
+  void _onNotificationTap(Map<String, dynamic> data) {
+    _pendingTap = data;
+    _openPendingTap();
+  }
+
+  /// Acts on a waiting tap once the agent is signed in and a screen is up.
+  void _openPendingTap() {
+    final data = _pendingTap;
+    if (data == null || !_auth.isAuthenticated) return;
+    final context = _navigatorKey.currentContext;
+    if (context == null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _openPendingTap());
+      return;
+    }
+    _pendingTap = null;
+    openPushTap(context, context.read<ApiService>(), data);
   }
 
   /// On sign-out (including an expired login) close any open screens, so the
@@ -67,6 +106,12 @@ class _MovementTrackingAppState extends State<MovementTrackingApp> {
       _navigatorKey.currentState?.popUntil((route) => route.isFirst);
     }
     _wasSignedIn = _auth.isAuthenticated;
+    if (_auth.isAuthenticated) {
+      // A tap that opened the app before sign-in finished is acted on now.
+      WidgetsBinding.instance.addPostFrameCallback((_) => _openPendingTap());
+    } else {
+      _pendingTap = null;
+    }
   }
 
   @override

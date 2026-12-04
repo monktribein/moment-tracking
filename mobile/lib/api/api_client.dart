@@ -41,7 +41,9 @@ class ApiClient {
     return headers;
   }
 
-  dynamic _handleResponse(http.Response res) {
+  /// [raw] keeps the whole response body: by default only its `data` is
+  /// returned, which drops sibling fields such as a list's `unread` count.
+  dynamic _handleResponse(http.Response res, {bool raw = false}) {
     dynamic body;
     try {
       body = jsonDecode(res.body);
@@ -50,7 +52,7 @@ class ApiClient {
     }
 
     if (res.statusCode >= 200 && res.statusCode < 300) {
-      if (body is Map<String, dynamic> && body.containsKey('data')) {
+      if (!raw && body is Map<String, dynamic> && body.containsKey('data')) {
         return body['data'];
       }
       return body;
@@ -78,10 +80,13 @@ class ApiClient {
   }
 
   /// Sends a request and turns network failures into readable messages.
-  Future<dynamic> _send(Future<http.Response> Function() request) async {
+  Future<dynamic> _send(
+    Future<http.Response> Function() request, {
+    bool raw = false,
+  }) async {
     try {
       final res = await request().timeout(timeout);
-      return _handleResponse(res);
+      return _handleResponse(res, raw: raw);
     } on SocketException {
       throw ApiException(
         'Cannot reach server. Please check internet connection.',
@@ -97,13 +102,24 @@ class ApiClient {
     }
   }
 
-  Future<dynamic> get(String path, {Map<String, dynamic>? query}) {
+  Uri _uri(String path, Map<String, dynamic>? query) {
     var uri = Uri.parse('$baseUrl$path');
     if (query != null && query.isNotEmpty) {
       final stringQuery = query.map((k, v) => MapEntry(k, v.toString()));
       uri = uri.replace(queryParameters: stringQuery);
     }
+    return uri;
+  }
+
+  Future<dynamic> get(String path, {Map<String, dynamic>? query}) {
+    final uri = _uri(path, query);
     return _send(() => http.get(uri, headers: _headers()));
+  }
+
+  /// Like [get], but returns the whole response body (not just its `data`).
+  Future<dynamic> getEnvelope(String path, {Map<String, dynamic>? query}) {
+    final uri = _uri(path, query);
+    return _send(() => http.get(uri, headers: _headers()), raw: true);
   }
 
   Future<dynamic> post(String path, {dynamic body}) {
