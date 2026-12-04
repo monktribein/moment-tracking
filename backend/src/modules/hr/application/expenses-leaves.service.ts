@@ -3,7 +3,7 @@ import { guarded, todayIst } from "../../../common/eco/http";
 import { paginate, Where } from "../../../common/eco/pagination";
 import { type Db, SqlService } from "../../../database/sql/sql.service";
 import { AuditService } from "../../audit/application/audit.service";
-import { NotificationCenterService } from "../../notifications/application/notification-center.service";
+import { WhatsAppService } from "../../notifications/application/whatsapp.service";
 import { can, type Principal } from "../../rbac/domain/principal";
 import { NEW_ID } from "../../users-employees/application/account.service";
 import { checkIdempotencyKey, findIdempotent, rememberIdempotent } from "../../../common/eco/idempotency";
@@ -17,7 +17,7 @@ export class ExpensesLeavesService {
   constructor(
     private readonly sql: SqlService,
     private readonly audit: AuditService,
-    private readonly center: NotificationCenterService,
+    private readonly notifications: WhatsAppService,
   ) {}
 
   private needEmployee(actor: Principal): string {
@@ -153,12 +153,12 @@ export class ExpensesLeavesService {
     });
     // After the commit: tell the employee (in-app + push).
     const leave = decided as { employeeId?: string; fromDate?: string; toDate?: string; leaveType?: string } | null;
-    const userId = await this.center.userIdOfEmployee(leave?.employeeId);
+    const userId = leave?.employeeId ? ((await this.sql.one<{ userId: string | null }>(`SELECT user_id FROM leads.employees WHERE id = $1 AND company_id = $2`, [leave.employeeId, actor.companyId]))?.userId ?? null) : null;
     if (userId) {
       const range = leave?.fromDate === leave?.toDate ? leave?.fromDate : `${leave?.fromDate} to ${leave?.toDate}`;
-      await this.center.notifyUsers({
+      await this.notifications.notify({
         companyId: actor.companyId,
-        userIds: [userId],
+        userId,
         event: status === "approved" ? "leave_approved" : "leave_rejected",
         title: status === "approved" ? "Leave approved" : "Leave rejected",
         body: [`${(leave?.leaveType ?? "Leave").replace(/_/g, " ")} ${range ?? ""}`.trim(), note ? `Note: ${note}` : null].filter(Boolean).join(" · "),

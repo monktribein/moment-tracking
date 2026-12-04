@@ -8,7 +8,7 @@ import {
   Optional,
 } from "@nestjs/common";
 import { InjectModel } from "../../../database/orm-nest";
-import { NotificationCenterService } from "../../notifications/application/notification-center.service";
+import { WhatsAppService } from "../../notifications/application/whatsapp.service";
 import { Types, type Model } from "../../../database/orm";
 import { escapeRegex } from "../../../common/utils/escape-regex";
 import {
@@ -79,19 +79,20 @@ export class LeadsService {
     private readonly leads: Model<LeadDocument>,
     @InjectModel(LEAD_USER_MODEL, LEAD_CONNECTION)
     private readonly leadUsers: Model<LeadUserDocument>,
-    @Optional() private readonly center?: NotificationCenterService,
+    @Optional() private readonly notifications?: WhatsAppService,
   ) {}
 
   /** Tells a field agent (in-app + push) that a lead is now theirs. Only on a real change of assignee. */
   private async notifyAssigned(companyId: string, lead: LeadRecord | null, previousAgentId: unknown, by?: string): Promise<void> {
     const agentId = lead?.assignedAgentId ? String(lead.assignedAgentId) : "";
-    if (!this.center || !lead || !agentId || agentId === String(previousAgentId ?? "")) return;
+    const previous = String(previousAgentId ?? "");
+    if (!this.notifications || !lead || !agentId || agentId === previous) return;
     const place = [(lead as any).district, (lead as any).state].filter(Boolean).join(", ");
-    await this.center.notifyUsers({
+    await this.notifications.notify({
       companyId,
-      userIds: [agentId],
-      event: "lead_assigned",
-      title: "New lead assigned",
+      userId: agentId,
+      event: previous ? "lead_reassigned" : "lead_assigned",
+      title: previous ? "Lead reassigned to you" : "New lead assigned",
       body: [lead.name, place, by ? `by ${by}` : null].filter(Boolean).join(" · "),
       entity: "lead",
       entityId: String((lead as any)._id ?? ""),

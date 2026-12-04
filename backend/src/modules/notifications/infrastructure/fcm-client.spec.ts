@@ -33,6 +33,26 @@ describe("FCM settings", () => {
     expect(fcmAccountFromEnv({ FCM_SERVICE_ACCOUNT: JSON.stringify(KEY_JSON), FCM_PROJECT_ID: "other" })!.projectId).toBe("other");
   });
 
+  it("accepts the same key under FIREBASE_SERVICE_ACCOUNT_JSON, or as three FIREBASE_* variables", () => {
+    const expected = { projectId: "eco-test", clientEmail: KEY_JSON.client_email, privateKey: PEM, tokenUri: KEY_JSON.token_uri };
+    expect(fcmAccountFromEnv({ FIREBASE_SERVICE_ACCOUNT_JSON: JSON.stringify(KEY_JSON) })).toEqual(expected);
+    expect(fcmAccountFromEnv({ FIREBASE_SERVICE_ACCOUNT_JSON: Buffer.from(JSON.stringify(KEY_JSON)).toString("base64") })).toEqual(expected);
+    const quoted = `"${PEM.replace(/\n/g, "\\n")}"`;
+    const three = fcmAccountFromEnv({ FIREBASE_PROJECT_ID: "eco-test", FIREBASE_CLIENT_EMAIL: KEY_JSON.client_email, FIREBASE_PRIVATE_KEY: quoted })!;
+    expect(three).toMatchObject({ projectId: "eco-test", clientEmail: KEY_JSON.client_email, privateKey: PEM });
+    // FCM_SERVICE_ACCOUNT wins when both are set.
+    const both = { FCM_SERVICE_ACCOUNT: JSON.stringify(KEY_JSON), FIREBASE_SERVICE_ACCOUNT_JSON: JSON.stringify({ ...KEY_JSON, project_id: "ignored" }) };
+    expect(fcmAccountFromEnv(both)!.projectId).toBe("eco-test");
+  });
+
+  it("PUSH_ENABLED=false turns push off even with a key", () => {
+    expect(fcmAccountFromEnv({ FCM_SERVICE_ACCOUNT: JSON.stringify(KEY_JSON), PUSH_ENABLED: "false" })).toBeNull();
+  });
+
+  it("names the variable that is wrong", () => {
+    expect(() => fcmAccountFromEnv({ FIREBASE_SERVICE_ACCOUNT_JSON: "{nope" })).toThrow(/FIREBASE_SERVICE_ACCOUNT_JSON is neither JSON/);
+  });
+
   it("reports a key it cannot use", () => {
     expect(() => fcmAccountFromEnv({ FCM_SERVICE_ACCOUNT: "{not json" })).toThrow(/neither JSON/);
     expect(() => fcmAccountFromEnv({ FCM_SERVICE_ACCOUNT: JSON.stringify({ project_id: "x" }) })).toThrow(/client_email and private_key/);

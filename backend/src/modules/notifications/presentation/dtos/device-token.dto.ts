@@ -1,15 +1,16 @@
 import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
 import { Transform, Type } from "class-transformer";
-import { ArrayMaxSize, IsArray, IsIn, IsInt, IsOptional, IsString, Matches, Max, MaxLength, Min, MinLength } from "class-validator";
-import { DEVICE_PLATFORMS, type DevicePlatform } from "../../domain/push.types";
+import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsString, Matches, Max, MaxLength, Min, MinLength } from "class-validator";
 
 const trim = ({ value }: { value: unknown }) => (typeof value === "string" ? value.trim() : value);
 /** FCM tokens: URL-safe base64 plus ':' separators. */
 const FCM_TOKEN_RE = /^[A-Za-z0-9_:\-.]+$/;
+const PLATFORMS = ["android", "ios"];
 
+/** Movement Tracking field app: this phone's FCM token. */
 export class RegisterDeviceTokenDto {
   @ApiProperty() @Transform(trim) @IsString() @MinLength(20) @MaxLength(4096) @Matches(FCM_TOKEN_RE, { message: "fcmToken is not a valid FCM token" }) fcmToken!: string;
-  @ApiPropertyOptional({ enum: DEVICE_PLATFORMS }) @IsOptional() @IsIn(DEVICE_PLATFORMS as unknown as string[]) platform?: DevicePlatform;
+  @ApiPropertyOptional({ enum: PLATFORMS }) @IsOptional() @IsIn(PLATFORMS) platform?: "android" | "ios";
 }
 
 export class RefreshDeviceTokenDto extends RegisterDeviceTokenDto {
@@ -31,5 +32,5 @@ export class CreateAnnouncementDto {
 export class SimplePageDto {
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) page?: number;
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100) limit?: number;
-  @IsOptional() @Transform(({ value }) => value === true || value === "true") unread?: boolean;
+  @IsOptional() @Transform(({ value }) => value === true || value === "true") @IsBoolean() unread?: boolean;
 }

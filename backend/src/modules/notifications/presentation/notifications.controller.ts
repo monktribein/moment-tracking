@@ -5,8 +5,7 @@ import { IsEntityId } from "../../../common/decorators/is-entity-id.decorator";
 import { ok, paged } from "../../../common/eco/http";
 import { paginate, PageQueryDto, Where } from "../../../common/eco/pagination";
 import { AnnouncementsService } from "../application/announcements.service";
-import { PushNotificationService } from "../application/push-notification.service";
-import { CreateAnnouncementDto, RefreshDeviceTokenDto, RegisterDeviceTokenDto, RemoveDeviceTokenDto, SimplePageDto } from "./dtos/device-token.dto";
+import { CreateAnnouncementDto, SimplePageDto } from "./dtos/device-token.dto";
 import { SqlService } from "../../../database/sql/sql.service";
 import type { Principal } from "../../rbac/domain/principal";
 import { Actor, Permissions, RequireRoles } from "../../rbac/presentation/decorators";
@@ -33,6 +32,7 @@ export class NotificationsController {
   constructor(
     private readonly sql: SqlService,
     private readonly push: PushService,
+    private readonly announcements: AnnouncementsService,
   ) {}
 
   @Get()
@@ -71,6 +71,21 @@ export class NotificationsController {
   @HttpCode(200)
   async removeDevice(@Actor() actor: Principal, @Body() dto: DeviceTokenDto) {
     return ok(await this.push.unregister(actor, dto.token));
+  }
+
+  /** Company admin: announce to everyone (or some roles); each recipient gets it in-app and as a push. */
+  @Post("announcements")
+  @RequireRoles("admin")
+  @HttpCode(200)
+  async announce(@Actor() actor: Principal, @Body() dto: CreateAnnouncementDto) {
+    return ok(await this.announcements.create(actor.companyId, dto, { id: actor.kind === "user" ? actor.id : null, name: actor.name }));
+  }
+
+  @Get("announcements")
+  @RequireRoles("admin")
+  async listAnnouncements(@Actor() actor: Principal, @Query() query: SimplePageDto) {
+    const r = await this.announcements.list(actor.companyId, query.page, query.limit);
+    return paged(r.items, r.page, r.limit, r.total);
   }
 
   @Post("read-all")

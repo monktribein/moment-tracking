@@ -7,7 +7,7 @@ import { SqlService } from "../../../database/sql/sql.service";
 import type { AuthenticatedLeadUser } from "../domain/lead-collection.types";
 import { CurrentLeadAgent } from "./decorators/current-lead-agent.decorator";
 import { LeadAgentGuard } from "./guards/lead-agent.guard";
-import { PushNotificationService } from "../../notifications/application/push-notification.service";
+import { PushService } from "../../notifications/application/push.service";
 import { RefreshDeviceTokenDto, RegisterDeviceTokenDto, RemoveDeviceTokenDto, SimplePageDto } from "../../notifications/presentation/dtos/device-token.dto";
 
 /**
@@ -22,7 +22,7 @@ import { RefreshDeviceTokenDto, RegisterDeviceTokenDto, RemoveDeviceTokenDto, Si
 @Controller("lead-collection/agent")
 export class LeadAgentNotificationsController {
   constructor(
-    private readonly push: PushNotificationService,
+    private readonly push: PushService,
     private readonly sql: SqlService,
   ) {}
 
@@ -30,7 +30,7 @@ export class LeadAgentNotificationsController {
   @Post("device-token")
   @HttpCode(200)
   async register(@CurrentLeadAgent() agent: AuthenticatedLeadUser, @Body() dto: RegisterDeviceTokenDto) {
-    await this.push.registerToken(agent.companyId, agent.id, dto.fcmToken, dto.platform, "field");
+    await this.push.register(agent, { token: dto.fcmToken, platform: dto.platform ?? "android", app: "field" });
     return { success: true, data: { registered: true } };
   }
 
@@ -38,7 +38,7 @@ export class LeadAgentNotificationsController {
   @Put("device-token")
   @HttpCode(200)
   async refresh(@CurrentLeadAgent() agent: AuthenticatedLeadUser, @Body() dto: RefreshDeviceTokenDto) {
-    await this.push.refreshToken(agent.companyId, agent.id, dto.oldToken, dto.fcmToken, dto.platform, "field");
+    await this.push.refresh(agent, { token: dto.fcmToken, platform: dto.platform ?? "android", app: "field" }, dto.oldToken);
     return { success: true, data: { refreshed: true } };
   }
 
@@ -46,7 +46,7 @@ export class LeadAgentNotificationsController {
   @Delete("device-token")
   @HttpCode(200)
   async remove(@CurrentLeadAgent() agent: AuthenticatedLeadUser, @Body() dto: RemoveDeviceTokenDto) {
-    return { success: true, data: { removed: await this.push.removeToken(agent.id, dto.fcmToken) } };
+    return { success: true, data: { removed: (await this.push.unregister(agent, dto.fcmToken)).removed > 0 } };
   }
 
   /** The agent's notification history, newest first. */
