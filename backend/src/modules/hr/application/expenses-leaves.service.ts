@@ -3,6 +3,7 @@ import { guarded, todayIst } from "../../../common/eco/http";
 import { paginate, Where } from "../../../common/eco/pagination";
 import { type Db, SqlService } from "../../../database/sql/sql.service";
 import { AuditService } from "../../audit/application/audit.service";
+import { NotificationCenterService } from "../../notifications/application/notification-center.service";
 import { can, type Principal } from "../../rbac/domain/principal";
 import { NEW_ID } from "../../users-employees/application/account.service";
 import { checkIdempotencyKey, findIdempotent, rememberIdempotent } from "../../../common/eco/idempotency";
@@ -16,6 +17,7 @@ export class ExpensesLeavesService {
   constructor(
     private readonly sql: SqlService,
     private readonly audit: AuditService,
+    private readonly center: NotificationCenterService,
   ) {}
 
   private needEmployee(actor: Principal): string {
@@ -139,8 +141,8 @@ export class ExpensesLeavesService {
     );
   }
 
-  private decideLeave(actor: Principal, id: string, status: "approved" | "rejected", note: string | null) {
-    return this.sql.tx(async (db) => {
+  private async decideLeave(actor: Principal, id: string, status: "approved" | "rejected", note: string | null) {
+    const decided = await this.sql.tx(async (db) => {
       const l = await db.one<any>(`SELECT * FROM leads.leaves WHERE id = $1 AND company_id = $2 FOR UPDATE`, [id, actor.companyId]);
       if (!l) throw new NotFoundException("Leave not found");
       await this.assertCanDecide(db, actor, l.employeeId, "leave");
@@ -149,6 +151,22 @@ export class ExpensesLeavesService {
       await this.audit.log(actor, `leave.${status}`, "leave", id, { status: l.status }, { status }, note, db);
       return db.one(`SELECT * FROM leads.leaves WHERE id = $1`, [id]);
     });
+    // After the commit: tell the employee (in-app + push).
+    const leave = decided as { employeeId?: string; fromDate?: string; toDate?: string; leaveType?: string } | null;
+    const userId = await this.center.userIdOfEmployee(leave?.employeeId);
+    if (userId) {
+      const range = leave?.fromDate === leave?.toDate ? leave?.fromDate : `${leave?.fromDate} to ${leave?.toDate}`;
+      await this.center.notifyUsers({
+        companyId: actor.companyId,
+        userIds: [userId],
+        event: status === "approved" ? "leave_approved" : "leave_rejected",
+        title: status === "approved" ? "Leave approved" : "Leave rejected",
+        body: [`${(leave?.leaveType ?? "Leave").replace(/_/g, " ")} ${range ?? ""}`.trim(), note ? `Note: ${note}` : null].filter(Boolean).join(" · "),
+        entity: "leave",
+        entityId: id,
+      });
+    }
+    return decided;
   }
 
   approveLeave(actor: Principal, id: string, note: string | null) {

@@ -441,6 +441,10 @@ describe("Eco Sor API (real Postgres)", () => {
     expect((await api("post", `/complaints/${complaintId}/check-in`, "eng").send({ lat: 26.9, lng: 75.8 })).status).toBe(404); // not assigned to them: invisible
     const assigned = data(await api("post", `/complaints/${complaintId}/assign`, "sup").send({ engineerId: ids.eng, scheduledDate: today }));
     expect(assigned).toMatchObject({ status: "assigned", engineerId: ids.eng });
+    // The engineer gets a "task assigned" notification (history row; push is disabled without Firebase credentials).
+    const task = await db.query(`SELECT n.title, n.data FROM leads.notifications n JOIN leads.employees e ON e.user_id = n.user_id WHERE e.id = $1 AND n.event = 'task_assigned'`, [ids.eng]);
+    expect(task.rows).toHaveLength(1);
+    expect(task.rows[0].data).toMatchObject({ entity: "complaint", entityId: complaintId });
     expect(data(await api("get", `/complaints/${complaintId}`, "eng")).id).toBe(complaintId);
     const todays = data(await api("get", `/complaints?scheduledDate=${today}`, "eng"));
     expect(todays.map((x: any) => x.id)).toEqual([complaintId]);
@@ -532,6 +536,8 @@ describe("Eco Sor API (real Postgres)", () => {
     expect((await api("post", "/leaves", "fs").send({ fromDate: day, toDate: day, leaveType: "sick" })).status).toBe(409); // overlap
     expect((await api("post", `/leaves/${leave.id}/approve`, "fs")).status).toBe(403);
     expect(data(await api("post", `/leaves/${leave.id}/approve`, "hr").send({}))).toMatchObject({ status: "approved" });
+    const leaveRows = await db.query(`SELECT n.event, n.title FROM leads.notifications n JOIN leads.employees e ON e.user_id = n.user_id WHERE e.id = $1 AND n.event LIKE 'leave_%'`, [ids.fs]);
+    expect(leaveRows.rows).toEqual([{ event: "leave_approved", title: "Leave approved" }]);
     expect((await api("post", `/leaves/${leave.id}/reject`, "hr").send({ note: "late" })).status).toBe(409);
     const h = data(await api("post", "/holidays", "hr").send({ holidayDate: "2026-12-25", name: "Christmas" }));
     expect((await api("post", "/holidays", "hr").send({ holidayDate: "2026-12-25", name: "Again" })).status).toBe(409);

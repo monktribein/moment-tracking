@@ -1,6 +1,7 @@
 import { Global, Module } from "@nestjs/common";
 import { PushService } from "./application/push.service";
 import { WhatsAppService } from "./application/whatsapp.service";
+import { AdminAnnouncementsController } from "./presentation/admin-announcements.controller";
 import { NotificationsController } from "./presentation/notifications.controller";
 
 /**

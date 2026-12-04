@@ -1,6 +1,7 @@
 import { Injectable, Logger } from "@nestjs/common";
 import { Cron, CronExpression } from "@nestjs/schedule";
 import { SqlService } from "../../../database/sql/sql.service";
+import { NotificationCenterService } from "./notification-center.service";
 import { createProvider, whatsappEnv } from "../infrastructure/whatsapp-providers";
 import { IN_APP_EVENTS, type InAppEvent, type WhatsAppEvent, type WhatsAppProvider } from "../domain/whatsapp.types";
 import { PushService } from "./push.service";
@@ -57,7 +58,7 @@ export class WhatsAppService {
   }
 
   /**
-   * Records the message in whatsapp_logs, sends it and updates the row with the
+   * Creates the in-app notification (and push) for userId, records the message in whatsapp_logs, sends it and updates the row with the
    * outcome. Never throws: a failed message must not fail the business action
    * that triggered it (the retry job picks failures up).
    */
