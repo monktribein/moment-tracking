@@ -2,11 +2,12 @@ import { Body, Get, Headers, HttpCode, Param, Post, Query } from "@nestjs/common
 import { ok, paged } from "../../../common/eco/http";
 import { IdParam } from "../../../common/eco/params";
 import type { Principal } from "../../rbac/domain/principal";
-import { Actor, Permissions } from "../../rbac/presentation/decorators";
+import { Actor, Permissions, RequireModule } from "../../rbac/presentation/decorators";
 import { EcoController } from "../../rbac/presentation/eco-controller.decorator";
 import { SalesService } from "../application/sales.service";
 import { CallLogQueryDto, CheckInDto, CreateCallLogDto, CreateFollowupDto, CreateVisitDto, FollowupQueryDto, ReasonDto, RescheduleDto, VisitQueryDto, VisitReportDto } from "./sales.dto";
 
+@RequireModule("sales")
 @EcoController("sales", "Eco Sor - Sales")
 export class SalesController {
   constructor(private readonly sales: SalesService) {}

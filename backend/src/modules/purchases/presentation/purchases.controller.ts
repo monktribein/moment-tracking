@@ -6,11 +6,12 @@ import { IdParam } from "../../../common/eco/params";
 import { PaymentsService } from "../../payments/application/payments.service";
 import { PaymentProofDto, RejectPaymentDto, VerifyPaymentDto } from "../../payments/presentation/payments.dto";
 import type { Principal } from "../../rbac/domain/principal";
-import { Actor, Permissions } from "../../rbac/presentation/decorators";
+import { Actor, Permissions, RequireModule } from "../../rbac/presentation/decorators";
 import { EcoController } from "../../rbac/presentation/eco-controller.decorator";
 import { PurchasesService } from "../application/purchases.service";
 import { CreatePurchaseDto, OptionalReasonDto, ProcessDto, PurchaseQueryDto, ReasonDto, UpdateDraftDto } from "./purchases.dto";
 
+@RequireModule("orders")
 @EcoController("purchase-requests", "Eco Sor - Purchase requests")
 export class PurchasesController {
   constructor(

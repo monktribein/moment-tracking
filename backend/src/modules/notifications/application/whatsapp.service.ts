@@ -3,14 +3,16 @@ import { Cron, CronExpression } from "@nestjs/schedule";
 import { SqlService } from "../../../database/sql/sql.service";
 import { NotificationCenterService } from "./notification-center.service";
 import { createProvider, whatsappEnv } from "../infrastructure/whatsapp-providers";
-import type { WhatsAppEvent, WhatsAppProvider } from "../domain/whatsapp.types";
+import { IN_APP_EVENTS, type InAppEvent, type WhatsAppEvent, type WhatsAppProvider } from "../domain/whatsapp.types";
+import { PushService } from "./push.service";
 
 export interface NotifyInput {
   companyId: string;
-  event: WhatsAppEvent;
+  /** A WhatsApp event, or an in-app-only one (never sent by WhatsApp). */
+  event: WhatsAppEvent | InAppEvent;
   /** 10-digit mobile (the country code is added). Omit to send in-app only. */
   mobile?: string | null;
-  /** Also creates an in-app notification for this user. */
+  /** Also creates an in-app notification for this user, pushed to their phones when push is set up. */
   userId?: string | null;
   title?: string;
   body?: string;
@@ -42,7 +44,7 @@ export class WhatsAppService {
 
   constructor(
     private readonly sql: SqlService,
-    private readonly center: NotificationCenterService,
+    private readonly push: PushService,
   ) {
     if (this.env.provider !== "log" && !this.env.apiKey) this.logger.error(`WHATSAPP_PROVIDER=${this.env.provider} but WHATSAPP_API_KEY is empty: every message will fail.`);
   }
@@ -62,19 +64,23 @@ export class WhatsAppService {
    */
   async notify(input: NotifyInput): Promise<{ status: "sent" | "failed" | "skipped"; logId?: string }> {
     try {
-      // History row + push to the user's devices (never for one-time codes).
-      if (input.userId && !input.otp)
-        await this.center.notifyUsers({
-          companyId: input.companyId,
-          userIds: [input.userId],
-          event: input.event,
-          title: input.title ?? input.event.replace(/_/g, " "),
-          body: input.body ?? "",
-          entity: input.entity ?? null,
-          entityId: input.entityId ?? null,
+      if (input.userId) {
+        const title = input.title ?? input.event.replace(/_/g, " ");
+        const body = input.body ?? "";
+        const note = await this.sql.one<{ id: string }>(
+          `INSERT INTO leads.notifications (company_id, user_id, event, title, body, data, channel, sent_at)
+           VALUES ($1, $2, $3, $4, $5, $6::jsonb, 'in_app', now()) RETURNING id`,
+          [input.companyId, input.userId, input.event, title, body, JSON.stringify({ entity: input.entity ?? null, entityId: input.entityId ?? null })],
+        );
+        // In the background: the business action does not wait for Firebase.
+        this.push.sendToUser(input.userId, {
+          title,
+          body,
+          data: { notificationId: note?.id ?? "", event: input.event, entity: input.entity ?? "", entityId: input.entityId ?? "" },
         });
+      }
       const mobile = tenDigits(input.mobile);
-      if (!mobile) return { status: "skipped" };
+      if (!mobile || (IN_APP_EVENTS as readonly string[]).includes(input.event)) return { status: "skipped" };
       const template = this.templateFor(input.event);
       const row = await this.sql.one<{ id: string }>(
         `INSERT INTO leads.whatsapp_logs (company_id, event, recipient, template, payload, status, entity, entity_id)

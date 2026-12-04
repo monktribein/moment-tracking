@@ -4,13 +4,14 @@ import { accountRateLimitTracker } from "../../../common/throttling/rate-limit-t
 import { ok, paged } from "../../../common/eco/http";
 import { IdParam } from "../../../common/eco/params";
 import type { Principal } from "../../rbac/domain/principal";
-import { Actor, OpenRoute, Permissions, RequireRoles } from "../../rbac/presentation/decorators";
+import { Actor, OpenRoute, Permissions, RequireModule, RequireRoles } from "../../rbac/presentation/decorators";
 import { EcoController } from "../../rbac/presentation/eco-controller.decorator";
 import { CustomersService } from "../application/customers.service";
 import { ComplaintQueryDto, CreateComplaintDto, CustomerProductDto, CustomerProductQueryDto, CustomerQueryDto, RegisterCustomerDto, VerifyMobileDto, WarrantyReviewDto } from "./customers.dto";
 
 const perMobile = (limit: number) => ({ default: { limit, ttl: 900_000, getTracker: accountRateLimitTracker("mobile") } });
 
+@RequireModule("service")
 @EcoController("customers", "Eco Sor - Customers")
 export class CustomersController {
   constructor(private readonly customers: CustomersService) {}
@@ -47,6 +48,7 @@ export class CustomersController {
   }
 }
 
+@RequireModule("service")
 @EcoController("customer-products", "Eco Sor - Customers")
 export class CustomerProductsController {
   constructor(private readonly customers: CustomersService) {}
@@ -81,6 +83,7 @@ export class CustomerProductsController {
   }
 }
 
+@RequireModule("service")
 @EcoController("complaints", "Eco Sor - Complaints")
 export class ComplaintsController {
   constructor(private readonly customers: CustomersService) {}

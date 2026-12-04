@@ -44,10 +44,20 @@ If the key is missing or refused, the map shows a message saying so.
 ## Add a company
 
 1. Sign in as the platform owner (the account from `PLATFORM_OWNER_EMAIL` in the backend's settings).
-2. **Companies** → **Add company**: the company's name and contact, then its Super Admin's name,
-   email and password (a strong one is filled in; keep or change it).
+2. **Companies** → **Add company**: the company's name and contact, the **modules** it pays for
+   (all are ticked to start with), then its Super Admin's name, email and password (a strong one is
+   filled in; keep or change it).
 3. Share the sign-in details shown after saving. The Super Admin signs in with **Email** and
    creates the company's staff. Suspending a company (power button) signs out everyone in it.
+
+## Switch a company's modules on or off
+
+Click a company in **Companies**. The **Modules** card at the top of its details has a checkbox for
+each paid module: Sales, Orders & payments, Service, HR and Field tracking. Unticking one (after a
+confirmation) takes it away from the company's Super Admins and staff at once: its pages leave their
+menu and the server refuses its requests, in this dashboard and in the apps. Nothing is deleted;
+ticking it again gives everything back. Dashboard, employees, reports and the audit log are always
+included. The **Modules** column of the list shows how many modules each company has.
 
 ## Create a lead executive
 
@@ -58,7 +68,21 @@ If the key is missing or refused, the map shows a message saying so.
 A lead executive can only assign field agents of their own district, and only while the lead is
 still pending review. The Super Admin can assign any active field agent at any time.
 
-## Deploy (Render static site)
+## Deploy (Vercel, live at https://moment-tracking.vercel.app)
+
+| Setting | Value |
+| --- | --- |
+| Git repository | `monktribein/moment-tracking`, production branch `main` |
+| Root Directory | `admin-dashboard` |
+| Include files outside the root directory in the Build Step | On (the build also bundles `../pharma/dashboard`) |
+| Framework preset | Vite (build `npm run build`, output `dist`) |
+| Environment variable | `VITE_API_URL` = `https://moment-tracking.onrender.com/api` |
+| Environment variable | `VITE_GOOGLE_MAPS_API_KEY` = your Google Maps key (see above) |
+
+A merge to `main` deploys to production; other branches get a preview link. The backend's
+`CORS_ORIGINS` must include `https://moment-tracking.vercel.app`.
+
+## Deploy (Render static site, alternative)
 
 | Setting | Value |
 | --- | --- |

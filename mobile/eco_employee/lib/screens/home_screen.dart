@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../tracking/route_tracker.dart';
+
 const roleNames = {
   'field_sales': 'Field Sales Executive',
   'tele_sales': 'Tele-Sales Executive',
@@ -22,12 +24,15 @@ class HomeScreen extends ConsumerWidget {
     if (auth is! SignedIn) return const SizedBox.shrink();
     final user = auth.user;
     final api = ref.read(apiClientProvider);
-    final sales = user.role == 'field_sales' || user.role == 'tele_sales';
-    final support = user.role == 'field_support';
+    // The platform owner switches modules on and off per company; the server refuses the rest.
+    final hr = user.hasModule('hr');
+    final orders = user.hasModule('orders');
+    final sales = (user.role == 'field_sales' || user.role == 'tele_sales') && user.hasModule('sales');
+    final support = user.role == 'field_support' && user.hasModule('service');
 
     Future<Map<String, dynamic>> load() async {
       final out = <String, dynamic>{};
-      out['today'] = await api.get('/v1/attendance/today');
+      if (hr) out['today'] = await api.get('/v1/attendance/today');
       if (sales) out['dash'] = await api.get('/v1/dashboard/tele-sales');
       if (support) {
         final all = await api.page('/v1/complaints', query: {'limit': 1});
@@ -61,7 +66,7 @@ class HomeScreen extends ConsumerWidget {
               Padding(
                 padding: const EdgeInsets.all(14),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                  _TodayCard(today: today, onTap: () => context.go('/attendance')),
+                  if (hr) _TodayCard(today: today, tracker: ref.read(routeTrackerProvider), onTap: () => context.go('/attendance')),
                   if (sales)
                     GridView.count(crossAxisCount: 2, shrinkWrap: true, physics: const NeverScrollableScrollPhysics(), childAspectRatio: 2.3, mainAxisSpacing: 4, crossAxisSpacing: 8, children: [
                       StatTile(label: 'My distributors', value: '${dash['assignedDistributors'] ?? 0}', icon: Icons.groups_outlined, color: EcoColors.blue, onTap: () => context.push('/distributors')),
@@ -89,17 +94,21 @@ class HomeScreen extends ConsumerWidget {
                         IconTile(icon: Icons.groups_rounded, label: 'My Distributors', color: EcoColors.blue, onTap: () => context.push('/distributors')),
                         IconTile(icon: Icons.location_on_rounded, label: 'Field Visit', color: EcoColors.green, onTap: () => context.go('/visits')),
                         IconTile(icon: Icons.event_note_rounded, label: 'Follow-ups', color: EcoColors.violet, onTap: () => context.push('/followups')),
-                        IconTile(icon: Icons.shopping_cart_rounded, label: 'Order Request', color: EcoColors.blueBright, onTap: () => context.push('/requests/new')),
-                        IconTile(icon: Icons.receipt_long_rounded, label: 'My Orders', color: EcoColors.teal, onTap: () => context.go('/requests')),
+                        if (orders) ...[
+                          IconTile(icon: Icons.shopping_cart_rounded, label: 'Order Request', color: EcoColors.blueBright, onTap: () => context.push('/requests/new')),
+                          IconTile(icon: Icons.receipt_long_rounded, label: 'My Orders', color: EcoColors.teal, onTap: () => context.go('/requests')),
+                        ],
                       ],
                       if (support) ...[
                         IconTile(icon: Icons.confirmation_number_rounded, label: 'My Tickets', color: EcoColors.blue, onTap: () => context.go('/tickets')),
                         IconTile(icon: Icons.build_rounded, label: 'Service Visit', color: EcoColors.orange, onTap: () => context.go('/tickets')),
                         IconTile(icon: Icons.task_alt_rounded, label: 'Completed', color: EcoColors.green, onTap: () => context.push('/tickets-done')),
                       ],
-                      IconTile(icon: Icons.event_available_rounded, label: 'Attendance', color: EcoColors.blue, onTap: () => context.go('/attendance')),
-                      IconTile(icon: Icons.account_balance_wallet_rounded, label: 'Expenses', color: EcoColors.violet, onTap: () => context.push('/expenses')),
-                      IconTile(icon: Icons.beach_access_rounded, label: 'Leave', color: EcoColors.orange, onTap: () => context.push('/leaves')),
+                      if (hr) ...[
+                        IconTile(icon: Icons.event_available_rounded, label: 'Attendance', color: EcoColors.blue, onTap: () => context.go('/attendance')),
+                        IconTile(icon: Icons.account_balance_wallet_rounded, label: 'Expenses', color: EcoColors.violet, onTap: () => context.push('/expenses')),
+                        IconTile(icon: Icons.beach_access_rounded, label: 'Leave', color: EcoColors.orange, onTap: () => context.push('/leaves')),
+                      ],
                       IconTile(icon: Icons.notifications_rounded, label: 'Notifications', color: EcoColors.red, badge: (d['unread'] as num?)?.toInt(), onTap: () => context.push('/alerts')),
                     ],
                   ),
@@ -114,9 +123,10 @@ class HomeScreen extends ConsumerWidget {
 }
 
 class _TodayCard extends StatelessWidget {
-  const _TodayCard({required this.today, required this.onTap});
+  const _TodayCard({required this.today, required this.tracker, required this.onTap});
 
   final Map? today;
+  final RouteTracker tracker;
   final VoidCallback onTap;
 
   @override
@@ -133,6 +143,17 @@ class _TodayCard extends StatelessWidget {
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(checkedIn ? (checkOut != null ? 'Checked out' : 'Checked in') : 'Not checked in yet', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
             Text(checkedIn ? 'In: ${inTime(checkIn)}${checkOut != null ? '   Out: ${inTime(checkOut)}' : ''}' : 'Tap to mark attendance', style: const TextStyle(color: EcoColors.muted)),
+            if (checkedIn && checkOut == null)
+              ListenableBuilder(
+                listenable: tracker,
+                builder: (context, _) {
+                  final ok = tracker.isRecording && tracker.problem == null;
+                  return Text(
+                    ok ? 'Route recording on' : 'Route recording paused: open Attendance',
+                    style: TextStyle(color: ok ? EcoColors.green : EcoColors.amber, fontSize: 12, fontWeight: FontWeight.w600),
+                  );
+                },
+              ),
           ]),
         ),
         const Icon(Icons.chevron_right),

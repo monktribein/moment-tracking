@@ -1,7 +1,17 @@
 import { Transform } from "class-transformer";
-import { IsEmail, IsIn, IsOptional, IsString, MaxLength, MinLength, ValidateIf } from "class-validator";
+import { ArrayUnique, IsArray, IsEmail, IsIn, IsOptional, IsString, Matches, MaxLength, MinLength, ValidateIf } from "class-validator";
 import { ADMIN_STATUSES } from "../../../super-admin/domain/super-admin.constants";
-import { COMPANY_STATUSES } from "../../domain/platform.constants";
+import { COMPANY_MODULES, INDUSTRIES } from "../../domain/company-modules";
+import { COMPANY_STATUSES, LOGO_INVALID_MESSAGE, LOGO_MAX_CHARS, LOGO_PATTERN } from "../../domain/platform.constants";
+
+/** The logo as a data: URL (PNG, JPEG or WEBP); "" removes it. */
+const Logo = () => (target: object, key: string) => {
+  IsOptional()(target, key);
+  IsString()(target, key);
+  MaxLength(LOGO_MAX_CHARS, { message: LOGO_INVALID_MESSAGE })(target, key);
+  ValidateIf((o: { logo?: string }) => o.logo !== "")(target, key);
+  Matches(LOGO_PATTERN, { message: LOGO_INVALID_MESSAGE })(target, key);
+};
 
 const trim = ({ value }: { value: unknown }) => (typeof value === "string" ? value.trim() : value);
 
@@ -19,6 +29,17 @@ export class CreateCompanyDto {
   @Transform(trim) @IsEmail() @MaxLength(160) adminEmail!: string;
   /** Leave out to have a strong temporary password generated (returned once). */
   @IsOptional() @IsString() @MinLength(10) @MaxLength(128) adminPassword?: string;
+
+  /**
+   * What the company does: "marketing" (default) or "pharma". It decides which modules,
+   * pages and roles the company has, and cannot be changed later.
+   */
+  @IsOptional() @IsIn(INDUSTRIES as unknown as string[]) industry?: "marketing" | "pharma";
+
+  /** The modules the company may use, from its industry's list. Leave out for all of them. */
+  @IsOptional() @IsArray() @ArrayUnique() @IsIn(COMPANY_MODULES as unknown as string[], { each: true }) modules?: string[];
+
+  @Logo() logo?: string;
 }
 
 export class UpdateCompanyDto {
@@ -30,11 +51,19 @@ export class UpdateCompanyDto {
   @IsOptional() @Transform(trim) @ValidateIf((o) => o.contactEmail !== "") @IsEmail() @MaxLength(160) contactEmail?: string;
   @IsOptional() @Transform(trim) @IsString() @MaxLength(20) contactPhone?: string;
   @IsOptional() @Transform(trim) @IsString() @MaxLength(1000) notes?: string;
+  /**
+   * Every module the company may use; one left out is switched off for its Super Admins and
+   * staff from their next request. Send [] to switch every module off.
+   */
+  @IsOptional() @IsArray() @ArrayUnique() @IsIn(COMPANY_MODULES as unknown as string[], { each: true }) modules?: string[];
+
+  @Logo() logo?: string;
 }
 
 export class CompanyQueryDto {
   @IsOptional() @IsString() @MaxLength(120) search?: string;
   @IsOptional() @IsIn(COMPANY_STATUSES as unknown as string[]) status?: string;
+  @IsOptional() @IsIn(INDUSTRIES as unknown as string[]) industry?: string;
 }
 
 /** Another Super Admin for an existing company. */

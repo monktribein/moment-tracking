@@ -4,11 +4,11 @@
   "private": true,
   "description": "Movement Tracking API: field agents, leads, attendance and GPS movement tracking, with a Super Admin console API.",
   "scripts": {
-    "build": "nest build",
+    "build": "nest build && node scripts/dist-entry.js",
     "start": "nest start",
-    "start:dev": "nest start --watch -b swc",
+    "start:dev": "nest start --watch",
     "start:prod": "node dist/main.js",
-    "lint": "eslint \"src/**/*.ts\"",
+    "lint": "cd .. && eslint -c backend/eslint.config.mjs \"backend/src/**/*.ts\" \"pharma/api/**/*.ts\"",
     "test": "jest",
     "test:watch": "jest --watch",
     "test:pg": "jest --config ./test/jest-pg.json --runInBand",
@@ -103,10 +103,19 @@
       ]
     },
     "collectCoverageFrom": [
-      "src/**/*.(t|j)s"
+      "src/**/*.(t|j)s",
+      "../pharma/api/**/*.(t|j)s"
     ],
     "coverageDirectory": "coverage",
-    "testEnvironment": "node"
+    "testEnvironment": "node",
+    "roots": [
+      "<rootDir>",
+      "<rootDir>/../pharma/api"
+    ],
+    "moduleDirectories": [
+      "node_modules",
+      "<rootDir>/node_modules"
+    ]
   },
   "overrides": {
     "proxy-addr": "^2.0.8"

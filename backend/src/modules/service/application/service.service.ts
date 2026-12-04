@@ -60,6 +60,21 @@ export class ServiceService {
     await this.whatsapp.notify({ companyId: c.companyId, event, mobile: c.customerMobile, userId: c.customerUserId, title: `Complaint ${c.complaintNo}`, body: `Status: ${status.replace(/_/g, " ")}${extra ? ` (${extra})` : ""}`, params: [c.customerName, c.complaintNo, status.replace(/_/g, " "), ...(extra ? [extra] : [])], entity: "complaint", entityId: c.id });
   }
 
+  /** The engineer hears about the job in the app: an in-app notification, pushed to their phone when push is set up. */
+  private async notifyEngineer(actor: Principal, c: ComplaintRow, engineerId: string, scheduledDate: string | null | undefined, reassigned: boolean) {
+    const engineer = await this.sql.one<{ userId: string | null }>(`SELECT user_id FROM leads.employees WHERE id = $1 AND company_id = $2`, [engineerId, c.companyId]);
+    if (!engineer?.userId || engineer.userId === actor.id) return;
+    await this.whatsapp.notify({
+      companyId: c.companyId,
+      event: "job_assigned",
+      userId: engineer.userId,
+      title: `${reassigned ? "Job reassigned to you" : "New job"}: complaint ${c.complaintNo}`,
+      body: [c.customerName, scheduledDate ? `visit on ${scheduledDate}` : null].filter(Boolean).join(" · "),
+      entity: "complaint",
+      entityId: c.id,
+    });
+  }
+
   /** Locks the complaint, checks the transition, applies it, writes the status log and the audit entry. */
   private async run<T>(
     actor: Principal,
@@ -103,14 +118,14 @@ export class ServiceService {
   async assign(actor: Principal, id: string, dto: AssignDto) {
     const out = await guarded(() => this.run(actor, id, "assign", dto.note ?? null, (db, c) => this.placeAssignment(db, actor, c, dto, null)));
     await this.notifyCustomer(out.c, "engineer_assigned", "assigned");
-    await this.notifyEngineer(out.c, dto.engineerId, dto.scheduledDate, false);
+    await this.notifyEngineer(actor, out.c, dto.engineerId, dto.scheduledDate, false);
     return this.detail(actor, id);
   }
 
   async reassign(actor: Principal, id: string, dto: ReassignDto) {
     const out = await guarded(() => this.run(actor, id, "reassign", dto.reason, (db, c) => this.placeAssignment(db, actor, c, dto, dto.reason)));
     await this.notifyCustomer(out.c, "engineer_assigned", "reassigned");
-    await this.notifyEngineer(out.c, dto.engineerId, dto.scheduledDate, true);
+    await this.notifyEngineer(actor, out.c, dto.engineerId, dto.scheduledDate, true);
     return this.detail(actor, id);
   }
 

@@ -1,41 +1,60 @@
-This is an Expo/React Native mobile application. Prioritize mobile-first patterns, performance, and cross-platform compatibility.
+# mobile/ — Flutter apps
 
-## Expo has changed — do not trust your training data
+Everything in this folder is **Flutter (Dart)**. There is no Expo or React Native code here, so
+`npx expo`, EAS, Expo Router and `package.json` advice does not apply.
 
-Expo ships breaking changes every SDK release. APIs you remember are likely renamed, moved, or removed. Before writing any code that touches an Expo, EAS, or React Native API:
+## What lives here
 
-1. Read the major version of the `expo` package in `package.json`.
-2. Fetch the matching versioned docs: `https://docs.expo.dev/versions/v<major>.0.0/`
-3. For anything else, fetch https://docs.expo.dev/llms.txt — an index of all Expo docs with corrections to common LLM misconceptions. Follow its links to the specific page you need; never answer from memory.
+| Folder | App | Stack |
+| --- | --- | --- |
+| `./` (`lib/`, `test/`, `android/`, `ios/` at the root) | **Movement Tracking field-agent app**: phone sign-in, check-in / check-out, route recording on duty, leads with Hinglish voice notes | `provider`, `http`, `shared_preferences`, `geolocator` |
+| `eco_core/` | Package shared by the Eco Sor apps: API client, sign-in and session, theme, widgets, push set-up | `dio`, `flutter_riverpod` |
+| `eco_employee/` | **Eco Sor Employee** (Android): attendance, expenses, leave, field sales and field support work | `flutter_riverpod`, `go_router`, `eco_core` |
+| `../pharma/app/` | **Eco Sor Pharma** (Android): pharma field force (doctors, chemists, stockists, GPS visits, DCR, tour plans, approvals) plus attendance, expenses, leave | `flutter_riverpod`, `go_router`, `eco_core` |
+| `eco_customer/` | **Eco Sor** customer app (Android and iOS) | `flutter_riverpod`, `go_router`, `eco_core` |
 
-## Commands
-
-Use `bunx` instead of `npx` if the project uses bun (`bun.lock` present).
-
-```bash
-npx expo install <package>  # ALWAYS use instead of npm/yarn/pnpm/bun add — resolves SDK-compatible versions
-npx expo start              # start the dev server
-npx expo lint               # lint
-npx tsc --noEmit            # typecheck
-npx expo-doctor             # diagnose dependency and config issues
-npx expo install --fix      # fix incompatible package versions
-```
-
-Run lint and typecheck before declaring any task done.
-
-## Navigation & Routing
-
-- Use **Expo Router** for all navigation. Routes live in `src/app/` — every file there is a screen, `_layout.tsx` files define navigators. Keep non-route code (components, hooks, utils) outside `src/app/`.
-- Import `Link`, `router`, and `useLocalSearchParams` from `expo-router`.
-- Docs: https://docs.expo.dev/router/introduction.md
-
-## Building with EAS
-
-Use EAS to build, sign, and submit the app in the cloud (`eas build`, `eas submit`) and to ship over-the-air updates (`eas update`) — no local Xcode or Android Studio required. Run EAS CLI as `bunx eas-cli <command>` in Bun projects, or `npx eas-cli@latest <command>` otherwise; substitute that for bare `eas` in docs examples.
-Docs: https://docs.expo.dev/eas/index.md
+The field-agent app calls `/api/lead-collection/*`; the Eco Sor apps call `/api/v1/*`. Both are
+documented in `backend/README.md`. Setup, settings, builds and screens are in `README.md` here.
 
 ## Rules
 
-- If `ios/` and `android/` directories do not exist, they are generated (Continuous Native Generation). Never create or edit them by hand — configure native behavior in `app.json` and config plugins.
-- Expo Go only includes its bundled native modules. After adding a library with native code, the app needs a development build: `npx expo run:ios|android` locally, or `eas build --profile development`.
-- Prefer recommended Expo modules over third-party libraries, and check your available skills before adding dependencies. Docs: https://docs.expo.dev/versions/latest/index.md
+- Keep the field-agent app's look and structure. Fix bugs in place. New Eco Sor work goes in
+  `eco_employee/`, `eco_customer/` or, when both apps need it, `eco_core/`.
+- Each of the four projects has its own `pubspec.yaml`. `mobile/analysis_options.yaml` excludes the
+  three Eco Sor folders, so `flutter analyze` at the root checks only the field-agent app.
+- Before using a package API, read its version in that project's `pubspec.yaml` / `pubspec.lock`
+  and that version's docs on pub.dev. Do not rely on memory for plugin APIs.
+- `android/` and `ios/` belong to each project and are committed. Edit them only when a plugin or
+  permission needs it (`AndroidManifest.xml`, `Info.plist`, Gradle files), and keep the change small.
+- Settings come from `--dart-define` (`API_URL`, `SUPPORT_PHONE`, `SUPPORT_WHATSAPP`, `COMPANY_ID`).
+  Never hard-code secrets. Firebase config files (`google-services.json`,
+  `GoogleService-Info.plist`), `key.properties` and keystores are git-ignored.
+- Explain each permission (location, camera, microphone, notifications) in a dialog before the
+  system asks for it.
+- The platform owner switches paid modules on and off per company (`sales`, `orders`, `service`,
+  `hr`, `field_tracking`; for pharma companies `pharma_doctors`, `pharma_trade`, `pharma_products`,
+  `pharma_visits`, `pharma_dcr`, `pharma_tour_plans`, `hr`). In the Eco Sor apps, hide a screen whose module is off
+  (`EcoUser.hasModule(...)`). The server refuses it anyway with 403 and `code: MODULE_DISABLED`
+  (`ApiException.moduleDisabled`).
+- Use fake names, phone numbers and coordinates in tests and examples.
+
+## Commands
+
+```bash
+# Field-agent app (in mobile/)
+flutter pub get
+flutter analyze
+flutter test
+flutter run
+flutter build apk --release
+
+# Eco Sor apps
+cd eco_core     && flutter pub get && flutter analyze && flutter test
+cd ../eco_employee && flutter pub get && flutter analyze
+cd ../eco_customer && flutter pub get && flutter analyze
+flutter run --dart-define=API_URL=https://<backend>/api
+```
+
+Run `flutter analyze`, and `flutter test` where there are tests, before calling a change done. If
+Flutter is not installed on the machine, say so plainly and do not claim the code was compiled or
+checked.

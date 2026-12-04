@@ -102,6 +102,7 @@ export function Layout({
   userLine,
   children,
   notifications,
+  company,
 }: {
   nav: NavItem[];
   userName: string;
@@ -109,6 +110,8 @@ export function Layout({
   children: ReactNode;
   /** Show the notification bell (Eco Sor sessions). */
   notifications?: boolean;
+  /** The signed-in person's company: its logo (a data: URL) replaces the Eco Sor wordmark. */
+  company?: { name: string; logo?: string | null } | null;
 }) {
   const { signOut } = useAuth();
   const [open, setOpen] = useState(false);
@@ -128,9 +131,16 @@ export function Layout({
     <div className={`shell${open ? " menu-open" : ""}`}>
       <aside className="sidebar">
         <div className="brand">
-          <span className="eco-wordmark" aria-label="Eco Sor">
-            <span className="eco-bolt" aria-hidden="true">⚡</span>ECO <span className="eco-accent">SOR</span>
-          </span>
+          {company?.logo ? (
+            <span className="company-brand" title={company.name}>
+              <img className="company-logo" src={company.logo} alt={`${company.name} logo`} />
+              <span className="company-brand-name">{company.name}</span>
+            </span>
+          ) : (
+            <span className="eco-wordmark" aria-label="Eco Sor">
+              <span className="eco-bolt" aria-hidden="true">⚡</span>ECO <span className="eco-accent">SOR</span>
+            </span>
+          )}
           <button type="button" className="icon-btn menu-close" onClick={() => setOpen(false)} aria-label="Close menu">
             <X size={18} />
           </button>

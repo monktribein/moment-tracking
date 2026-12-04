@@ -1,4 +1,5 @@
 import { apiDownload, apiRequest, requestPage, type Query } from "../api";
+import type { Industry } from "../modules";
 
 /** A row from an /api/v1 list or detail (camelCase keys, as the API returns them). */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -12,14 +13,33 @@ export interface EcoUser {
   phone: string;
   role: EcoRole;
   permissions: string[];
+  /** The modules the company may use (see modules.ts); missing from an older server = every module. */
+  modules?: string[];
   companyId: string;
-  company: { id: string; name: string } | null;
+  /** industry decides the menus; logo is a data: URL ("" = none). Missing from an older server. */
+  company: { id: string; name: string; industry?: Industry; logo?: string } | null;
+  industry?: Industry;
   employeeId: string | null;
   distributorId: string | null;
   customerId: string | null;
 }
 
-export type EcoRole = "admin" | "sales_manager" | "tele_sales" | "field_sales" | "support_manager" | "field_support" | "hr" | "distributor" | "customer";
+export type EcoRole =
+  | "admin"
+  | "sales_manager"
+  | "tele_sales"
+  | "field_sales"
+  | "support_manager"
+  | "field_support"
+  | "hr"
+  | "distributor"
+  | "customer"
+  // Pharma edition
+  | "nsm"
+  | "zsm"
+  | "rsm"
+  | "asm"
+  | "mr";
 
 export interface EcoSession {
   token: string;
@@ -114,6 +134,10 @@ export const eco = {
   // HR
   attendance: (q: Query) => list("/attendance", q),
   correctAttendance: (body: Row) => post("/attendance/corrections", body),
+  /** One shift's recorded route: distance, stops, timeline and the points (check-in to check-out). */
+  attendanceRoute: (attendanceId: string) => get(`/attendance/${enc(attendanceId)}/route`),
+  /** Everyone on duty now with their latest point. */
+  liveStaff: () => get<Row[]>("/attendance/live"),
   expenses: (q: Query) => list("/expenses", q),
   expenseAction: (id: string, action: "approve" | "reject" | "reimburse", body: Row = {}) => post(`/expenses/${enc(id)}/${action}`, body),
   leaves: (q: Query) => list("/leaves", q),

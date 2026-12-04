@@ -1,4 +1,5 @@
 /** Eco Sor roles, the permission catalogue and each role's default grants. */
+import type { Industry } from "../../platform/domain/company-modules";
 
 export const ECO_ROLES = [
   "admin",
@@ -10,6 +11,12 @@ export const ECO_ROLES = [
   "hr",
   "distributor",
   "customer",
+  // Pharma edition: the field sales hierarchy, top to bottom.
+  "nsm",
+  "zsm",
+  "rsm",
+  "asm",
+  "mr",
 ] as const;
 export type EcoRole = (typeof ECO_ROLES)[number];
 
@@ -23,10 +30,24 @@ export const ROLE_DEFS: Record<EcoRole, { name: string; description: string }> =
   hr: { name: "HR", description: "Manages employees, attendance corrections, expenses, leave and payroll." },
   distributor: { name: "Distributor", description: "Portal login: own purchase requests and payments only." },
   customer: { name: "Customer", description: "Customer app: own products and complaints only." },
+  nsm: { name: "National Sales Manager", description: "Sees the whole field force: doctors, chemists, stockists, visits, DCRs and tour plans." },
+  zsm: { name: "Zonal Sales Manager", description: "Manages the managers and MRs reporting to them in their zone." },
+  rsm: { name: "Regional Sales Manager", description: "Manages the area managers and MRs reporting to them in their region." },
+  asm: { name: "Area Sales Manager", description: "Approves the DCRs and tour plans of the MRs reporting to them and works jointly with them." },
+  mr: { name: "Medical Representative", description: "Visits doctors, chemists and stockists with GPS, submits the Daily Call Report and the monthly tour plan." },
+};
+
+/** The roles each industry's companies get. Admin and HR are in both. */
+export const INDUSTRY_ROLES: Record<Industry, readonly EcoRole[]> = {
+  marketing: ["admin", "sales_manager", "tele_sales", "field_sales", "support_manager", "field_support", "hr", "distributor", "customer"],
+  pharma: ["admin", "hr", "nsm", "zsm", "rsm", "asm", "mr"],
 };
 
 /** Staff roles an employee record may carry (distributors and customers have their own tables). */
-export const EMPLOYEE_ROLES: readonly EcoRole[] = ["admin", "sales_manager", "tele_sales", "field_sales", "support_manager", "field_support", "hr"];
+export const EMPLOYEE_ROLES: readonly EcoRole[] = ["admin", "sales_manager", "tele_sales", "field_sales", "support_manager", "field_support", "hr", "nsm", "zsm", "rsm", "asm", "mr"];
+
+/** Pharma roles that see every doctor, visit, DCR and tour plan of the company (with admin and HR); the others see their reporting line. */
+export const PHARMA_SEE_ALL_ROLES: readonly string[] = ["admin", "hr", "nsm"];
 
 export const PERMISSIONS: Record<string, string> = {
   "users.manage": "Create and disable staff logins",
@@ -71,9 +92,28 @@ export const PERMISSIONS: Record<string, string> = {
   "employees.manage": "Manage employee records",
   "payroll.manage": "Generate, approve and finalize payroll",
   "notifications.view": "See own notifications",
+  // Pharma edition
+  "doctors.view": "See doctors (your own, or your team's)",
+  "doctors.manage": "Add and edit doctors",
+  "chemists.view": "See chemists (medical stores)",
+  "chemists.manage": "Add and edit chemists",
+  "stockists.view": "See stockists and distributors",
+  "stockists.manage": "Add and edit stockists and distributors",
+  "pharma_products.manage": "Add and edit the pharmaceutical product master",
+  "pharma_visits.view": "See doctor, chemist and stockist visits",
+  "pharma_visits.record": "Record a GPS visit to a doctor, chemist or stockist",
+  "dcr.submit": "Submit your Daily Call Report",
+  "dcr.approve": "Approve or reject the Daily Call Reports of your team",
+  "tour_plans.submit": "Prepare and submit your monthly tour plan",
+  "tour_plans.approve": "Approve or reject the tour plans of your team",
 };
 
 const COMMON = ["attendance.own", "expenses.submit", "leaves.apply", "notifications.view", "dashboard.view"];
+
+/** A Medical Representative: their own doctors, chemists, visits, DCR and tour plan. */
+const PHARMA_FIELD = [...COMMON, "products.view", "doctors.view", "doctors.manage", "chemists.view", "chemists.manage", "stockists.view", "pharma_visits.view", "pharma_visits.record", "dcr.submit", "tour_plans.submit"];
+/** ASM, RSM, ZSM and NSM: their team's field work and approvals, plus their own visits (joint working). */
+const PHARMA_MANAGER = [...PHARMA_FIELD, "stockists.manage", "dcr.approve", "tour_plans.approve", "attendance.view", "expenses.approve", "leaves.approve", "reports.view", "reports.export"];
 
 /** admin holds every permission ("*"); the others are listed. */
 export const DEFAULT_GRANTS: Record<Exclude<EcoRole, "admin">, string[]> = {
@@ -85,6 +125,11 @@ export const DEFAULT_GRANTS: Record<Exclude<EcoRole, "admin">, string[]> = {
   hr: [...COMMON, "employees.manage", "users.manage", "attendance.view", "attendance.correct", "expenses.approve", "leaves.approve", "holidays.manage", "payroll.manage", "reports.view", "reports.export"],
   distributor: ["products.view", "distributors.view", "purchases.view", "purchases.create", "notifications.view", "dashboard.view"],
   customer: ["complaints.view", "complaints.create", "customers.self", "notifications.view"],
+  mr: PHARMA_FIELD,
+  asm: PHARMA_MANAGER,
+  rsm: PHARMA_MANAGER,
+  zsm: PHARMA_MANAGER,
+  nsm: [...PHARMA_MANAGER, "pharma_products.manage"],
 };
 
 /** Bump when DEFAULT_GRANTS gains entries: companies get the new defaults added once (nothing is removed). */

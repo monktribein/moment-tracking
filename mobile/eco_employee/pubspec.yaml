@@ -17,7 +17,9 @@ dependencies:
   intl: ^0.20.2
   speech_to_text: ^7.0.0
   permission_handler: ^11.3.1
-  geolocator: ^14.0.0
+  # Same versions as the field-agent app's route recording (mobile/pubspec.lock).
+  geolocator: ^14.1.2
+  shared_preferences: ^2.5.6
 
 dev_dependencies:
   flutter_lints: ^5.0.0

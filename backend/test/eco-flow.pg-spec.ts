@@ -646,4 +646,165 @@ describe("Eco Sor API (real Postgres)", () => {
     expect((await request(app.getHttpServer()).get("/api/auth/me").set("Authorization", `Bearer ${tokens.admin}`)).status).toBe(200);
     expect((await request(app.getHttpServer()).get("/api/lead-collection/admin/users").set("Authorization", `Bearer ${tokens.fs}`)).status).toBe(401);
   });
+
+  it("route recording on duty: consent, only points inside the shift, repeats ignored, routes and live map for HR", async () => {
+    const before = data(await api("get", "/attendance/tracking", "eng"));
+    expect(before).toMatchObject({ onDuty: false, consent: { granted: false }, today: null });
+    const inn = data(await api("post", "/attendance/check-in", "eng").send({ lat: 26.9124, lng: 75.7873, accuracy: 8, mode: "field" }));
+    expect(data(await api("get", "/attendance/tracking", "eng")).onDuty).toBe(true);
+
+    const t0 = Date.now();
+    const fixes = [1, 2, 3].map((i) => ({ lat: 26.9124 + i * 0.002, lng: 75.7873 + i * 0.002, accuracy: 10, recordedAt: new Date(t0 + i * 30_000).toISOString(), source: "background" }));
+    // The person's own consent comes first, and is audited.
+    expect((await api("post", "/attendance/tracking/fixes", "eng").send({ fixes })).status).toBe(403);
+    expect(data(await api("post", "/attendance/tracking/consent", "eng").send({ granted: true, deviceLabel: "Test phone" })).granted).toBe(true);
+    expect((await db.query("SELECT count(*)::int AS n FROM leads.audit_logs WHERE action = 'tracking.consent_granted'")).rows[0].n).toBe(1);
+    expect(data(await api("post", "/attendance/tracking/fixes", "eng").send({ fixes }))).toMatchObject({ accepted: 3, onDuty: true });
+    // A retried batch (lost response) is not stored or counted twice.
+    data(await api("post", "/attendance/tracking/fixes", "eng").send({ fixes }));
+    const me = data(await api("get", "/auth/me", "eng"));
+    expect((await db.query("SELECT count(*)::int AS n FROM leads.lead_location_pings WHERE agent_id = $1", [me.id])).rows[0].n).toBe(3);
+    expect((await api("post", "/attendance/tracking/fixes", "eng").send({ fixes: [{ lat: 26.9, lng: 75.8, recordedAt: "yesterday" }] })).status).toBe(400);
+
+    const status = data(await api("get", "/attendance/tracking", "eng"));
+    expect(status.today).toMatchObject({ attendanceId: inn.id });
+    expect(status.today.totalKm).toBeGreaterThan(0.5);
+
+    // HR sees the route; another field employee does not; the person sees their own.
+    const route = data(await api("get", `/attendance/${inn.id}/route`, "hr"));
+    expect(route).toMatchObject({ attendanceId: inn.id, onDuty: true, employee: { name: "Sanjay Yadav", role: "field_support" } });
+    expect(route.summary.route.length).toBeGreaterThanOrEqual(4); // the check-in point and the three recorded points
+    expect((await api("get", `/attendance/${inn.id}/route`, "fs")).status).toBe(403);
+    expect(data(await api("get", `/attendance/${inn.id}/route`, "eng")).attendanceId).toBe(inn.id);
+
+    const live = data(await api("get", "/attendance/live", "hr"));
+    const mine = live.find((p: any) => p.attendanceId === inn.id);
+    expect(mine).toMatchObject({ name: "Sanjay Yadav", source: "route", live: true });
+    expect(mine.lat).toBeCloseTo(26.9184, 3);
+    expect((await api("get", "/attendance/live", "eng")).status).toBe(403);
+
+    // Check-out ends recording and saves the day's distance; later points are dropped.
+    const out = data(await api("post", "/attendance/check-out", "eng").send({ lat: 26.919, lng: 75.794, accuracy: 9, mode: "field" }));
+    expect(out.distanceKm).toBeGreaterThan(0.5);
+    const late = data(await api("post", "/attendance/tracking/fixes", "eng").send({ fixes: [{ lat: 26.93, lng: 75.8, accuracy: 10, recordedAt: new Date(Date.now() + 10 * 60_000).toISOString() }] }));
+    expect(late).toMatchObject({ accepted: 0, onDuty: false, reasons: { off_duty: 1 } });
+    expect(data(await api("get", "/attendance/live", "hr")).some((p: any) => p.attendanceId === inn.id)).toBe(false);
+  });
+
+  it("a module the platform owner switches off is refused for everyone in the company, the admin too, until it is on again", async () => {
+    const switchOff = (modules: string[] | null) => db.query(`UPDATE leads.companies SET disabled_modules = $2 WHERE id = $1`, [COMPANY, modules]);
+    const refused = (res: request.Response): string => {
+      if (res.status !== 403 || res.body.code !== "MODULE_DISABLED") throw new Error(`expected 403 MODULE_DISABLED, got ${res.status}: ${JSON.stringify(res.body)}`);
+      return res.body.message;
+    };
+    // Every module is on until the platform owner says otherwise.
+    expect(data(await api("get", "/auth/me", "admin")).modules).toEqual(["sales", "orders", "service", "hr", "field_tracking"]);
+    try {
+      // HR off: attendance, leave, expenses, payroll and their dashboard and report close, for the admin as well.
+      await switchOff(["hr"]);
+      expect(refused(await api("get", "/attendance/today", "hr"))).toMatch(/HR module is not enabled for your company/);
+      refused(await api("get", "/payroll", "admin"));
+      refused(await api("get", "/leaves", "fs"));
+      refused(await api("get", "/dashboard/hr", "hr"));
+      refused(await api("get", "/reports/hr?section=attendance", "admin"));
+      refused(await api("post", "/attendance/tracking/fixes", "eng").send({ fixes: [] }));
+      // People still sign in (dashboard, notifications and account are always on) and see what is on.
+      expect(data(await api("get", "/auth/me", "hr")).modules).toEqual(["sales", "orders", "service", "field_tracking"]);
+      expect(data(await api("get", "/auth/me", "admin")).modules).not.toContain("hr");
+      data(await api("get", "/notifications", "hr"));
+      // The other modules carry on.
+      data(await api("get", "/purchase-requests", "admin"));
+      data(await api("get", "/complaints", "sup"));
+
+      // Orders & payments off: requests, payments and the distributor portal close; Sales keeps its distributors.
+      await switchOff(["orders"]);
+      refused(await api("get", "/purchase-requests", "admin"));
+      refused(await api("get", "/payments/verification-queue", "sm"));
+      refused(await api("get", "/products", "admin"));
+      data(await api("get", "/distributors", "sm"));
+      const portal = await api("get", "/auth/me", "dist");
+      expect(portal.status).toBe(401);
+      expect(portal.body.message).toMatch(/distributor portal is not enabled/);
+
+      // Sales and Orders off: distributors close too.
+      await switchOff(["sales", "orders"]);
+      refused(await api("get", "/distributors", "admin"));
+      refused(await api("get", "/dashboard/sales-manager", "sm"));
+      refused(await api("get", "/reports/sales?section=visits", "admin"));
+
+      // Service off: complaints, the customer app and customer self-registration close.
+      await switchOff(["service"]);
+      refused(await api("get", "/complaints", "sup"));
+      refused(await api("get", "/customer-products", "admin"));
+      expect((await api("get", "/auth/me", "cust")).status).toBe(401);
+      refused(await api("post", "/customers/register").send({ name: "Ravi Kumar", mobile: "9900099911", password: "Customer-Pass-2", companyId: COMPANY }));
+    } finally {
+      await switchOff(null);
+    }
+
+    // Switched on again: everything is back, open sessions included, and nothing was lost.
+    data(await api("get", "/attendance/today", "hr"));
+    expect(data(await api("get", "/purchase-requests", "admin")).length).toBeGreaterThan(0);
+    expect(data(await api("get", "/auth/me", "dist")).role).toBe("distributor");
+    expect(data(await api("get", "/customers/me", "cust")).mobileVerified).toBe(true);
+    data(await api("get", "/complaints", "sup"));
+  });
+
+  it("push: phones register their FCM token, in-app notifications are pushed, staff hear about new jobs and visits, sign-out stops it", async () => {
+    const { PushService } = await import("../src/modules/notifications/application/push.service");
+    const push = app.get(PushService);
+    expect(push.enabled).toBe(false); // FCM_SERVICE_ACCOUNT is not set here: a fake sender stands in for Firebase.
+    const sent: { token: string; title: string; body: string; data?: Record<string, string> }[] = [];
+    push.sender = {
+      send: async (token, message) => {
+        sent.push({ token, ...message });
+        return token.startsWith("expired-") ? { ok: false, invalidToken: true, error: "404 UNREGISTERED" } : { ok: true };
+      },
+    };
+    const engPhone = "eng-phone-fcm-token-0000000001";
+    const custPhone = "cust-phone-fcm-token-000000001";
+    const devicesOf = async (userId: string) => (await db.query("SELECT count(*)::int AS n FROM leads.push_devices WHERE user_id = $1", [userId])).rows[0].n;
+    try {
+      expect((await api("post", "/notifications/devices", "eng").send({ token: "short", platform: "android", app: "employee" })).status).toBe(400);
+      expect((await api("post", "/notifications/devices", "eng").send({ token: engPhone, platform: "windows", app: "employee" })).status).toBe(400);
+      expect((await api("post", "/notifications/devices", "admin").send({ token: engPhone, platform: "android", app: "employee" })).status).toBe(400); // a console session has no phone
+      expect(data(await api("post", "/notifications/devices", "eng").send({ token: engPhone, platform: "android", app: "employee" }))).toEqual({ registered: true, pushEnabled: true });
+      data(await api("post", "/notifications/devices", "eng").send({ token: engPhone, platform: "android", app: "employee" })); // the app registers at every start
+      const eng = data(await api("get", "/auth/me", "eng"));
+      expect(await devicesOf(eng.id)).toBe(1);
+      data(await api("post", "/notifications/devices", "cust").send({ token: custPhone, platform: "ios", app: "customer" }));
+      data(await api("post", "/notifications/devices", "cust").send({ token: "expired-fcm-token-0000000000001", platform: "android", app: "customer" }));
+
+      // A complaint: the customer's phones hear it was registered and assigned; the engineer's phone hears about the new job.
+      const product = data(await api("post", "/customer-products", "cust").send({ category: "battery", model: "TB-150", serialNo: "SN-PUSH-0001" }));
+      const complaint = data(await api("post", "/complaints", "cust").set("Idempotency-Key", "cmp-push-000001").send({ customerProductId: product.id, category: "battery_low_backup", description: "Backup lasts only 20 minutes" }));
+      data(await api("post", `/complaints/${complaint.id}/assign`, "sup").send({ engineerId: ids.eng, scheduledDate: today }));
+      await push.settle();
+      expect(sent.filter((s) => s.token === custPhone).map((s) => s.title).sort()).toEqual([`Complaint ${complaint.complaintNo}`, "Complaint registered"]);
+      const job = sent.find((s) => s.token === engPhone)!;
+      expect(job).toMatchObject({ title: `New job: complaint ${complaint.complaintNo}`, data: { event: "job_assigned", entity: "complaint", entityId: complaint.id } });
+      expect(job.body).toContain(`visit on ${today}`);
+      const inApp = data(await api("get", "/notifications?unread=true", "eng")).find((n: any) => n.event === "job_assigned" && n.data.entityId === complaint.id);
+      expect(inApp).toMatchObject({ title: job.title, data: { entity: "complaint", entityId: complaint.id } });
+      expect(job.data!.notificationId).toBe(inApp.id);
+      // Firebase said that token no longer exists: it is deleted.
+      expect((await db.query("SELECT count(*)::int AS n FROM leads.push_devices WHERE token LIKE 'expired-%'")).rows[0].n).toBe(0);
+
+      // A visit for a field executive without a registered phone: in-app only.
+      const pushed = sent.length;
+      const visit = data(await api("post", "/sales/visits", "sm").send({ distributorId: ids.d1, employeeId: ids.fs, visitDate: today, purpose: "Payment follow-up" }));
+      await push.settle();
+      expect(sent.length).toBe(pushed);
+      const visitNote = data(await api("get", "/notifications", "fs")).find((n: any) => n.event === "visit_assigned" && n.data.entityId === visit.id);
+      expect(visitNote.title).toMatch(/^New visit: /);
+      expect(visitNote.body).toContain("Payment follow-up");
+
+      // Sign-out: the phone is removed; a logout (every session ends) forgets all of the person's phones.
+      expect(data(await api("post", "/notifications/devices/remove", "cust").send({ token: custPhone }))).toEqual({ removed: 1 });
+      data(await api("post", "/auth/logout", "eng"));
+      expect(await devicesOf(eng.id)).toBe(0);
+    } finally {
+      push.sender = null;
+    }
+  });
 });

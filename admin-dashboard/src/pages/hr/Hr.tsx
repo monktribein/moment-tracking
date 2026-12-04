@@ -1,6 +1,7 @@
 import { useMemo, useState, type FormEvent } from "react";
-import { Check, Download, Lock, Pencil, Plus, Trash2, Wallet, X } from "lucide-react";
+import { Check, Download, Lock, Pencil, Plus, Route as RouteIcon, Trash2, Wallet, X } from "lucide-react";
 import { eco, type Row } from "../../eco/api";
+import RouteModal from "../../eco/RouteModal";
 import { inDate, inDateTime, inr, monthLabel, todayIn, words } from "../../eco/format";
 import { DataTable, ReasonModal, StatusBadge, useAction, usePaged } from "../../eco/ui";
 import { MonthCalendar, type CalEvent } from "../../eco/widgets";
@@ -17,10 +18,11 @@ export function HrAttendance() {
   const [to, setTo] = useState(todayIn());
   const [search, setSearch] = useState("");
   const [correcting, setCorrecting] = useState<Row | null>(null);
+  const [routeOf, setRouteOf] = useState<string | null>(null);
   const list = usePaged((page) => eco.attendance({ page, limit: 25, from, to, search: search.trim(), sort: "date" }), [from, to, search]);
   return (
     <>
-      <PageHeader title="Attendance" subtitle="Daily check-in and check-out of every employee. Corrections need a reason and are audited." />
+      <PageHeader title="Attendance" subtitle="Daily check-in and check-out of every employee, with the route recorded on duty. Corrections need a reason and are audited." />
       <div className="card">
         <div className="toolbar">
           <div className="filters">
@@ -38,13 +40,24 @@ export function HrAttendance() {
             { key: "in", label: "Check-in", render: (r) => (r.checkInTime ? new Date(r.checkInTime).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" }) : "—") },
             { key: "out", label: "Check-out", render: (r) => (r.checkOutTime ? new Date(r.checkOutTime).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" }) : "—") },
             { key: "minutes", label: "Worked", render: (r) => (r.totalWorkingMinutes ? fmtDuration(r.totalWorkingMinutes) : "—") },
+            { key: "distance", label: "Distance", render: (r) => (typeof r.distanceKm === "number" ? `${r.distanceKm.toFixed(1)} km` : r.checkedIn && !r.checkedOut ? "On duty" : "—") },
             { key: "status", label: "Status", render: (r) => <StatusBadge status={r.status} /> },
             { key: "notes", label: "Notes", render: (r) => r.notes || "—" },
-            { key: "actions", label: "", render: (r) => <Button size="sm" icon={<Pencil size={14} />} onClick={() => setCorrecting(r)}>Correct</Button> },
+            {
+              key: "actions",
+              label: "",
+              render: (r) => (
+                <div className="row-actions">
+                  {r.checkInTime && <Button size="sm" icon={<RouteIcon size={14} />} onClick={() => setRouteOf(r.id)}>Route</Button>}
+                  <Button size="sm" icon={<Pencil size={14} />} onClick={() => setCorrecting(r)}>Correct</Button>
+                </div>
+              ),
+            },
           ]}
         />
       </div>
       {correcting && <CorrectionModal row={correcting} onClose={() => setCorrecting(null)} onSaved={() => (setCorrecting(null), list.reload(true))} />}
+      {routeOf && <RouteModal attendanceId={routeOf} onClose={() => setRouteOf(null)} />}
     </>
   );
 }

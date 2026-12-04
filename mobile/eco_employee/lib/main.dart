@@ -4,8 +4,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/date_symbol_data_local.dart';
 
 import 'router.dart';
+import 'tracking/route_tracker.dart';
 
 /// Staff roles that use this app. Admins use the web dashboard; distributors the portal; customers their own app.
+// Pharma companies' staff use their own app, Eco Sor Pharma (pharma/app).
 const employeeRoles = {'field_sales', 'tele_sales', 'sales_manager', 'field_support', 'support_manager', 'hr'};
 
 Future<void> main() async {
@@ -17,8 +19,10 @@ Future<void> main() async {
     overrides: [
       authConfigProvider.overrideWithValue(const AuthConfig(
         allowedRoles: employeeRoles,
-        wrongAppMessage: 'This app is for Eco Sor staff. Distributors use the web portal; customers use the Eco Sor customer app.',
+        wrongAppMessage: 'This app is for Eco Sor staff. Pharma field staff use the Eco Sor Pharma app; distributors use the web portal; customers use the Eco Sor customer app.',
+        allowedIndustries: {'marketing'},
         tokenKey: 'eco_employee_token',
+        app: 'employee',
       )),
     ],
     child: const EcoEmployeeApp(),
@@ -30,9 +34,13 @@ class EcoEmployeeApp extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    // Created at start-up: it follows the sign-in and resumes route recording during a shift.
+    ref.watch(routeTrackerProvider);
     return MaterialApp.router(
       title: 'Eco Sor',
       debugShowCheckedModeBanner: false,
+      // A push that arrives while the app is open shows here.
+      scaffoldMessengerKey: ecoMessengerKey,
       theme: ecoTheme(),
       routerConfig: ref.watch(routerProvider),
     );

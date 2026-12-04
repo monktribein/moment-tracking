@@ -20,3 +20,5 @@ Thumbs.db
 # Built app files (about 50 MB each): share them outside Git
 *.apk
 *.aab
+.vercel
+.env*

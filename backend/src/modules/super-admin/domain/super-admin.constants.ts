@@ -26,6 +26,12 @@ export interface AdminCompanyView {
   id: string;
   name: string;
   status: string;
+  /** The modules the company may use; the platform owner switches the rest off. */
+  modules: string[];
+  /** "marketing" or "pharma": decides which pages the dashboard shows. */
+  industry: "marketing" | "pharma";
+  /** The company logo as a data: URL, or "" for none. */
+  logo: string;
 }
 
 export interface AdminProfile {

@@ -1,6 +1,6 @@
-import { BadRequestException, Body, Delete, Get, HttpCode, Param, Post, Put, Query } from "@nestjs/common";
+import { BadRequestException, Body, Get, HttpCode, Param, Post, Query } from "@nestjs/common";
 import { Transform } from "class-transformer";
-import { IsBoolean, IsOptional } from "class-validator";
+import { IsBoolean, IsIn, IsOptional, IsString, MaxLength, MinLength } from "class-validator";
 import { IsEntityId } from "../../../common/decorators/is-entity-id.decorator";
 import { ok, paged } from "../../../common/eco/http";
 import { paginate, PageQueryDto, Where } from "../../../common/eco/pagination";
@@ -11,6 +11,7 @@ import { SqlService } from "../../../database/sql/sql.service";
 import type { Principal } from "../../rbac/domain/principal";
 import { Actor, Permissions, RequireRoles } from "../../rbac/presentation/decorators";
 import { EcoController } from "../../rbac/presentation/eco-controller.decorator";
+import { PushService } from "../application/push.service";
 
 class NotificationQueryDto extends PageQueryDto {
   @IsOptional() @Transform(({ value }) => value === true || value === "true") @IsBoolean() unread?: boolean;
@@ -18,62 +19,21 @@ class NotificationQueryDto extends PageQueryDto {
 class IdParam {
   @IsEntityId() id!: string;
 }
+/** A phone's Firebase Cloud Messaging registration token. */
+class DeviceTokenDto {
+  @IsString() @MinLength(20) @MaxLength(4096) token!: string;
+}
+class RegisterDeviceDto extends DeviceTokenDto {
+  @IsIn(["android", "ios"]) platform!: "android" | "ios";
+  @IsIn(["employee", "customer"]) app!: "employee" | "customer";
+}
 
 @EcoController("notifications", "Eco Sor - Notifications")
 export class NotificationsController {
   constructor(
     private readonly sql: SqlService,
-    private readonly push: PushNotificationService,
-    private readonly announcements: AnnouncementsService,
+    private readonly push: PushService,
   ) {}
-
-  /** Device tokens belong to staff logins (lead_users); a console Super Admin has none. */
-  private staff(actor: Principal): Principal {
-    if (actor.kind !== "user") throw new BadRequestException("Push devices can only be registered by a staff, distributor or customer login");
-    return actor;
-  }
-
-  /** Save this device's FCM token (after login). Idempotent; supports many devices per user. */
-  @Post("device-token")
-  @Permissions("notifications.view")
-  @HttpCode(200)
-  async registerDeviceToken(@Actor() actor: Principal, @Body() dto: RegisterDeviceTokenDto) {
-    const me = this.staff(actor);
-    await this.push.registerToken(me.companyId, me.id, dto.fcmToken, dto.platform, "eco");
-    return ok({ registered: true });
-  }
-
-  /** FCM rotated the token: replace oldToken (if given) with fcmToken. */
-  @Put("device-token")
-  @Permissions("notifications.view")
-  @HttpCode(200)
-  async refreshDeviceToken(@Actor() actor: Principal, @Body() dto: RefreshDeviceTokenDto) {
-    const me = this.staff(actor);
-    await this.push.refreshToken(me.companyId, me.id, dto.oldToken, dto.fcmToken, dto.platform, "eco");
-    return ok({ refreshed: true });
-  }
-
-  /** Logout: stop pushes to this device. */
-  @Delete("device-token")
-  @Permissions("notifications.view")
-  @HttpCode(200)
-  async removeDeviceToken(@Actor() actor: Principal, @Body() dto: RemoveDeviceTokenDto) {
-    return ok({ removed: await this.push.removeToken(actor.id, dto.fcmToken) });
-  }
-
-  /** Company admin: announce to everyone (or some roles); each recipient gets it in-app and as a push. */
-  @Post("announcements")
-  @RequireRoles("admin")
-  async announce(@Actor() actor: Principal, @Body() dto: CreateAnnouncementDto) {
-    return ok(await this.announcements.create(actor.companyId, dto, { id: actor.kind === "user" ? actor.id : null, name: actor.name }));
-  }
-
-  @Get("announcements")
-  @RequireRoles("admin")
-  async listAnnouncements(@Actor() actor: Principal, @Query() query: SimplePageDto) {
-    const r = await this.announcements.list(actor.companyId, query.page, query.limit);
-    return paged(r.items, r.page, r.limit, r.total);
-  }
 
   @Get()
   @Permissions("notifications.view")
@@ -91,6 +51,26 @@ export class NotificationsController {
   async read(@Actor() actor: Principal, @Param() { id }: IdParam) {
     await this.sql.exec(`UPDATE leads.notifications SET is_read = true, read_at = now() WHERE id = $1 AND user_id = $2 AND is_read = false`, [id, actor.id]);
     return ok({ read: true });
+  }
+
+  /**
+   * The app on this phone receives the signed-in person's notifications as push messages. Sent by
+   * the Employee and customer apps after sign-in (and when Firebase gives them a new token).
+   */
+  @Post("devices")
+  @Permissions("notifications.view")
+  @HttpCode(200)
+  async registerDevice(@Actor() actor: Principal, @Body() dto: RegisterDeviceDto) {
+    if (actor.kind !== "user") throw new BadRequestException("Push notifications are for the Eco Sor mobile apps");
+    return ok(await this.push.register(actor, dto));
+  }
+
+  /** At sign-out: this phone stops receiving the person's notifications. */
+  @Post("devices/remove")
+  @Permissions("notifications.view")
+  @HttpCode(200)
+  async removeDevice(@Actor() actor: Principal, @Body() dto: DeviceTokenDto) {
+    return ok(await this.push.unregister(actor, dto.token));
   }
 
   @Post("read-all")

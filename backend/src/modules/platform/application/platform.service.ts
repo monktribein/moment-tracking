@@ -17,6 +17,7 @@ import {
 } from "../../lead-collection/domain/lead-collection.constants";
 import { ADMIN_USER_MODEL, SUPER_ADMIN_ROLE } from "../../super-admin/domain/super-admin.constants";
 import { COMPANY_MODEL } from "../domain/platform.constants";
+import { COMPANY_MODULE_NAMES, INDUSTRY_MODULES, disabledModulesFor, enabledModules, industryOf, moduleDependencyProblem, type CompanyModule, type Industry } from "../domain/company-modules";
 import type {
   CompanyQueryDto,
   CreateCompanyAdminDto,
@@ -46,6 +47,12 @@ export interface CompanyView {
   contactEmail: string;
   contactPhone: string;
   notes: string;
+  /** The modules this company may use; the rest are switched off for everyone in it. */
+  modules: CompanyModule[];
+  /** What the company does; fixed at creation. Decides which modules and roles exist. */
+  industry: Industry;
+  /** The logo as a data: URL, or "" for none. */
+  logo: string;
   createdByAdminName: string;
   createdAt?: Date;
   updatedAt?: Date;
@@ -114,6 +121,9 @@ export class PlatformService {
       contactEmail: row.contactEmail ?? "",
       contactPhone: row.contactPhone ?? "",
       notes: row.notes ?? "",
+      modules: enabledModules(row.disabledModules, row.industry),
+      industry: industryOf(row.industry),
+      logo: row.logo ?? "",
       createdByAdminName: row.createdByAdminName ?? "",
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,
@@ -163,6 +173,18 @@ export class PlatformService {
       throw new ConflictException("An admin account with this email already exists");
   }
 
+  /** A 400 when `modules` names one the company's industry does not have (e.g. Sales for a pharma company). */
+  private static assertModulesFit(modules: readonly string[] | undefined, industry: Industry): void {
+    const foreign = (modules ?? []).filter((m) => !INDUSTRY_MODULES[industry].includes(m as CompanyModule));
+    if (foreign.length)
+      throw new BadRequestException(
+        `${foreign.map((m) => COMPANY_MODULE_NAMES[m as CompanyModule] ?? m).join(", ")} ${foreign.length > 1 ? "are" : "is"} not available for a ${industry} company`,
+      );
+    // A module that needs another (a DCR needs visits, visits need doctors or chemists).
+    const problem = modules ? moduleDependencyProblem(modules) : null;
+    if (problem) throw new BadRequestException(problem);
+  }
+
   /** Signs out every Super Admin and staff member of a company (their tokenVersion + 1). */
   private async signOutCompany(companyId: string): Promise<void> {
     await Promise.all([
@@ -176,6 +198,8 @@ export class PlatformService {
   async listCompanies(query: CompanyQueryDto): Promise<CompanyView[]> {
     const filter: Record<string, unknown> = {};
     if (query.status) filter.status = query.status;
+    if (query.industry === "pharma") filter.industry = "pharma";
+    else if (query.industry === "marketing") filter.industry = { $ne: "pharma" };
     if (query.search?.trim()) {
       const term = new RegExp(escapeRegex(query.search.trim()), "i");
       filter.$or = [{ name: term }, { contactPerson: term }, { contactEmail: term }, { contactPhone: term }];
@@ -199,6 +223,8 @@ export class PlatformService {
     actor: PlatformActor,
   ): Promise<{ company: CompanyView; admin: CompanyAdminView; temporaryPassword?: string }> {
     const adminEmail = PlatformService.email(dto.adminEmail);
+    const industry = industryOf(dto.industry);
+    PlatformService.assertModulesFit(dto.modules, industry);
     await this.assertNameFree(dto.name);
     await this.assertEmailFree(adminEmail);
 
@@ -212,6 +238,9 @@ export class PlatformService {
       contactEmail: dto.contactEmail ?? "",
       contactPhone: dto.contactPhone ?? "",
       notes: dto.notes ?? "",
+      disabledModules: dto.modules ? disabledModulesFor(dto.modules, industry) : [],
+      industry,
+      logo: dto.logo ?? "",
       createdByAdminId: actor.id,
       createdByAdminName: actor.name,
     });
@@ -240,7 +269,12 @@ export class PlatformService {
     };
   }
 
-  /** Renames or edits a company; suspending it signs out its Super Admins and staff at once. */
+  /**
+   * Renames or edits a company; suspending it signs out its Super Admins and staff at once.
+   * `modules` is the full list the company may use: a module left out is refused from the
+   * next request on, for its Super Admins and staff alike. Nothing is deleted, so switching
+   * it back on brings everything back.
+   */
   async updateCompany(id: string, dto: UpdateCompanyDto): Promise<CompanyView> {
     const existing = await this.companyRow(id);
     const set: Record<string, unknown> = {};
@@ -252,6 +286,12 @@ export class PlatformService {
     for (const key of ["contactPerson", "contactEmail", "contactPhone", "notes"] as const)
       if (dto[key] !== undefined) set[key] = dto[key];
     if (dto.status !== undefined) set.status = dto.status;
+    if (dto.modules !== undefined) {
+      const industry = industryOf(existing.industry);
+      PlatformService.assertModulesFit(dto.modules, industry);
+      set.disabledModules = disabledModulesFor(dto.modules, industry);
+    }
+    if (dto.logo !== undefined) set.logo = dto.logo;
     if (!Object.keys(set).length) throw new BadRequestException("Nothing to update");
 
     const row = await this.companies

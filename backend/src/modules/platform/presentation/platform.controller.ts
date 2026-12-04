@@ -49,7 +49,12 @@ export class PlatformController {
   async update(@Param("id") id: string, @Body() dto: UpdateCompanyDto) {
     return {
       success: true,
-      message: dto.status === "suspended" ? "Company suspended. Its admins and staff were signed out." : "Company updated",
+      message:
+        dto.status === "suspended"
+          ? "Company suspended. Its admins and staff were signed out."
+          : dto.modules !== undefined
+            ? "Modules updated. The company can use only the modules that are on."
+            : "Company updated",
       data: await this.platform.updateCompany(id, dto),
     };
   }
