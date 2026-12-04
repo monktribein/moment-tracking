@@ -2,7 +2,7 @@ import { Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from "@ne
 import { SchedulerRegistry } from "@nestjs/schedule";
 import { CronJob } from "cron";
 import { SqlService } from "../../../database/sql/sql.service";
-import { NotificationCenterService } from "./notification-center.service";
+import { WhatsAppService } from "./whatsapp.service";
 
 const JOB = "attendance-reminder";
 export const DEFAULT_ATTENDANCE_REMINDER_CRON = "30 9 * * 1-6";
@@ -20,7 +20,7 @@ export class AttendanceReminderService implements OnModuleInit, OnModuleDestroy 
 
   constructor(
     private readonly sql: SqlService,
-    private readonly center: NotificationCenterService,
+    private readonly notifications: WhatsAppService,
     private readonly scheduler: SchedulerRegistry,
   ) {}
 
@@ -53,7 +53,7 @@ export class AttendanceReminderService implements OnModuleInit, OnModuleDestroy 
            CROSS JOIN today
           WHERE coalesce(u.status, 'active') = 'active' AND coalesce(u.is_active, true)
             AND coalesce(u.role, '') NOT IN ('customer', 'distributor')
-            AND EXISTS (SELECT 1 FROM leads.device_tokens t WHERE t.user_id = u.id)
+            AND EXISTS (SELECT 1 FROM leads.push_devices t WHERE t.user_id = u.id)
             AND NOT EXISTS (SELECT 1 FROM leads.lead_attendances a WHERE a.agent_id = u.id AND a.date = today.d)
             AND NOT EXISTS (SELECT 1 FROM leads.holidays h WHERE h.company_id = u.company_id AND h.holiday_date = today.d AND NOT h.is_optional)
             AND NOT EXISTS (SELECT 1 FROM leads.notifications n WHERE n.user_id = u.id AND n.event = 'attendance_reminder'
@@ -63,16 +63,13 @@ export class AttendanceReminderService implements OnModuleInit, OnModuleDestroy 
       for (const r of due) byCompany.set(r.companyId, [...(byCompany.get(r.companyId) ?? []), r.id]);
       let sent = 0;
       for (const [companyId, userIds] of byCompany) {
-        const out = await this.center.notifyUsers({
+        sent += await this.notifications.notifyUsers(userIds, {
           companyId,
-          userIds,
           event: "attendance_reminder",
           title: "Attendance reminder",
           body: "You haven't checked in today. Please mark your attendance.",
           entity: "attendance",
-          wait: true,
         });
-        sent += out.created;
       }
       if (sent) this.logger.log(`Attendance reminder sent to ${sent} user(s).`);
       return sent;

@@ -5,7 +5,6 @@ import { type Db, SqlService } from "../../../database/sql/sql.service";
 import { AuditService } from "../../audit/application/audit.service";
 import { assertCanSeeComplaint, complaintDetail, type ComplaintRow, loadComplaint, logComplaintStatus } from "../../customers-complaints/application/complaint-ledger";
 import { type ComplaintAction, nextComplaintStatus } from "../../customers-complaints/domain/complaint-state";
-import { NotificationCenterService } from "../../notifications/application/notification-center.service";
 import { WhatsAppService } from "../../notifications/application/whatsapp.service";
 import type { Principal } from "../../rbac/domain/principal";
 import { can } from "../../rbac/domain/principal";
@@ -26,23 +25,7 @@ export class ServiceService {
     private readonly sql: SqlService,
     private readonly audit: AuditService,
     private readonly whatsapp: WhatsAppService,
-    private readonly center: NotificationCenterService,
   ) {}
-
-  /** Push + in-app notification to the engineer the complaint was (re)assigned to. */
-  private async notifyEngineer(c: ComplaintRow, engineerId: string, scheduledDate: string | null | undefined, reassigned: boolean) {
-    const userId = await this.center.userIdOfEmployee(engineerId);
-    if (!userId) return;
-    await this.center.notifyUsers({
-      companyId: c.companyId,
-      userIds: [userId],
-      event: "task_assigned",
-      title: reassigned ? `Service task reassigned: ${c.complaintNo}` : `New service task: ${c.complaintNo}`,
-      body: [c.customerName, c.category?.replace(/_/g, " "), scheduledDate ? `Visit on ${scheduledDate}` : null].filter(Boolean).join(" · "),
-      entity: "complaint",
-      entityId: c.id,
-    });
-  }
 
   /** Support managers (and admin) act on any complaint; an engineer only on the one assigned to them. */
   private assertEngineerOrManager(actor: Principal, c: ComplaintRow): void {

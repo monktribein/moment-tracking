@@ -9,26 +9,43 @@ export interface FcmServiceAccount {
 }
 
 /**
- * Reads FCM_SERVICE_ACCOUNT: the service account key JSON that Firebase gives under Project
- * settings > Service accounts > Generate new private key, pasted as is or base64-encoded.
- * FCM_PROJECT_ID overrides its project_id. Null when push is not set up. Throws when it is set
- * but not usable, so the mistake is reported at start-up.
+ * Reads the Firebase service account key (Project settings > Service accounts > Generate new
+ * private key). Accepted, first one set wins:
+ *  - FCM_SERVICE_ACCOUNT, or FIREBASE_SERVICE_ACCOUNT_JSON (the same key, pasted as is or base64-encoded);
+ *  - FIREBASE_PROJECT_ID + FIREBASE_CLIENT_EMAIL + FIREBASE_PRIVATE_KEY.
+ * FCM_PROJECT_ID overrides the project id. Null when push is not set up (or PUSH_ENABLED=false).
+ * Throws when it is set but not usable, so the mistake is reported at start-up.
  */
 export function fcmAccountFromEnv(env: NodeJS.ProcessEnv = process.env): FcmServiceAccount | null {
-  const raw = String(env.FCM_SERVICE_ACCOUNT ?? "").trim();
-  if (!raw) return null;
+  if (String(env.PUSH_ENABLED ?? "").trim().toLowerCase() === "false") return null;
+  const fcm = String(env.FCM_SERVICE_ACCOUNT ?? "").trim();
+  const raw = fcm || String(env.FIREBASE_SERVICE_ACCOUNT_JSON ?? "").trim();
+  const name = fcm ? "FCM_SERVICE_ACCOUNT" : "FIREBASE_SERVICE_ACCOUNT_JSON";
+  if (!raw) {
+    const parts = { project_id: env.FIREBASE_PROJECT_ID, client_email: env.FIREBASE_CLIENT_EMAIL, private_key: env.FIREBASE_PRIVATE_KEY };
+    if (!parts.project_id && !parts.client_email && !parts.private_key) return null;
+    return accountFrom(parts, env, "FIREBASE_PROJECT_ID / FIREBASE_CLIENT_EMAIL / FIREBASE_PRIVATE_KEY");
+  }
   let json: Record<string, unknown>;
   try {
     json = JSON.parse(raw.startsWith("{") ? raw : Buffer.from(raw, "base64").toString("utf8"));
   } catch {
-    throw new Error("FCM_SERVICE_ACCOUNT is neither JSON nor base64-encoded JSON");
+    throw new Error(`${name} is neither JSON nor base64-encoded JSON`);
   }
+  return accountFrom(json, env, name);
+}
+
+function accountFrom(json: Record<string, unknown>, env: NodeJS.ProcessEnv, name: string): FcmServiceAccount {
   const projectId = String(env.FCM_PROJECT_ID ?? "").trim() || String(json.project_id ?? "");
   const clientEmail = String(json.client_email ?? "");
-  // A key pasted into a one-line setting often carries "\n" instead of line breaks.
-  const privateKey = String(json.private_key ?? "").replace(/\\n/g, "\n");
+  // A key pasted into a one-line setting often carries "\n" instead of line breaks, or wrapping quotes.
+  const pem = String(json.private_key ?? "")
+    .trim()
+    .replace(/^(["'])([\s\S]*)\1$/, "$2")
+    .replace(/\\n/g, "\n");
+  const privateKey = pem.endsWith("\n") ? pem : `${pem}\n`;
   if (!projectId || !clientEmail || !privateKey.includes("PRIVATE KEY"))
-    throw new Error("FCM_SERVICE_ACCOUNT needs project_id, client_email and private_key");
+    throw new Error(`${name} needs project_id, client_email and private_key`);
   return { projectId, clientEmail, privateKey, tokenUri: String(json.token_uri ?? "") || "https://oauth2.googleapis.com/token" };
 }
 

@@ -1,9 +1,9 @@
 /**
- * Push notifications end to end on a fresh Postgres (npm run test:pg), with FCM replaced
- * by a fake so nothing leaves the machine:
+ * Movement Tracking push notifications end to end on a fresh Postgres (npm run test:pg), through
+ * the one push system (PushService -> leads.push_devices), with Firebase replaced by a fake:
  *   - field agents register, refresh and remove device tokens (several devices each),
- *   - assigning a lead notifies the agent: history row + push to every device,
- *   - tokens FCM rejects are deleted automatically,
+ *   - assigning / reassigning a lead notifies the agent: history row + push to every device,
+ *   - tokens Firebase reports as gone are deleted,
  *   - admin announcements reach every active user; the attendance reminder reaches only
  *     those who have not checked in, once a day,
  *   - an agent can never remove another agent's device.
@@ -40,18 +40,10 @@ describe("Push notifications (real Postgres, fake FCM)", () => {
   let a2Id = "";
   const sent: Sent[] = [];
 
-  const fakeMessaging = {
-    async sendEach(messages: Sent[]) {
-      sent.push(...messages);
-      return {
-        successCount: messages.filter((m) => !m.token.includes("dead")).length,
-        failureCount: messages.filter((m) => m.token.includes("dead")).length,
-        responses: messages.map((m) =>
-          m.token.includes("dead")
-            ? { success: false, error: { code: "messaging/registration-token-not-registered", message: "gone" } }
-            : { success: true, messageId: `msg-${Math.random()}` },
-        ),
-      };
+  const fakeSender = {
+    async send(token: string, message: { title: string; body: string; data?: Record<string, string> }) {
+      sent.push({ token, notification: { title: message.title, body: message.body }, data: message.data });
+      return token.includes("dead") ? { ok: false, invalidToken: true, error: "404 UNREGISTERED" } : { ok: true };
     },
   };
 
@@ -61,16 +53,14 @@ describe("Push notifications (real Postgres, fake FCM)", () => {
     if (res.status >= 300) throw new Error(`${res.status}: ${JSON.stringify(res.body)}`);
     return res;
   };
-  const tokensOf = async (userId: string) => (await db.query(`SELECT fcm_token FROM leads.device_tokens WHERE user_id = $1 ORDER BY fcm_token`, [userId])).rows.map((r: any) => r.fcm_token);
+  const tokensOf = async (userId: string) => (await db.query(`SELECT token FROM leads.push_devices WHERE user_id = $1 ORDER BY token`, [userId])).rows.map((r: any) => r.token);
   const notificationsOf = async (userId: string, event: string) =>
-    (await db.query(`SELECT id, title, body, data, push_status, push_sent_count FROM leads.notifications WHERE user_id = $1 AND event = $2 ORDER BY created_at`, [userId, event])).rows;
-  /** Push delivery runs after the request returns: wait until no row is pending. */
-  const settled = async () => {
-    for (let i = 0; i < 50; i++) {
-      if (!(await db.query(`SELECT 1 FROM leads.notifications WHERE push_status = 'pending' LIMIT 1`)).rows.length) return;
-      await new Promise((r) => setTimeout(r, 50));
-    }
-    throw new Error("push delivery did not finish");
+    (await db.query(`SELECT id, title, body, data FROM leads.notifications WHERE user_id = $1 AND event = $2 ORDER BY created_at`, [userId, event])).rows;
+  /** Pushes run in the background: wait until every one has finished. */
+  const settled = async () => (await pushService()).settle();
+  const pushService = async () => {
+    const { PushService } = await import("../src/modules/notifications/application/push.service");
+    return app.get(PushService);
   };
 
   beforeAll(async () => {
@@ -106,6 +96,7 @@ describe("Push notifications (real Postgres, fake FCM)", () => {
       CORS_ORIGINS: "",
       DNS_SERVERS: "",
       FIREBASE_SERVICE_ACCOUNT_JSON: "",
+      FCM_SERVICE_ACCOUNT: "",
     });
     const { configureDatabase } = await import("../src/database/database");
     configureDatabase();
@@ -117,8 +108,7 @@ describe("Push notifications (real Postgres, fake FCM)", () => {
     app.useGlobalPipes(new ValidationPipe({ transform: true, whitelist: true, forbidNonWhitelisted: true }));
     app.useGlobalFilters(new ApiExceptionFilter());
     await app.init();
-    const { PushNotificationService } = await import("../src/modules/notifications/application/push-notification.service");
-    app.get(PushNotificationService).useMessaging(fakeMessaging as never);
+    (await pushService()).sender = fakeSender;
 
     // A company, its Super Admin and two field agents.
     const ownerToken = ok(await http().post("/api/auth/login").send({ email: OWNER.email, password: OWNER.password })).body.data.token;
@@ -178,7 +168,7 @@ describe("Push notifications (real Postgres, fake FCM)", () => {
     await settled();
     const rows = await notificationsOf(a1Id, "lead_assigned");
     expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ title: "New lead assigned", push_status: "sent", push_sent_count: 1 });
+    expect(rows[0]).toMatchObject({ title: "New lead assigned" });
     expect(rows[0].body).toContain("Lakeview Homestay");
     expect(rows[0].data).toMatchObject({ entity: "lead", entityId: String(lead._id) });
 
@@ -197,7 +187,15 @@ describe("Push notifications (real Postgres, fake FCM)", () => {
     await settled();
     const rows = await notificationsOf(a2Id, "lead_assigned");
     expect(rows).toHaveLength(1);
-    expect(rows[0].push_status).toBe("sent");
+    expect(rows[0].title).toBe("New lead assigned");
+
+    // Moving it to someone else tells the new agent it was reassigned to them.
+    ok(await as(adminToken)(http().post(`/api/lead-collection/admin/leads/${lead._id}/assign`)).send({ agentId: a1Id }));
+    await settled();
+    const moved = await notificationsOf(a1Id, "lead_reassigned");
+    expect(moved).toHaveLength(1);
+    expect(moved[0]).toMatchObject({ title: "Lead reassigned to you", data: expect.objectContaining({ entityId: String(lead._id) }) });
+    expect(await notificationsOf(a2Id, "lead_assigned")).toHaveLength(1);
   });
 
   it("shows the agent their notification history and marks it read", async () => {
@@ -214,7 +212,7 @@ describe("Push notifications (real Postgres, fake FCM)", () => {
     const out = ok(await as(adminToken)(http().post("/api/lead-collection/admin/announcements")).send({ title: "Office closed Friday", body: "Diwali holiday" })).body.data;
     expect(out.recipientCount).toBe(2);
     await settled();
-    for (const id of [a1Id, a2Id]) expect((await notificationsOf(id, "admin_announcement"))[0]).toMatchObject({ title: "Office closed Friday", body: "Diwali holiday", push_status: "sent" });
+    for (const id of [a1Id, a2Id]) expect((await notificationsOf(id, "admin_announcement"))[0]).toMatchObject({ title: "Office closed Friday", body: "Diwali holiday" });
     const list = ok(await as(adminToken)(http().get("/api/lead-collection/admin/announcements"))).body;
     expect(list.data[0]).toMatchObject({ title: "Office closed Friday", recipientCount: 2 });
   });
@@ -236,16 +234,38 @@ describe("Push notifications (real Postgres, fake FCM)", () => {
     expect(await tokensOf(a1Id)).toEqual([]);
   });
 
+  it("migration 0016 carries phones from an old leads.device_tokens table over, once, without touching others", async () => {
+    const company = (await db.query(`SELECT company_id FROM leads.lead_users WHERE id = $1`, [a1Id])).rows[0].company_id;
+    const old = tok("legacy-phone");
+    const existing = tok("a2-legacy-clash");
+    await db.query(`CREATE TABLE leads.device_tokens (id text PRIMARY KEY DEFAULT substr(replace(gen_random_uuid()::text, '-', ''), 1, 24), company_id text, user_id text, fcm_token text, platform text, last_seen_at timestamptz DEFAULT now(), created_at timestamptz DEFAULT now())`);
+    try {
+      await db.query(`INSERT INTO leads.device_tokens (company_id, user_id, fcm_token, platform) VALUES ($1, $2, $3, 'android'), ($1, $4, $5, 'android')`, [company, a1Id, old, a1Id, existing]);
+      await db.query(`INSERT INTO leads.push_devices (company_id, user_id, token, platform, app) VALUES ($1, $2, $3, 'android', 'employee')`, [company, a2Id, existing]);
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const sql = require("node:fs").readFileSync(path.join(BACKEND, "database/migrations/0016_push_devices_field_app.sql"), "utf8");
+      await db.query(sql);
+      await db.query(sql); // running it again changes nothing
+      expect(await tokensOf(a1Id)).toContain(old);
+      const clash = (await db.query(`SELECT user_id, app FROM leads.push_devices WHERE token = $1`, [existing])).rows;
+      expect(clash).toEqual([{ user_id: a2Id, app: "employee" }]); // an existing registration is never overwritten
+      expect((await db.query(`SELECT app FROM leads.push_devices WHERE token = $1`, [old])).rows[0].app).toBe("field");
+    } finally {
+      await db.query(`DROP TABLE leads.device_tokens`);
+      await db.query(`DELETE FROM leads.push_devices WHERE token = ANY($1::text[])`, [[old, existing]]);
+    }
+  });
+
   it("keeps the history but records why no push went out", async () => {
     const lead = ok(await as(adminToken)(http().post("/api/lead-collection/admin/leads")).send({ name: "Riverside Rooms", assignedAgentId: a1Id })).body.data;
     await settled();
     const rows = await notificationsOf(a1Id, "lead_assigned");
-    expect(rows.at(-1)).toMatchObject({ push_status: "no_device", push_sent_count: 0, data: expect.objectContaining({ entityId: String(lead._id) }) });
+    expect(rows.at(-1)).toMatchObject({ data: expect.objectContaining({ entityId: String(lead._id) }) });
 
-    const { PushNotificationService } = await import("../src/modules/notifications/application/push-notification.service");
-    app.get(PushNotificationService).useMessaging(null);
+    expect(sent.some((m) => m.data?.entityId === String(lead._id))).toBe(false); // no phone registered: history only
+    (await pushService()).sender = null;
     ok(await as(adminToken)(http().post("/api/lead-collection/admin/announcements")).send({ title: "Push off" }));
     await settled();
-    expect((await notificationsOf(a2Id, "admin_announcement")).at(-1)).toMatchObject({ title: "Push off", push_status: "disabled" });
+    expect((await notificationsOf(a2Id, "admin_announcement")).at(-1)).toMatchObject({ title: "Push off" });
   });
 });

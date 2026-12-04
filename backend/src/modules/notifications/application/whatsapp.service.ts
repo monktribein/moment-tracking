@@ -1,7 +1,6 @@
 import { Injectable, Logger } from "@nestjs/common";
 import { Cron, CronExpression } from "@nestjs/schedule";
 import { SqlService } from "../../../database/sql/sql.service";
-import { NotificationCenterService } from "./notification-center.service";
 import { createProvider, whatsappEnv } from "../infrastructure/whatsapp-providers";
 import { IN_APP_EVENTS, type InAppEvent, type WhatsAppEvent, type WhatsAppProvider } from "../domain/whatsapp.types";
 import { PushService } from "./push.service";
@@ -94,6 +93,16 @@ export class WhatsAppService {
       this.logger.error(`notify(${input.event}) failed: ${(error as Error).message}`);
       return { status: "failed" };
     }
+  }
+
+  /**
+   * The same in-app notification (and push) for many people, a few at a time so a big company
+   * does not open hundreds of database connections at once. Returns how many were notified.
+   */
+  async notifyUsers(userIds: string[], input: Omit<NotifyInput, "userId" | "mobile" | "otp" | "params">): Promise<number> {
+    const ids = [...new Set(userIds.filter(Boolean))];
+    for (let i = 0; i < ids.length; i += 20) await Promise.all(ids.slice(i, i + 20).map((userId) => this.notify({ ...input, userId })));
+    return ids.length;
   }
 
   private async dispatch(logId: string, to: string, template: string, params: string[], otp: string | undefined, retries: number): Promise<boolean> {
