@@ -21,8 +21,8 @@ class DeviceTokenDto {
   @IsString() @MinLength(20) @MaxLength(4096) token!: string;
 }
 class RegisterDeviceDto extends DeviceTokenDto {
-  @IsIn(["android", "ios"]) platform!: "android" | "ios";
-  @IsIn(["employee", "customer"]) app!: "employee" | "customer";
+  @IsIn(["android", "ios", "web"]) platform!: "android" | "ios" | "web";
+  @IsIn(["employee", "customer", "web"]) app!: "employee" | "customer" | "web";
 }
 
 @EcoController("notifications", "Eco Sor - Notifications")

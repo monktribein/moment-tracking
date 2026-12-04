@@ -1,10 +1,10 @@
 import { useState, type FormEvent } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { BarChart3, CheckCircle2, ClipboardList, Clock, PieChart, Plus, Search, UserCheck, UserPlus, Wrench } from "lucide-react";
+import { BarChart3, CalendarCheck, CheckCircle2, ClipboardList, Clock, PieChart, Plus, Search, UserCheck, UserPlus, Wrench } from "lucide-react";
 import { eco, type Row } from "../../eco/api";
 import { can, hasMod, ROLE_NAMES } from "../../eco/access";
 import { CategoryBars, Donut, ECO_COLORS } from "../../eco/charts";
-import { inDateTime, words } from "../../eco/format";
+import { inDateTime, todayIn, words } from "../../eco/format";
 import { DataTable, StatusBadge, useAction, usePaged } from "../../eco/ui";
 import { useViewer } from "../../eco/viewer";
 import { Kpi, Panel } from "../../eco/widgets";
@@ -48,7 +48,9 @@ export default function SalesLeads() {
   const [creating, setCreating] = useState(Boolean(params.get("new")) && canCreate);
   const [assigning, setAssigning] = useState<Row | null>(null);
   const [servicing, setServicing] = useState<Row | null>(null);
+  const [forwarding, setForwarding] = useState<Row | null>(null);
   const [statusModal, setStatusModal] = useState<Row | null>(null);
+  const canForwardFollowup = can(viewer, "followups.manage");
 
   const agents = useAsync(() => eco.salesLeadAgents().catch(() => []), []);
   const list = usePaged(
@@ -224,6 +226,11 @@ export default function SalesLeads() {
                       {r.assignedAgentId ? "Reassign" : "Assign agent"}
                     </Button>
                   )}
+                  {canForwardFollowup && r.distributorId && (
+                    <Button size="sm" icon={<CalendarCheck size={14} />} onClick={() => setForwarding(r)}>
+                      Forward follow-up
+                    </Button>
+                  )}
                   {!r.complaintId && canRaiseService && (
                     <Button size="sm" icon={<Wrench size={14} />} onClick={() => setServicing(r)}>
                       Service request
@@ -269,6 +276,14 @@ export default function SalesLeads() {
           lead={statusModal}
           onClose={() => setStatusModal(null)}
           onSaved={() => (setStatusModal(null), list.reload(true))}
+        />
+      )}
+      {forwarding && (
+        <ForwardFollowupModal
+          lead={forwarding}
+          agents={agents.data ?? []}
+          onClose={() => setForwarding(null)}
+          onSaved={() => (setForwarding(null), list.reload(true))}
         />
       )}
     </>
@@ -544,6 +559,67 @@ function LeadStatusModal({ lead, onClose, onSaved }: { lead: Row; onClose: () =>
           )}
         </Field>
         <Field label="Notes (optional)">{(id) => <textarea id={id} rows={2} maxLength={500} value={notes} onChange={(e) => setNotes(e.target.value)} />}</Field>
+      </div>
+    </Modal>
+  );
+}
+
+function ForwardFollowupModal({ lead, agents, onClose, onSaved }: { lead: Row; agents: Row[]; onClose: () => void; onSaved: () => void }) {
+  const manager = agents.find((a) => a.role === "sales_manager");
+  const [employeeId, setEmployeeId] = useState<string>(manager?.id ?? lead.assignedAgentId ?? "");
+  const [dueDate, setDueDate] = useState(todayIn());
+  const [notes, setNotes] = useState(String(lead.notes || `Follow up on ${lead.name}`));
+  const { busy, run } = useAction();
+
+  return (
+    <Modal
+      title={`Forward for follow-up · ${lead.name}`}
+      onClose={onClose}
+      footer={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button
+            variant="primary"
+            busy={busy}
+            disabled={!dueDate}
+            onClick={() =>
+              run(async () => {
+                await eco.createFollowup({
+                  distributorId: lead.distributorId,
+                  source: "lead",
+                  leadId: lead.id,
+                  dueDate,
+                  ...(employeeId ? { employeeId } : {}),
+                  ...(notes.trim() ? { notes: notes.trim() } : {}),
+                });
+                onSaved();
+              }, "Forwarded for follow-up")
+            }
+          >
+            Forward follow-up
+          </Button>
+        </>
+      }
+    >
+      <div className="form">
+        <Field label="Forward to (Sales Manager / Agent)">
+          {(id) => (
+            <select id={id} value={employeeId} onChange={(e) => setEmployeeId(e.target.value)}>
+              <option value="">Myself</option>
+              {agents.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.name} ({ROLE_NAMES[a.role as keyof typeof ROLE_NAMES] ?? a.role})
+                </option>
+              ))}
+            </select>
+          )}
+        </Field>
+        <Field label="Follow-up date" required>
+          {(id) => <input id={id} type="date" min={todayIn()} value={dueDate} onChange={(e) => setDueDate(e.target.value)} />}
+        </Field>
+        <Field label="Follow-up notes">
+          {(id) => <textarea id={id} rows={2} maxLength={1000} value={notes} onChange={(e) => setNotes(e.target.value)} />}
+        </Field>
       </div>
     </Modal>
   );

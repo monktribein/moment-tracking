@@ -33,6 +33,7 @@ import Portal from "./pages/portal/Portal";
 import { ACCOUNT_ICON, ECO_ROUTES, allowed, ecoNav, landingFor } from "./eco/routes";
 import { ROLE_NAMES, SUPER_ADMIN_VIEWER, hasMod, viewerFromEco, type Viewer } from "./eco/access";
 import { ModuleOff, NoAccess } from "./eco/ui";
+import { initWebPush } from "./eco/webPush";
 
 // The map library loads only when Live tracking is opened.
 const Tracking = lazy(() => import("./pages/admin/Tracking"));
@@ -79,6 +80,10 @@ const ecoRoutes = (viewer: Viewer) =>
 
 export default function App() {
   const { state, signOut } = useAuth();
+
+  useEffect(() => {
+    if (state.status === "eco") void initWebPush();
+  }, [state.status]);
 
   // On a company's own domain only that company's accounts may stay signed in (not the platform
   // owner, not another company's people). Lead staff carry no company and are let through.

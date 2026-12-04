@@ -10,8 +10,8 @@ export interface PushSender {
 
 export interface DeviceInput {
   token: string;
-  platform: "android" | "ios";
-  app: "employee" | "customer";
+  platform: "android" | "ios" | "web";
+  app: "employee" | "customer" | "web";
 }
 
 /**

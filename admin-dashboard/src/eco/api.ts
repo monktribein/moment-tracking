@@ -166,5 +166,6 @@ export const eco = {
   reportCsv: (kind: string, q: Query) => apiDownload(`${V}/reports/${kind}`, { ...q, format: "csv" }, `${kind}-${q.section ?? "report"}-${new Date().toISOString().slice(0, 10)}.csv`),
   auditLogs: (q: Query) => list("/audit-logs", q),
   fileUrl: (key: string) => get<{ url: string; expiresAt: string }>("/uploads/url", { key }),
+  registerPushDevice: (token: string) => post("/notifications/device", { token, platform: "web", app: "web" }),
   put,
 };
