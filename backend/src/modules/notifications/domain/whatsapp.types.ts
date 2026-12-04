@@ -30,6 +30,13 @@ export const IN_APP_EVENTS = [
   "pharma_dcr_rejected",
   "pharma_tour_plan_approved",
   "pharma_tour_plan_rejected",
+  // Movement Tracking and HR: staff hear about leads, leave decisions, announcements and reminders.
+  "lead_assigned",
+  "lead_reassigned",
+  "leave_approved",
+  "leave_rejected",
+  "admin_announcement",
+  "attendance_reminder",
 ] as const;
 export type InAppEvent = (typeof IN_APP_EVENTS)[number];
 

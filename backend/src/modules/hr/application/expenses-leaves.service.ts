@@ -17,7 +17,7 @@ export class ExpensesLeavesService {
   constructor(
     private readonly sql: SqlService,
     private readonly audit: AuditService,
-    private readonly whatsapp: WhatsAppService,
+    private readonly notifications: WhatsAppService,
   ) {}
 
   private needEmployee(actor: Principal): string {
@@ -191,8 +191,8 @@ export class ExpensesLeavesService {
     );
   }
 
-  private decideLeave(actor: Principal, id: string, status: "approved" | "rejected", note: string | null) {
-    return this.sql.tx(async (db) => {
+  private async decideLeave(actor: Principal, id: string, status: "approved" | "rejected", note: string | null) {
+    const decided = await this.sql.tx(async (db) => {
       const l = await db.one<any>(`SELECT * FROM leads.leaves WHERE id = $1 AND company_id = $2 FOR UPDATE`, [id, actor.companyId]);
       if (!l) throw new NotFoundException("Leave not found");
       await this.assertCanDecide(db, actor, l.employeeId, "leave");
@@ -201,6 +201,22 @@ export class ExpensesLeavesService {
       await this.audit.log(actor, `leave.${status}`, "leave", id, { status: l.status }, { status }, note, db);
       return db.one(`SELECT * FROM leads.leaves WHERE id = $1`, [id]);
     });
+    // After the commit: tell the employee (in-app + push).
+    const leave = decided as { employeeId?: string; fromDate?: string; toDate?: string; leaveType?: string } | null;
+    const userId = leave?.employeeId ? ((await this.sql.one<{ userId: string | null }>(`SELECT user_id FROM leads.employees WHERE id = $1 AND company_id = $2`, [leave.employeeId, actor.companyId]))?.userId ?? null) : null;
+    if (userId) {
+      const range = leave?.fromDate === leave?.toDate ? leave?.fromDate : `${leave?.fromDate} to ${leave?.toDate}`;
+      await this.notifications.notify({
+        companyId: actor.companyId,
+        userId,
+        event: status === "approved" ? "leave_approved" : "leave_rejected",
+        title: status === "approved" ? "Leave approved" : "Leave rejected",
+        body: [`${(leave?.leaveType ?? "Leave").replace(/_/g, " ")} ${range ?? ""}`.trim(), note ? `Note: ${note}` : null].filter(Boolean).join(" · "),
+        entity: "leave",
+        entityId: id,
+      });
+    }
+    return decided;
   }
 
   approveLeave(actor: Principal, id: string, note: string | null) {
@@ -240,7 +256,7 @@ export class ExpensesLeavesService {
     );
     if (!l) throw new NotFoundException("Leave not found");
     await this.assertCanDecide(this.sql, actor, l.employeeId, "leave");
-    await this.whatsapp.notify({
+    await this.notification.notify({
       companyId: actor.companyId,
       event: "leave_message",
       userId: l.userId,
