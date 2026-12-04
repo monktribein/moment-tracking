@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { NavLink, Navigate, Route, Routes, useLocation, useNavigate, useParams } from "react-router-dom";
 import { ArrowLeft, Check, CheckCircle2, ClipboardList, Clock, FileCheck2, History, Home, LogOut, Package, PackageCheck, Plus, Search, ShoppingCart, Trash2, UserRound } from "lucide-react";
 import { useAuth } from "../../auth";
+import { BrandMark } from "../../brand";
 import { eco, type EcoUser, type Row } from "../../eco/api";
 import { viewerFromEco } from "../../eco/access";
 import { inDateTime, words } from "../../eco/format";
@@ -40,9 +41,7 @@ export default function Portal({ user }: { user: EcoUser }) {
   return (
     <div className="portal">
       <header className="portal-top">
-        <span className="eco-wordmark" style={{ color: "#fff", fontSize: 20 }}>
-          <span className="eco-bolt">⚡</span>ECO <span className="eco-accent">SOR</span>
-        </span>
+        <BrandMark brand={user.company} light />
         <span className="spacer" />
         <span className="brand-sub" style={{ color: "#dbe4ff" }}>{user.name}</span>
         <button type="button" className="icon-btn" onClick={() => signOut()} aria-label="Sign out" title="Sign out">
@@ -302,7 +301,7 @@ function Profile({ user }: { user: EcoUser }) {
   const d = useAsync(() => (user.distributorId ? eco.distributor(user.distributorId) : Promise.reject(new Error("This login is not linked to a distributor."))), [user.distributorId]);
   return (
     <>
-      <PageHeader title="Profile" subtitle="To change these details, contact your Eco Sor executive." />
+      <PageHeader title="Profile" subtitle="To change these details, contact your sales executive." />
       <div className="card">
         {d.error ? <ErrorBox error={d.error} /> : !d.data ? <Spinner /> : (
           <KV

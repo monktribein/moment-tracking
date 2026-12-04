@@ -1,10 +1,12 @@
 import { useState, type FormEvent } from "react";
-import { Check, PhoneCall, Plus, X } from "lucide-react";
+import { BarChart3, CalendarCheck, Check, Clock, PhoneCall, PieChart, Plus, Store, Trophy, Users, X } from "lucide-react";
 import { eco, type Row } from "../../eco/api";
-import { can } from "../../eco/access";
+import { can, hasMod } from "../../eco/access";
+import { CategoryBars, Donut, ECO_COLORS, TrendChart } from "../../eco/charts";
 import { inDate, inDateTime, todayIn, words } from "../../eco/format";
 import { DataTable, StatusBadge, useAction, usePaged } from "../../eco/ui";
 import { useViewer } from "../../eco/viewer";
+import { Kpi, Panel } from "../../eco/widgets";
 import { Button, ErrorBox, Field, Modal, PageHeader, Spinner, Tabs, useFeedback } from "../../components/ui";
 import { useAsync } from "../../hooks";
 
@@ -32,13 +34,94 @@ export function TeamTable({ team }: { team: Row[] }) {
   );
 }
 
-/** The team table on its own page. */
+const TEAM_PALETTE = [ECO_COLORS.blueBright, ECO_COLORS.green, ECO_COLORS.orange, ECO_COLORS.violet, ECO_COLORS.teal, ECO_COLORS.amber];
+
+/** Team performance page with summary KPI cards, trend/distribution charts, and executive table. */
 export function TeamPage() {
+  const viewer = useViewer();
+  const orders = hasMod(viewer, "orders");
   const d = useAsync(() => eco.dashboard("sales-manager"), []);
+  const x = d.data;
+  const team: Row[] = x?.team ?? [];
+  const trend: Row[] = x?.trend ?? [];
+  const totalVisits7d = team.reduce((sum, t) => sum + (Number(t.visitsLast7Days) || 0), 0);
+  const activeReps = team.filter((t) => (Number(t.visitsLast7Days) || 0) > 0).length;
+  const distributorParts = team
+    .map((t, i) => ({
+      key: String(t.employeeId),
+      label: String(t.name),
+      value: Number(t.distributors) || 0,
+      color: TEAM_PALETTE[i % TEAM_PALETTE.length],
+    }))
+    .filter((p) => p.value > 0);
+  const visitBars = team.slice(0, 8).map((t) => ({
+    key: String(t.employeeId),
+    label: String(t.name).split(" ")[0],
+    value: Number(t.visitsLast7Days) || 0,
+  }));
+
   return (
     <>
       <PageHeader title="Team performance" subtitle="Distributors, visits and follow-up discipline per executive." />
-      {d.error ? <ErrorBox error={d.error} /> : !d.data ? <Spinner /> : <TeamTable team={d.data.team} />}
+      {d.error ? (
+        <ErrorBox error={d.error} onRetry={() => d.reload()} />
+      ) : !x ? (
+        <Spinner />
+      ) : (
+        <>
+          <div className="kpi-grid kpi-grid-4">
+            <Kpi
+              icon={<Users size={22} />}
+              tone="blue"
+              label="Sales executives"
+              value={team.length}
+              hint={`${activeReps} active on visits (7d)`}
+            />
+            <Kpi
+              icon={<Store size={22} />}
+              tone="violet"
+              label="Assigned distributors"
+              value={x.assignedDistributors ?? 0}
+              hint={`${x.callsLast7Days ?? 0} team calls (7d)`}
+              to="/distributors"
+            />
+            <Kpi
+              icon={<CalendarCheck size={22} />}
+              tone="green"
+              label="Visits (7 days)"
+              value={totalVisits7d}
+              hint={`${x.visitsToday ?? 0} scheduled today`}
+              to="/sales/visits"
+            />
+            <Kpi
+              icon={<Clock size={22} />}
+              tone="red"
+              label="Overdue follow-ups"
+              value={x.overdueFollowups ?? 0}
+              hint={`${x.pendingFollowups ?? 0} pending`}
+              to="/sales/followups"
+            />
+          </div>
+
+          <div className="dash-grid">
+            <Panel title={orders ? "Visit & order trend" : "Visit trend"} icon={<BarChart3 size={18} />}>
+              <TrendChart
+                data={trend}
+                bar={{ key: "visits", label: "Field visits" }}
+                line={orders ? { key: "requests", label: "Order requests" } : undefined}
+              />
+            </Panel>
+            <Panel title="Visits by executive (7 days)" icon={<Trophy size={18} />}>
+              <CategoryBars items={visitBars} />
+            </Panel>
+            <Panel title="Distributors by executive" icon={<PieChart size={18} />}>
+              <Donut parts={distributorParts} centerLabel="Assigned" empty="No distributors assigned yet." />
+            </Panel>
+          </div>
+
+          <TeamTable team={team} />
+        </>
+      )}
     </>
   );
 }
@@ -113,8 +196,26 @@ function DistributorPicker({ value, onChange }: { value: string; onChange: (id: 
   );
 }
 
+function EmployeePicker({ value, onChange }: { value: string; onChange: (id: string) => void }) {
+  const e = useAsync(() => eco.employees({ limit: 100, active: true, sort: "name", order: "asc" }), []);
+  const staff = (e.data?.items ?? []).filter((x) => ["tele_sales", "field_sales", "sales_manager"].includes(x.role));
+  return (
+    <Field label="Employee" required>
+      {(id) => (
+        <select id={id} value={value} onChange={(ev) => onChange(ev.target.value)}>
+          <option value="">Choose…</option>
+          {staff.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+        </select>
+      )}
+    </Field>
+  );
+}
+
 export function FollowupModal({ distributor, onClose, onSaved }: { distributor?: Row; onClose: () => void; onSaved: () => void }) {
+  const viewer = useViewer();
+  const needsEmployee = !viewer.employeeId;
   const [distributorId, setDistributorId] = useState(distributor?.id ?? "");
+  const [employeeId, setEmployeeId] = useState(distributor?.assignedExecutiveId ?? "");
   const [dueDate, setDueDate] = useState(todayIn());
   const [notes, setNotes] = useState("");
   const [source, setSource] = useState<"call" | "visit">("call");
@@ -128,15 +229,23 @@ export function FollowupModal({ distributor, onClose, onSaved }: { distributor?:
     e.preventDefault();
     const link = linkId || options[0]?.id;
     await run(async () => {
-      await eco.createFollowup({ distributorId, dueDate, source, ...(source === "call" ? { callLogId: link } : { visitId: link }), ...(notes.trim() ? { notes: notes.trim() } : {}) });
+      await eco.createFollowup({
+        distributorId,
+        dueDate,
+        source,
+        ...(needsEmployee ? { employeeId } : {}),
+        ...(source === "call" ? { callLogId: link } : { visitId: link }),
+        ...(notes.trim() ? { notes: notes.trim() } : {}),
+      });
       onSaved();
     }, "Follow-up added");
   };
 
   return (
-    <Modal title={distributor ? `Follow-up · ${distributor.firmName}` : "New follow-up"} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" type="submit" form="followup-form" busy={busy} disabled={!distributorId || !options.length}>Save</Button></>}>
+    <Modal title={distributor ? `Follow-up · ${distributor.firmName}` : "New follow-up"} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" type="submit" form="followup-form" busy={busy} disabled={!distributorId || (needsEmployee && !employeeId) || !options.length}>Save</Button></>}>
       <form id="followup-form" className="form" onSubmit={submit}>
         {!distributor && <DistributorPicker value={distributorId} onChange={(v) => (setDistributorId(v), setLinkId(""))} />}
+        {needsEmployee && <EmployeePicker value={employeeId} onChange={setEmployeeId} />}
         <div className="grid-2">
           <Field label="Follows up on" required>
             {(id) => (
@@ -204,18 +313,21 @@ export function CallLogs() {
 }
 
 export function CallModal({ distributor, onClose, onSaved }: { distributor?: Row; onClose: () => void; onSaved: () => void }) {
-  const [f, setF] = useState({ distributorId: distributor?.id ?? "", direction: "out", outcome: "", notes: "", nextFollowupDate: "" });
+  const viewer = useViewer();
+  const needsEmployee = !viewer.employeeId;
+  const [f, setF] = useState({ distributorId: distributor?.id ?? "", employeeId: distributor?.assignedExecutiveId ?? "", direction: "out", outcome: "", notes: "", nextFollowupDate: "" });
   const { busy, run } = useAction();
   const set = (k: keyof typeof f, v: string) => setF((x) => ({ ...x, [k]: v }));
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    const body = Object.fromEntries(Object.entries(f).filter(([, v]) => v.trim()));
+    const body = Object.fromEntries(Object.entries(f).filter(([k, v]) => (k !== "employeeId" || needsEmployee) && v.trim()));
     await run(async () => (await eco.createCall(body), onSaved()), "Call logged");
   };
   return (
-    <Modal title={distributor ? `Call · ${distributor.firmName}` : "Log a call"} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" type="submit" form="call-form" busy={busy} disabled={!f.distributorId}>Save</Button></>}>
+    <Modal title={distributor ? `Call · ${distributor.firmName}` : "Log a call"} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" type="submit" form="call-form" busy={busy} disabled={!f.distributorId || (needsEmployee && !f.employeeId)}>Save</Button></>}>
       <form id="call-form" className="form" onSubmit={submit}>
         {!distributor && <DistributorPicker value={f.distributorId} onChange={(v) => set("distributorId", v)} />}
+        {needsEmployee && <EmployeePicker value={f.employeeId} onChange={(v) => set("employeeId", v)} />}
         <div className="grid-2">
           <Field label="Direction" required>
             {(id) => (

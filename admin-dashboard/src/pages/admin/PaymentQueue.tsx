@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
 import { AlertTriangle, CheckCircle2, RefreshCw, Search, XCircle } from "lucide-react";
 import { eco, type Row } from "../../eco/api";
 import { inDate, inDateTime, inr } from "../../eco/format";
@@ -11,7 +10,6 @@ type Tab = "pending" | "verified" | "rejected" | "duplicate";
 
 /** Reviewer queue: check each payment against the bank records, then verify or reject with a reason. */
 export default function PaymentQueue() {
-  const navigate = useNavigate();
   const [tab, setTab] = useState<Tab>("pending");
   const [search, setSearch] = useState("");
   const [history, setHistory] = useState(false);
@@ -52,7 +50,7 @@ export default function PaymentQueue() {
           state={list}
           empty={tab === "pending" ? "Nothing waiting for verification" : "No payments here"}
           columns={[
-            { key: "requestNo", label: "Request", render: (r) => (<><button type="button" className="link-button mono" onClick={() => navigate(`/purchase-requests/${r.requestId}`)}>{r.requestNo}</button><div className="cell-sub">{r.distributorName}</div></>) },
+            { key: "requestNo", label: "Request", render: (r) => (<><div className="cell-title mono">{r.requestNo}</div><div className="cell-sub">{r.distributorName}</div></>) },
             { key: "creator", label: "Submitted by", render: (r) => (<><div>{r.creatorName ?? "—"}</div><div className="cell-sub">{inDateTime(r.createdAt)}</div></>) },
             { key: "amount", label: "Amount", className: "num", render: (r) => <b>{inr(r.amount)}</b> },
             { key: "method", label: "Method / date", render: (r) => (<><div>{String(r.method).toUpperCase()}</div><div className="cell-sub">{inDate(r.paymentDate)}</div></>) },

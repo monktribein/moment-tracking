@@ -1,14 +1,39 @@
-import { useState } from "react";
-import { NavLink, useParams } from "react-router-dom";
-import { Download } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { useParams } from "react-router-dom";
+import {
+  CalendarCheck,
+  CalendarDays,
+  CheckCircle2,
+  ClipboardList,
+  Clock,
+  CreditCard,
+  Download,
+  FileClock,
+  Headset,
+  ListChecks,
+  Package,
+  PhoneCall,
+  PhoneIncoming,
+  PhoneOutgoing,
+  Receipt,
+  RefreshCw,
+  ShoppingCart,
+  Store,
+  UserCheck,
+  Users,
+  Wallet,
+  Wrench,
+  XCircle,
+} from "lucide-react";
 import { eco } from "../../eco/api";
 import { can } from "../../eco/access";
 import { inDate, inDateTime, inr, words } from "../../eco/format";
 import { DataTable, ModuleOff, StatusBadge, usePaged } from "../../eco/ui";
 import { useViewer } from "../../eco/viewer";
+import { Kpi, type KpiTone } from "../../eco/widgets";
 import { Button, PageHeader, Tabs, useFeedback } from "../../components/ui";
 import { useAsync } from "../../hooks";
-import { REPORT_KINDS, reportKindsFor } from "../../eco/reportKinds";
+import { REPORT_KINDS } from "../../eco/reportKinds";
 
 type Kind = "sales" | "purchases" | "service" | "hr";
 
@@ -40,6 +65,95 @@ const MONEY = /amount|salary|netPayable|adjustments/i;
 const DATE_ONLY = /^(visitDate|dueDate|expenseDate|fromDate|toDate|paymentDate|date|nextFollowupDate)$/;
 const DATE_TIME = /(At|Time)$/;
 
+interface SummaryCardDef {
+  label: string;
+  tone: KpiTone;
+  icon: ReactNode;
+  value: (s: Record<string, number>) => ReactNode;
+}
+
+const fmtHours = (minutes: number) => {
+  const m = Math.max(0, Math.round(minutes || 0));
+  const h = Math.floor(m / 60);
+  const rem = m % 60;
+  return h ? `${h}h ${rem}m` : `${rem}m`;
+};
+
+const SUMMARY_CARDS: Record<string, SummaryCardDef[]> = {
+  "sales.visits": [
+    { label: "Total visits", tone: "blue", icon: <CalendarCheck size={22} />, value: (s) => s.total ?? 0 },
+    { label: "Completed / report in", tone: "green", icon: <CheckCircle2 size={22} />, value: (s) => s.completedOrReported ?? 0 },
+    { label: "Scheduled / checked in", tone: "orange", icon: <Clock size={22} />, value: (s) => s.active ?? 0 },
+    { label: "Cancelled / rescheduled", tone: "red", icon: <XCircle size={22} />, value: (s) => s.closed ?? 0 },
+  ],
+  "sales.calls": [
+    { label: "Total calls", tone: "blue", icon: <PhoneCall size={22} />, value: (s) => s.total ?? 0 },
+    { label: "Outgoing", tone: "green", icon: <PhoneOutgoing size={22} />, value: (s) => s.outgoing ?? 0 },
+    { label: "Incoming", tone: "violet", icon: <PhoneIncoming size={22} />, value: (s) => s.incoming ?? 0 },
+    { label: "With follow-up", tone: "orange", icon: <CalendarCheck size={22} />, value: (s) => s.withFollowup ?? 0 },
+  ],
+  "sales.followups": [
+    { label: "Total follow-ups", tone: "blue", icon: <ListChecks size={22} />, value: (s) => s.total ?? 0 },
+    { label: "Pending", tone: "orange", icon: <Clock size={22} />, value: (s) => s.pending ?? 0 },
+    { label: "Done", tone: "green", icon: <CheckCircle2 size={22} />, value: (s) => s.done ?? 0 },
+    { label: "Cancelled", tone: "red", icon: <XCircle size={22} />, value: (s) => s.cancelled ?? 0 },
+  ],
+  "sales.distributors": [
+    { label: "Total distributors", tone: "blue", icon: <Store size={22} />, value: (s) => s.total ?? 0 },
+    { label: "Active", tone: "green", icon: <UserCheck size={22} />, value: (s) => s.active ?? 0 },
+    { label: "Portal enabled", tone: "violet", icon: <CheckCircle2 size={22} />, value: (s) => s.portalOn ?? 0 },
+    { label: "Purchase requests", tone: "orange", icon: <ShoppingCart size={22} />, value: (s) => s.totalRequests ?? 0 },
+  ],
+  "purchases.requests": [
+    { label: "Total requests", tone: "blue", icon: <ClipboardList size={22} />, value: (s) => s.total ?? 0 },
+    { label: "Approved / processed", tone: "green", icon: <CheckCircle2 size={22} />, value: (s) => s.approvedOrProcessed ?? 0 },
+    { label: "Pending review", tone: "orange", icon: <Clock size={22} />, value: (s) => s.inReview ?? 0 },
+    { label: "Total units", tone: "violet", icon: <Package size={22} />, value: (s) => s.totalUnits ?? 0 },
+  ],
+  "purchases.payments": [
+    { label: "Total payments", tone: "blue", icon: <CreditCard size={22} />, value: (s) => s.total ?? 0 },
+    { label: "Verified", tone: "green", icon: <CheckCircle2 size={22} />, value: (s) => s.verified ?? 0 },
+    { label: "Pending verification", tone: "orange", icon: <Clock size={22} />, value: (s) => s.pending ?? 0 },
+    { label: "Total amount", tone: "teal", icon: <Wallet size={22} />, value: (s) => inr(s.totalAmount ?? 0) },
+  ],
+  "service.complaints": [
+    { label: "Total complaints", tone: "blue", icon: <Headset size={22} />, value: (s) => s.total ?? 0 },
+    { label: "Open / pending", tone: "orange", icon: <Clock size={22} />, value: (s) => s.open ?? 0 },
+    { label: "In progress", tone: "violet", icon: <RefreshCw size={22} />, value: (s) => s.inProgress ?? 0 },
+    { label: "Resolved / closed", tone: "green", icon: <CheckCircle2 size={22} />, value: (s) => s.resolved ?? 0 },
+  ],
+  "service.engineers": [
+    { label: "Field engineers", tone: "blue", icon: <Users size={22} />, value: (s) => s.total ?? 0 },
+    { label: "Assigned jobs", tone: "violet", icon: <Wrench size={22} />, value: (s) => s.assignedTotal ?? 0 },
+    { label: "Active jobs", tone: "orange", icon: <Clock size={22} />, value: (s) => s.activeJobs ?? 0 },
+    { label: "Visits completed", tone: "green", icon: <CheckCircle2 size={22} />, value: (s) => s.visitsCompleted ?? 0 },
+  ],
+  "hr.attendance": [
+    { label: "Total records", tone: "blue", icon: <CalendarDays size={22} />, value: (s) => s.total ?? 0 },
+    { label: "Present / checked in", tone: "green", icon: <UserCheck size={22} />, value: (s) => s.present ?? 0 },
+    { label: "Half day / absent", tone: "orange", icon: <Clock size={22} />, value: (s) => s.halfOrAbsent ?? 0 },
+    { label: "Working hours", tone: "violet", icon: <CalendarCheck size={22} />, value: (s) => fmtHours(s.totalMinutes ?? 0) },
+  ],
+  "hr.expenses": [
+    { label: "Total claims", tone: "blue", icon: <Receipt size={22} />, value: (s) => s.total ?? 0 },
+    { label: "Approved / reimbursed", tone: "green", icon: <CheckCircle2 size={22} />, value: (s) => s.approved ?? 0 },
+    { label: "Awaiting approval", tone: "orange", icon: <Clock size={22} />, value: (s) => s.submitted ?? 0 },
+    { label: "Total amount", tone: "teal", icon: <Wallet size={22} />, value: (s) => inr(s.totalAmount ?? 0) },
+  ],
+  "hr.leaves": [
+    { label: "Total requests", tone: "blue", icon: <FileClock size={22} />, value: (s) => s.total ?? 0 },
+    { label: "Approved", tone: "green", icon: <CheckCircle2 size={22} />, value: (s) => s.approved ?? 0 },
+    { label: "Pending", tone: "orange", icon: <Clock size={22} />, value: (s) => s.pending ?? 0 },
+    { label: "Rejected / cancelled", tone: "red", icon: <XCircle size={22} />, value: (s) => s.rejected ?? 0 },
+  ],
+  "hr.payroll": [
+    { label: "Payroll records", tone: "blue", icon: <Users size={22} />, value: (s) => s.total ?? 0 },
+    { label: "Finalized", tone: "green", icon: <CheckCircle2 size={22} />, value: (s) => s.finalized ?? 0 },
+    { label: "Draft / approved", tone: "orange", icon: <Clock size={22} />, value: (s) => s.pending ?? 0 },
+    { label: "Net payable", tone: "teal", icon: <Wallet size={22} />, value: (s) => inr(s.totalNetPayable ?? 0) },
+  ],
+};
+
 const cell = (key: string, v: unknown) => {
   if (v === null || v === undefined || v === "") return "—";
   if (key === "status" || key === "paymentStatus") return <StatusBadge status={v} />;
@@ -50,15 +164,16 @@ const cell = (key: string, v: unknown) => {
   return String(v);
 };
 
-/** Sales, purchases, service and HR reports: filter, preview page by page, export CSV. */
-export default function Reports() {
+/** Module-scoped operational reports: filter, preview page by page, export CSV. */
+export default function Reports({ fixedKind }: { fixedKind?: Kind }) {
   const { kind = "sales" } = useParams();
-  const k = (kind in SECTIONS ? kind : "sales") as Kind;
+  const raw = fixedKind ?? kind;
+  const k = (raw in SECTIONS ? raw : "sales") as Kind;
   const viewer = useViewer();
   // A report area belongs to a module; the platform owner may have switched it off.
   const area = REPORT_KINDS.find((r) => r.kind === k)!;
   if (!viewer.modules.includes(area.module)) return <ModuleOff modules={[area.module]} />;
-  return <ReportsView k={k} />;
+  return <ReportsView key={k} k={k} />;
 }
 
 function ReportsView({ k }: { k: Kind }) {
@@ -86,6 +201,9 @@ function ReportsView({ k }: { k: Kind }) {
     }
   };
 
+  const cards = SUMMARY_CARDS[`${k}.${current.value}`] ?? [];
+  const summary = (list.data?.summary as Record<string, number> | undefined) ?? { total: list.data?.meta?.total ?? 0 };
+
   return (
     <>
       <PageHeader
@@ -93,13 +211,13 @@ function ReportsView({ k }: { k: Kind }) {
         subtitle="Operational reports, not audited financial statements."
         actions={can(viewer, "reports.export") && <Button variant="primary" icon={<Download size={16} />} busy={exporting} onClick={exportCsv}>Export CSV</Button>}
       />
-      <div className="tabs" style={{ marginBottom: 14 }}>
-        {reportKindsFor(viewer).map((r) => (
-          <NavLink key={r.kind} to={`/reports/${r.kind}`} className={({ isActive }) => `tab${isActive ? " active" : ""}`} onClick={() => (setSection(SECTIONS[r.kind][0].value), setF({ from: "", to: "", status: "", employeeId: "", distributorId: "" }))}>
-            {r.label}
-          </NavLink>
-        ))}
-      </div>
+      {cards.length > 0 && (
+        <div className="kpi-grid kpi-grid-4">
+          {cards.map((c) => (
+            <Kpi key={c.label} tone={c.tone} icon={c.icon} label={c.label} value={list.loading && !list.data ? "—" : c.value(summary)} />
+          ))}
+        </div>
+      )}
       <div className="card">
         <div className="toolbar">
           <Tabs value={current.value} onChange={(s) => (setSection(s), setF((x) => ({ ...x, status: "" })), list.setPage(1))} items={SECTIONS[k].map((s) => ({ value: s.value, label: s.label }))} />

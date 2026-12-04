@@ -13,6 +13,7 @@ interface ReportDef {
   sorts: Record<string, string>;
   filter: (where: Where, q: ReportQueryDto, actor: Principal) => void;
   columns: string[];
+  summary: string;
 }
 
 const dateRange = (where: Where, column: string, q: ReportQueryDto, kind: "timestamp" | "day" = "timestamp") => {
@@ -33,6 +34,10 @@ const REPORTS: Record<string, Record<string, ReportDef>> = {
         w.search(["d.firm_name", "e.name"], q.search);
       },
       columns: ["visitDate", "distributorCode", "distributor", "employeeCode", "employee", "purpose", "priority", "status", "checkinAt", "checkinLat", "checkinLng", "nextFollowupDate"],
+      summary: `count(*)::int AS total,
+        count(*) FILTER (WHERE v.status IN ('completed', 'report_submitted'))::int AS completed_or_reported,
+        count(*) FILTER (WHERE v.status IN ('scheduled', 'checked_in'))::int AS active,
+        count(*) FILTER (WHERE v.status IN ('cancelled', 'rescheduled'))::int AS closed`,
     },
     calls: {
       select: "c.called_at, d.distributor_code, d.firm_name AS distributor, e.employee_code, e.name AS employee, c.direction, c.outcome, c.notes, c.next_followup_date",
@@ -44,6 +49,10 @@ const REPORTS: Record<string, Record<string, ReportDef>> = {
         w.search(["d.firm_name", "e.name", "c.notes"], q.search);
       },
       columns: ["calledAt", "distributorCode", "distributor", "employeeCode", "employee", "direction", "outcome", "notes", "nextFollowupDate"],
+      summary: `count(*)::int AS total,
+        count(*) FILTER (WHERE c.direction = 'out')::int AS outgoing,
+        count(*) FILTER (WHERE c.direction = 'in')::int AS incoming,
+        count(*) FILTER (WHERE c.next_followup_date IS NOT NULL)::int AS with_followup`,
     },
     followups: {
       select: "f.due_date, d.distributor_code, d.firm_name AS distributor, e.employee_code, e.name AS employee, f.source, f.status, f.notes, f.completed_at",
@@ -55,6 +64,10 @@ const REPORTS: Record<string, Record<string, ReportDef>> = {
         w.search(["d.firm_name", "e.name"], q.search);
       },
       columns: ["dueDate", "distributorCode", "distributor", "employeeCode", "employee", "source", "status", "notes", "completedAt"],
+      summary: `count(*)::int AS total,
+        count(*) FILTER (WHERE f.status = 'pending')::int AS pending,
+        count(*) FILTER (WHERE f.status = 'done')::int AS done,
+        count(*) FILTER (WHERE f.status = 'cancelled')::int AS cancelled`,
     },
     distributors: {
       select: "d.distributor_code, d.firm_name, d.contact_person, d.mobile, d.city, d.state, e.name AS executive, d.is_active, d.portal_access, (SELECT count(*)::int FROM leads.sales_visits v WHERE v.distributor_id = d.id) AS visits, (SELECT count(*)::int FROM leads.purchase_requests r WHERE r.distributor_id = d.id) AS purchase_requests",
@@ -65,6 +78,10 @@ const REPORTS: Record<string, Record<string, ReportDef>> = {
         w.search(["d.firm_name", "d.mobile", "d.city"], q.search);
       },
       columns: ["distributorCode", "firmName", "contactPerson", "mobile", "city", "state", "executive", "isActive", "portalAccess", "visits", "purchaseRequests"],
+      summary: `count(*)::int AS total,
+        count(*) FILTER (WHERE d.is_active)::int AS active,
+        count(*) FILTER (WHERE d.portal_access)::int AS portal_on,
+        coalesce(sum((SELECT count(*)::int FROM leads.purchase_requests r WHERE r.distributor_id = d.id)), 0)::int AS total_requests`,
     },
   },
   purchases: {
@@ -80,6 +97,10 @@ const REPORTS: Record<string, Record<string, ReportDef>> = {
         w.search(["r.request_no", "d.firm_name"], q.search);
       },
       columns: ["requestNo", "createdAt", "distributorCode", "distributor", "source", "createdBy", "status", "paymentStatus", "version", "externalInvoiceRef", "approvedAt", "processedAt", "totalQuantity"],
+      summary: `count(*)::int AS total,
+        count(*) FILTER (WHERE r.status IN ('approved', 'processed'))::int AS approved_or_processed,
+        count(*) FILTER (WHERE r.status IN ('submitted', 'under_review', 'correction_required'))::int AS in_review,
+        coalesce(sum((SELECT coalesce(sum(i.quantity), 0)::int FROM leads.purchase_request_items i WHERE i.request_id = r.id)), 0)::int AS total_units`,
     },
     payments: {
       select: "p.created_at, r.request_no, d.firm_name AS distributor, p.amount, p.method, p.payment_date, p.utr_normalized, p.status, p.is_active, rv.name AS reviewer, p.reviewed_at, p.rejection_reason",
@@ -91,6 +112,10 @@ const REPORTS: Record<string, Record<string, ReportDef>> = {
         w.search(["r.request_no", "d.firm_name", "p.utr_normalized"], q.search);
       },
       columns: ["createdAt", "requestNo", "distributor", "amount", "method", "paymentDate", "utrNormalized", "status", "isActive", "reviewer", "reviewedAt", "rejectionReason"],
+      summary: `count(*)::int AS total,
+        count(*) FILTER (WHERE p.status = 'verified')::int AS verified,
+        count(*) FILTER (WHERE p.status = 'pending')::int AS pending,
+        coalesce(sum(p.amount), 0)::float AS total_amount`,
     },
   },
   service: {
@@ -104,6 +129,10 @@ const REPORTS: Record<string, Record<string, ReportDef>> = {
         w.search(["c.complaint_no", "cu.name", "cp.serial_no"], q.search);
       },
       columns: ["complaintNo", "createdAt", "customer", "model", "serialNo", "category", "status", "engineer", "reopenCount", "resolvedAt", "closedAt"],
+      summary: `count(*)::int AS total,
+        count(*) FILTER (WHERE c.status IN ('open', 'pending', 'reopened'))::int AS open,
+        count(*) FILTER (WHERE c.status IN ('assigned', 'in_progress'))::int AS in_progress,
+        count(*) FILTER (WHERE c.status IN ('resolved', 'closed'))::int AS resolved`,
     },
     engineers: {
       select: `e.employee_code, e.name AS engineer,
@@ -119,6 +148,10 @@ const REPORTS: Record<string, Record<string, ReportDef>> = {
         w.search(["e.name", "e.employee_code"], q.search);
       },
       columns: ["employeeCode", "engineer", "assignedTotal", "activeJobs", "reportsFiled", "visitsCompleted", "avgHoursToClose"],
+      summary: `count(*)::int AS total,
+        coalesce(sum((SELECT count(*)::int FROM leads.complaint_assignments a WHERE a.engineer_id = e.id)), 0)::int AS assigned_total,
+        coalesce(sum((SELECT count(*)::int FROM leads.complaint_assignments a JOIN leads.complaints k ON k.id = a.complaint_id WHERE a.engineer_id = e.id AND a.is_current AND k.status IN ('assigned','in_progress','pending'))), 0)::int AS active_jobs,
+        coalesce(sum((SELECT count(*)::int FROM leads.service_visits v WHERE v.engineer_id = e.id AND v.status = 'completed')), 0)::int AS visits_completed`,
     },
   },
   hr: {
@@ -132,9 +165,17 @@ const REPORTS: Record<string, Record<string, ReportDef>> = {
         w.search(["a.agent_name", "e.employee_code"], q.search);
       },
       columns: ["date", "employeeCode", "employee", "checkInTime", "checkOutTime", "totalWorkingMinutes", "formattedWorkingHours", "status", "notes"],
+      summary: `count(*)::int AS total,
+        count(*) FILTER (WHERE a.status IN ('present', 'checked_in', 'checked_out'))::int AS present,
+        count(*) FILTER (WHERE a.status IN ('half_day', 'absent'))::int AS half_or_absent,
+        coalesce(sum(a.total_working_minutes), 0)::int AS total_minutes`,
     },
     expenses: {
-      select: "x.expense_date, e.employee_code, e.name AS employee, x.category, x.amount, x.description, x.status, x.rejection_reason, x.reimbursed_at, x.reimbursement_ref",
+      select: `x.expense_date, e.employee_code, e.name AS employee, x.category,
+        coalesce((x._extra->>'claimedAmount')::double precision, x.amount) AS claimed_amount,
+        x.amount,
+        coalesce((x._extra->>'remainingAmount')::double precision, 0) AS remaining_amount,
+        x.description, x._extra->>'approvalReason' AS approval_reason, x.status, x.rejection_reason, x.reimbursed_at, x.reimbursement_ref`,
       from: "leads.expenses x JOIN leads.employees e ON e.id = x.employee_id",
       sorts: { date: "x.expense_date", amount: "x.amount", status: "x.status" },
       filter: (w, q) => {
@@ -142,7 +183,11 @@ const REPORTS: Record<string, Record<string, ReportDef>> = {
         dateRange(w, "x.expense_date", q, "day");
         w.search(["e.name", "x.category"], q.search);
       },
-      columns: ["expenseDate", "employeeCode", "employee", "category", "amount", "description", "status", "rejectionReason", "reimbursedAt", "reimbursementRef"],
+      columns: ["expenseDate", "employeeCode", "employee", "category", "claimedAmount", "amount", "remainingAmount", "description", "approvalReason", "status", "rejectionReason", "reimbursedAt", "reimbursementRef"],
+      summary: `count(*)::int AS total,
+        count(*) FILTER (WHERE x.status IN ('approved', 'reimbursed'))::int AS approved,
+        count(*) FILTER (WHERE x.status = 'submitted')::int AS submitted,
+        coalesce(sum(x.amount), 0)::float AS total_amount`,
     },
     leaves: {
       select: "l.from_date, l.to_date, e.employee_code, e.name AS employee, l.leave_type, l.reason, l.status, l.decided_at, l.decision_note",
@@ -153,6 +198,10 @@ const REPORTS: Record<string, Record<string, ReportDef>> = {
         w.search(["e.name", "l.reason"], q.search);
       },
       columns: ["fromDate", "toDate", "employeeCode", "employee", "leaveType", "reason", "status", "decidedAt", "decisionNote"],
+      summary: `count(*)::int AS total,
+        count(*) FILTER (WHERE l.status = 'approved')::int AS approved,
+        count(*) FILTER (WHERE l.status = 'pending')::int AS pending,
+        count(*) FILTER (WHERE l.status IN ('rejected', 'cancelled'))::int AS rejected`,
     },
     payroll: {
       select: "p.month, e.employee_code, e.name AS employee, p.fixed_salary, p.calc_days, p.payable_days, p.unpaid_leave_days, p.adjustments, p.adjustment_note, p.net_payable, p.status, p.finalized_at",
@@ -163,6 +212,10 @@ const REPORTS: Record<string, Record<string, ReportDef>> = {
         w.search(["e.name", "e.employee_code"], q.search);
       },
       columns: ["month", "employeeCode", "employee", "fixedSalary", "calcDays", "payableDays", "unpaidLeaveDays", "adjustments", "adjustmentNote", "netPayable", "status", "finalizedAt"],
+      summary: `count(*)::int AS total,
+        count(*) FILTER (WHERE p.status = 'finalized')::int AS finalized,
+        count(*) FILTER (WHERE p.status IN ('draft', 'approved'))::int AS pending,
+        coalesce(sum(p.net_payable), 0)::float AS total_net_payable`,
     },
   },
 };
@@ -193,11 +246,14 @@ export class ReportsService {
     const keys = Object.keys(def.sorts);
     const sort = def.sorts[query.sort ?? ""] ?? def.sorts[keys[0]];
     const order = (query.order ?? "desc") === "asc" ? "ASC" : "DESC";
-    const total = (await this.sql.one<{ n: number }>(`SELECT count(*)::int AS n FROM ${def.from} ${where.sql}`, where.params))?.n ?? 0;
     const page = csv ? 1 : (query.page ?? 1);
     const limit = csv ? CSV_ROW_LIMIT : (query.limit ?? 50);
-    const rows: Row[] = await this.sql.all(`SELECT ${def.select} FROM ${def.from} ${where.sql} ORDER BY ${sort} ${order} LIMIT ${limit} OFFSET ${(page - 1) * limit}`, where.params);
-    return { section: name, columns: def.columns, rows, page, limit, total, truncated: csv && total > CSV_ROW_LIMIT };
+    const [summaryRow, rows] = await Promise.all([
+      csv ? this.sql.one<{ total: number }>(`SELECT count(*)::int AS total FROM ${def.from} ${where.sql}`, where.params) : this.sql.one<Row>(`SELECT ${def.summary} FROM ${def.from} ${where.sql}`, where.params),
+      this.sql.all(`SELECT ${def.select} FROM ${def.from} ${where.sql} ORDER BY ${sort} ${order} LIMIT ${limit} OFFSET ${(page - 1) * limit}`, where.params),
+    ]);
+    const total = Number(summaryRow?.total ?? 0);
+    return { section: name, columns: def.columns, summary: summaryRow ?? { total }, rows, page, limit, total, truncated: csv && total > CSV_ROW_LIMIT };
   }
 
   csv(result: { rows: Row[]; columns: string[] }): string {

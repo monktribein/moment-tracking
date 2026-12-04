@@ -1,16 +1,19 @@
 import { useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { ArrowLeft, RotateCcw, Search, UserRoundCog } from "lucide-react";
+import { ArrowLeft, BarChart3, CheckCircle2, Clock, Headset, MapPin, Package, PieChart, RefreshCw, RotateCcw, Search, UserCheck, UserRoundCog, Users, Wrench } from "lucide-react";
 import { eco, type Row } from "../../eco/api";
 import { can } from "../../eco/access";
+import { CategoryBars, Donut, ECO_COLORS, TrendChart, changePct } from "../../eco/charts";
 import { inDate, inDateTime, todayIn, words } from "../../eco/format";
 import { DataTable, KV, ReasonModal, StatusBadge, Timeline, useAction, usePaged } from "../../eco/ui";
 import { useViewer } from "../../eco/viewer";
-import { Button, ErrorBox, Field, Modal, PageHeader, Spinner } from "../../components/ui";
+import { Kpi, Panel, sumOf } from "../../eco/widgets";
+import { Badge, Button, ErrorBox, Field, Modal, PageHeader, Spinner } from "../../components/ui";
 import { useAsync, useDebounced } from "../../hooks";
 
 const STATUSES = ["open", "assigned", "in_progress", "pending", "resolved", "closed", "reopened"];
 const CATEGORIES = ["inverter_not_working", "inverter_error_code", "inverter_power_or_charging", "battery_not_charging", "battery_low_backup", "battery_discharge_or_not_working", "other_inverter_battery"];
+const CHART_PALETTE = [ECO_COLORS.blueBright, ECO_COLORS.green, ECO_COLORS.orange, ECO_COLORS.violet, ECO_COLORS.teal, ECO_COLORS.amber, ECO_COLORS.gray];
 
 export function Complaints() {
   const navigate = useNavigate();
@@ -23,11 +26,55 @@ export function Complaints() {
   const [search, setSearch] = useState("");
   const term = useDebounced(search.trim());
   const engineers = useEngineers();
+  const dash = useAsync(() => eco.dashboard("support-manager").catch(() => null), []);
   const list = usePaged((page) => eco.complaints({ page, limit: 20, status, category, engineerId, from, to, search: term }), [status, category, engineerId, from, to, term]);
+
+  const x = dash.data;
+  const c = (x?.complaints ?? {}) as Record<string, number>;
+  const trend: Row[] = x?.trend ?? [];
+  const resolved = (c.resolved ?? 0) + (c.closed ?? 0);
+  const inProgress = (c.assigned ?? 0) + (c.in_progress ?? 0) + (c.pending ?? 0);
+  const open = (c.open ?? 0) + (c.reopened ?? 0);
+  const totalComplaints = sumOf(c);
+  const engBars = ((x?.engineers as Row[] | undefined) ?? []).slice(0, 8).map((e) => ({
+    key: String(e.engineerId),
+    label: String(e.name).split(" ")[0],
+    value: Number(e.activeJobs) || 0,
+  }));
 
   return (
     <>
       <PageHeader title="Complaints" subtitle="Raised by customers from the app. Assign an engineer; the job closes only with the customer's OTP." />
+      {x && (
+        <>
+          <div className="kpi-grid kpi-grid-4">
+            <Kpi icon={<Headset size={22} />} tone="blue" label="Total complaints" value={totalComplaints} delta={changePct(trend, "received")} goodWhenDown hint="received vs last month" />
+            <Kpi icon={<Clock size={22} />} tone="orange" label="Open / awaiting engineer" value={open} hint={`${x.awaitingAssignment ?? 0} unassigned`} />
+            <Kpi icon={<RefreshCw size={22} />} tone="violet" label="In progress" value={inProgress} hint={`${x.reopenedEver ?? 0} reopened ever`} />
+            <Kpi icon={<CheckCircle2 size={22} />} tone="green" label="Resolved / closed" value={resolved} delta={changePct(trend, "closed")} hint={x.avgHoursToClose != null ? `Avg ${x.avgHoursToClose}h to close` : undefined} />
+          </div>
+          <div className="dash-grid">
+            <Panel title="Complaint trend" icon={<BarChart3 size={18} />}>
+              <TrendChart data={trend} bar={{ key: "received", label: "Complaints received" }} line={{ key: "closed", label: "Closed" }} />
+            </Panel>
+            <Panel title="Complaints by status" icon={<PieChart size={18} />}>
+              <Donut
+                center={totalComplaints}
+                centerLabel="Complaints"
+                empty="No complaints yet."
+                parts={[
+                  { key: "resolved", label: "Resolved / closed", value: resolved, color: ECO_COLORS.green },
+                  { key: "progress", label: "In progress", value: inProgress, color: ECO_COLORS.blueBright },
+                  { key: "open", label: "Open", value: open, color: ECO_COLORS.orange },
+                ]}
+              />
+            </Panel>
+            <Panel title="Active jobs by engineer" icon={<Wrench size={18} />} action={{ label: "Engineers", to: "/service/engineers" }}>
+              <CategoryBars items={engBars} />
+            </Panel>
+          </div>
+        </>
+      )}
       <div className="card">
         <div className="toolbar">
           <div className="filters">
@@ -72,6 +119,151 @@ export function Complaints() {
 function useEngineers(): Row[] {
   const e = useAsync(() => eco.employees({ limit: 100, active: true, role: "field_support", sort: "name", order: "asc" }), []);
   return e.data?.items ?? [];
+}
+
+/** Field support engineers: workload KPI cards, distribution graphs, and performance table. */
+export function Engineers() {
+  const [search, setSearch] = useState("");
+  const term = useDebounced(search.trim());
+  const dash = useAsync(() => eco.dashboard("support-manager").catch(() => null), []);
+  const report = usePaged((page) => eco.report("service", { section: "engineers", search: term, page, limit: 20 }), [term]);
+
+  const rows = report.data?.items ?? [];
+  const summary = (report.data?.summary as Row | undefined) ?? null;
+  const engDash: Row[] = dash.data?.engineers ?? [];
+  const totalEngineers = Number(summary?.total ?? engDash.length ?? rows.length);
+  const totalAssigned = Number(summary?.assignedTotal ?? rows.reduce((s, r) => s + (Number(r.assignedTotal) || 0), 0));
+  const totalActive = Number(summary?.activeJobs ?? engDash.reduce((s, e) => s + (Number(e.activeJobs) || 0), 0));
+  const totalVisits = Number(summary?.visitsCompleted ?? rows.reduce((s, r) => s + (Number(r.visitsCompleted) || 0), 0));
+  const totalReports = rows.reduce((s, r) => s + (Number(r.reportsFiled) || 0), 0);
+
+  const activeBars = rows.slice(0, 8).map((r) => ({ key: String(r.employeeCode || r.engineer), label: String(r.engineer).split(" ")[0], value: Number(r.activeJobs) || 0 }));
+  const visitsBars = rows.slice(0, 8).map((r) => ({ key: String(r.employeeCode || r.engineer), label: String(r.engineer).split(" ")[0], value: Number(r.visitsCompleted) || 0 }));
+  const workloadParts = rows
+    .map((r, i) => ({ key: String(r.employeeCode || r.engineer), label: String(r.engineer), value: Number(r.assignedTotal) || 0, color: CHART_PALETTE[i % CHART_PALETTE.length] }))
+    .filter((p) => p.value > 0);
+
+  return (
+    <>
+      <PageHeader title="Engineers" subtitle="Field support engineers: active jobs, visits completed, and resolution speed." />
+      <div className="kpi-grid kpi-grid-4">
+        <Kpi icon={<Users size={22} />} tone="blue" label="Field engineers" value={report.loading && !report.data ? "—" : totalEngineers} />
+        <Kpi icon={<Wrench size={22} />} tone="orange" label="Active jobs" value={report.loading && !report.data ? "—" : totalActive} hint={`${totalAssigned} assigned total`} />
+        <Kpi icon={<CheckCircle2 size={22} />} tone="green" label="Visits completed" value={report.loading && !report.data ? "—" : totalVisits} />
+        <Kpi icon={<Clock size={22} />} tone="violet" label="Reports filed" value={report.loading && !report.data ? "—" : totalReports} hint={dash.data?.avgHoursToClose != null ? `Avg close ${dash.data.avgHoursToClose}h` : undefined} />
+      </div>
+      <div className="dash-grid">
+        <Panel title="Active jobs by engineer" icon={<Wrench size={18} />}>
+          <CategoryBars items={activeBars} />
+        </Panel>
+        <Panel title="Assigned workload share" icon={<PieChart size={18} />}>
+          <Donut parts={workloadParts} center={totalAssigned} centerLabel="Assigned" empty="No jobs assigned yet." />
+        </Panel>
+        <Panel title="Completed visits by engineer" icon={<BarChart3 size={18} />}>
+          <CategoryBars items={visitsBars} />
+        </Panel>
+      </div>
+      <div className="card">
+        <div className="toolbar">
+          <div className="filters">
+            <div className="search">
+              <Search size={16} />
+              <input placeholder="Engineer name, code…" value={search} onChange={(e) => (setSearch(e.target.value), report.setPage(1))} />
+            </div>
+          </div>
+        </div>
+        <DataTable
+          state={report}
+          empty="No field support engineers"
+          rowKey={(r, i) => String(r.employeeCode || i)}
+          columns={[
+            { key: "engineer", label: "Engineer", render: (r) => (<><div className="cell-title">{r.engineer}</div><div className="cell-sub mono">{r.employeeCode}</div></>) },
+            { key: "assignedTotal", label: "Assigned", className: "num" },
+            { key: "activeJobs", label: "Active jobs", className: "num", render: (r) => <Badge tone={r.activeJobs ? "amber" : "green"}>{r.activeJobs ?? 0}</Badge> },
+            { key: "reportsFiled", label: "Reports filed", className: "num" },
+            { key: "visitsCompleted", label: "Visits completed", className: "num" },
+            { key: "avgHoursToClose", label: "Avg. hours to close", className: "num", render: (r) => (r.avgHoursToClose != null ? `${r.avgHoursToClose} h` : "—") },
+          ]}
+        />
+      </div>
+    </>
+  );
+}
+
+/** Registered customers: KPI cards, city/verification/complaint charts, and customer directory. */
+export function Customers() {
+  const [search, setSearch] = useState("");
+  const term = useDebounced(search.trim());
+  const list = usePaged((page) => eco.customers({ page, limit: 20, search: term, sort: "createdAt", order: "desc" }), [term]);
+
+  const summary = (list.data?.summary as Row | undefined) ?? null;
+  const total = Number(summary?.total ?? list.data?.meta?.total ?? 0);
+  const verified = Number(summary?.verified ?? 0);
+  const withProducts = Number(summary?.withProducts ?? 0);
+  const withComplaints = Number(summary?.withComplaints ?? 0);
+  const cityBars = ((summary?.byCity as Row[] | undefined) ?? []).map((c) => ({ key: String(c.key), label: String(c.key), value: Number(c.n) || 0 }));
+
+  return (
+    <>
+      <PageHeader title="Customers" subtitle="Registered customers, mobile verification, products, and complaint history." />
+      <div className="kpi-grid kpi-grid-4">
+        <Kpi icon={<Users size={22} />} tone="blue" label="Total customers" value={list.loading && !list.data ? "—" : total} />
+        <Kpi icon={<UserCheck size={22} />} tone="green" label="Mobile verified" value={list.loading && !list.data ? "—" : verified} hint={total ? `${Math.round((verified / total) * 100)}% verified` : undefined} />
+        <Kpi icon={<Package size={22} />} tone="violet" label="With products" value={list.loading && !list.data ? "—" : withProducts} />
+        <Kpi icon={<Headset size={22} />} tone="orange" label="With complaints" value={list.loading && !list.data ? "—" : withComplaints} />
+      </div>
+      <div className="dash-grid">
+        <Panel title="Customers by city" icon={<MapPin size={18} />}>
+          <CategoryBars items={cityBars} />
+        </Panel>
+        <Panel title="Mobile verification" icon={<UserCheck size={18} />}>
+          <Donut
+            center={total ? `${Math.round((verified / total) * 100)}%` : "0%"}
+            centerLabel="Verified"
+            empty="No customers yet."
+            parts={[
+              { key: "verified", label: "Verified", value: verified, color: ECO_COLORS.green },
+              { key: "unverified", label: "Unverified", value: Math.max(0, total - verified), color: ECO_COLORS.gray },
+            ]}
+          />
+        </Panel>
+        <Panel title="Complaint activity" icon={<PieChart size={18} />}>
+          <Donut
+            center={total}
+            centerLabel="Customers"
+            empty="No customers yet."
+            parts={[
+              { key: "with", label: "Raised complaints", value: withComplaints, color: ECO_COLORS.orange },
+              { key: "without", label: "No complaints", value: Math.max(0, total - withComplaints), color: ECO_COLORS.blueBright },
+            ]}
+          />
+        </Panel>
+      </div>
+      <div className="card">
+        <div className="toolbar">
+          <div className="filters">
+            <div className="search">
+              <Search size={16} />
+              <input placeholder="Name, mobile, email…" value={search} onChange={(e) => (setSearch(e.target.value), list.setPage(1))} />
+            </div>
+          </div>
+        </div>
+        <DataTable
+          state={list}
+          empty="No customers"
+          columns={[
+            { key: "name", label: "Customer", render: (r) => (<><div className="cell-title">{r.name}</div><div className="cell-sub">{r.email || "—"}</div></>) },
+            { key: "mobile", label: "Mobile" },
+            { key: "city", label: "Location", render: (r) => [r.city, r.state].filter(Boolean).join(", ") || "—" },
+            { key: "productCount", label: "Products", className: "num" },
+            { key: "complaintCount", label: "Complaints", className: "num" },
+            { key: "mobileVerified", label: "Verification", render: (r) => (r.mobileVerified ? <Badge tone="green">Verified</Badge> : <Badge tone="amber">Pending</Badge>) },
+            { key: "createdAt", label: "Joined", render: (r) => inDate(r.createdAt) },
+          ]}
+        />
+      </div>
+    </>
+  );
 }
 
 export function ComplaintDetail() {

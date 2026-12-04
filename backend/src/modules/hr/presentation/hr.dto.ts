@@ -49,6 +49,11 @@ export class ExpenseQueryDto extends PageQueryDto {
   @IsOptional() @IsDay() to?: string;
 }
 
+export class ApproveExpenseDto {
+  @IsOptional() @Type(() => Number) @IsNumber({ maxDecimalPlaces: 2 }) @Min(0.01) @Max(10000000) approvedAmount?: number;
+  @Trim() @IsOptional() @IsString() @MaxLength(500) reason?: string;
+}
+
 export class ExpenseReasonDto {
   @Trim() @IsString() @IsNotEmpty() @MaxLength(500) reason!: string;
 }
@@ -78,6 +83,10 @@ export class LeaveDecisionDto {
 
 export class LeaveRejectDto {
   @Trim() @IsString() @IsNotEmpty() @MaxLength(500) note!: string;
+}
+
+export class LeaveMessageDto {
+  @Trim() @IsString() @IsNotEmpty() @MaxLength(500) message!: string;
 }
 
 // --------------------------------------------------------------- holidays

@@ -2,6 +2,7 @@ import { useState, type FormEvent, type ReactNode } from "react";
 import { Eye, EyeOff, Mail, Smartphone } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../auth";
+import { BrandMark, useSignInBrand } from "../brand";
 import { Button, ErrorBox, Field, errorText } from "../components/ui";
 
 /**
@@ -26,6 +27,7 @@ export default function Login({ message }: { message?: string }) {
   const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(message ?? "");
+  const { brand, loading } = useSignInBrand();
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -50,10 +52,10 @@ export default function Login({ message }: { message?: string }) {
     <div className="login-page">
       <div className="login-card">
         <div className="login-brand">
-          <span className="eco-wordmark" aria-label="Eco Sor"><span className="eco-bolt" aria-hidden="true">⚡</span>ECO <span className="eco-accent">SOR</span></span>
+          {!loading && <BrandMark brand={brand} />}
           <div>
             <h1>Sign in</h1>
-            <p className="muted">Business Operations &amp; Movement Tracking</p>
+            <p className="muted">{brand ? `Welcome to ${brand.name}` : "Business Operations & Movement Tracking"}</p>
           </div>
         </div>
 

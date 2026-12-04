@@ -17,6 +17,8 @@ import {
 } from "../../lead-collection/domain/lead-collection.constants";
 import { ADMIN_USER_MODEL, SUPER_ADMIN_ROLE } from "../../super-admin/domain/super-admin.constants";
 import { COMPANY_MODEL } from "../domain/platform.constants";
+import { slugFromName, slugProblem } from "../domain/company-slug";
+import { domainProblem, normalizeDomain } from "../domain/company-domain";
 import { COMPANY_MODULE_NAMES, INDUSTRY_MODULES, disabledModulesFor, enabledModules, industryOf, moduleDependencyProblem, type CompanyModule, type Industry } from "../domain/company-modules";
 import type {
   CompanyQueryDto,
@@ -53,6 +55,10 @@ export interface CompanyView {
   industry: Industry;
   /** The logo as a data: URL, or "" for none. */
   logo: string;
+  /** The web name: the company's own sign-in page is the dashboard address + /<slug>. "" = none yet. */
+  slug: string;
+  /** The company's own domain (e.g. indopride.com), or "" for none. */
+  customDomain: string;
   createdByAdminName: string;
   createdAt?: Date;
   updatedAt?: Date;
@@ -124,6 +130,8 @@ export class PlatformService {
       modules: enabledModules(row.disabledModules, row.industry),
       industry: industryOf(row.industry),
       logo: row.logo ?? "",
+      slug: row.slug ?? "",
+      customDomain: row.customDomain ?? "",
       createdByAdminName: row.createdByAdminName ?? "",
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,
@@ -164,6 +172,39 @@ export class PlatformService {
     if (exceptId) filter._id = { $ne: exceptId };
     if (await this.companies.exists(filter))
       throw new ConflictException("A company with this name already exists");
+  }
+
+  /** A usable web name: checked when the platform owner typed it, made free with -2, -3 ... when generated. */
+  private async pickSlug(wanted: string | undefined, name: string, exceptId?: Types.ObjectId): Promise<string> {
+    const taken = async (slug: string) => {
+      const filter: Record<string, unknown> = { slug };
+      if (exceptId) filter._id = { $ne: exceptId };
+      return Boolean(await this.companies.exists(filter));
+    };
+    if (wanted !== undefined) {
+      const problem = slugProblem(wanted);
+      if (problem) throw new BadRequestException(problem);
+      if (await taken(wanted)) throw new ConflictException("Another company already uses this web name");
+      return wanted;
+    }
+    const base = slugFromName(name);
+    for (let n = 1; n < 1000; n++) {
+      const slug = n === 1 ? base : `${base.slice(0, 55)}-${n}`;
+      if (!(await taken(slug))) return slug;
+    }
+    throw new ConflictException("Could not make a free web name; type one");
+  }
+
+  /** A company's own domain, normalized ("" clears it); refused when another company has it. */
+  private async pickDomain(value: string, exceptId?: Types.ObjectId): Promise<string> {
+    const domain = normalizeDomain(value);
+    if (!domain) return "";
+    const problem = domainProblem(domain);
+    if (problem) throw new BadRequestException(problem);
+    const filter: Record<string, unknown> = { customDomain: domain };
+    if (exceptId) filter._id = { $ne: exceptId };
+    if (await this.companies.exists(filter)) throw new ConflictException("Another company already uses this domain");
+    return domain;
   }
 
   private async assertEmailFree(email: string, exceptId?: Types.ObjectId): Promise<void> {
@@ -209,7 +250,12 @@ export class PlatformService {
   }
 
   async getCompany(id: string): Promise<CompanyView & { admins: CompanyAdminView[] }> {
-    const row = await this.companyRow(id);
+    let row = await this.companyRow(id);
+    // A company from before web names existed gets one the first time it is opened.
+    if (!row.slug) {
+      const slug = await this.pickSlug(undefined, row.name, row._id);
+      row = (await this.companies.findOneAndUpdate({ _id: row._id }, { $set: { slug } }, { new: true }).lean<any>()) ?? row;
+    }
     const admins = await this.admins
       .find({ companyId: String(row._id), role: SUPER_ADMIN_ROLE })
       .sort({ createdAt: 1 })
@@ -227,6 +273,8 @@ export class PlatformService {
     PlatformService.assertModulesFit(dto.modules, industry);
     await this.assertNameFree(dto.name);
     await this.assertEmailFree(adminEmail);
+    const slug = await this.pickSlug(dto.slug || undefined, dto.name);
+    const customDomain = dto.customDomain ? await this.pickDomain(dto.customDomain) : "";
 
     const temporaryPassword = dto.adminPassword ? undefined : generateTemporaryPassword();
     const passwordHash = await hash(dto.adminPassword ?? temporaryPassword!, this.rounds);
@@ -241,6 +289,8 @@ export class PlatformService {
       disabledModules: dto.modules ? disabledModulesFor(dto.modules, industry) : [],
       industry,
       logo: dto.logo ?? "",
+      slug,
+      customDomain,
       createdByAdminId: actor.id,
       createdByAdminName: actor.name,
     });
@@ -292,6 +342,9 @@ export class PlatformService {
       set.disabledModules = disabledModulesFor(dto.modules, industry);
     }
     if (dto.logo !== undefined) set.logo = dto.logo;
+    if (dto.slug !== undefined && dto.slug !== (existing.slug ?? "")) set.slug = await this.pickSlug(dto.slug, existing.name, existing._id);
+    if (dto.customDomain !== undefined && normalizeDomain(dto.customDomain) !== (existing.customDomain ?? ""))
+      set.customDomain = await this.pickDomain(dto.customDomain, existing._id);
     if (!Object.keys(set).length) throw new BadRequestException("Nothing to update");
 
     const row = await this.companies

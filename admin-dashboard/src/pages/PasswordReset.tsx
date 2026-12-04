@@ -1,14 +1,16 @@
 import { useState, type FormEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { eco } from "../eco/api";
+import { BrandMark, useSignInBrand } from "../brand";
 import { Button, ErrorBox, Field, errorText } from "../components/ui";
 
 function Shell({ title, subtitle, children }: { title: string; subtitle: string; children: React.ReactNode }) {
+  const { brand, loading } = useSignInBrand();
   return (
     <div className="login-page">
       <div className="login-card">
         <div className="login-brand">
-          <span className="eco-wordmark" aria-label="Eco Sor"><span className="eco-bolt" aria-hidden="true">⚡</span>ECO <span className="eco-accent">SOR</span></span>
+          {!loading && <BrandMark brand={brand} />}
           <div>
             <h1>{title}</h1>
             <p className="muted">{subtitle}</p>
@@ -16,7 +18,7 @@ function Shell({ title, subtitle, children }: { title: string; subtitle: string;
         </div>
         {children}
         <p className="login-foot muted">
-          <Link to="/">Back to sign in</Link>
+          <Link to={brand?.slug ? `/${brand.slug}` : "/"}>Back to sign in</Link>
         </p>
       </div>
     </div>

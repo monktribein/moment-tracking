@@ -101,16 +101,41 @@ export class CustomersService {
     return { ...profile, ...counts };
   }
 
-  listCustomers(actor: Principal, query: CustomerQueryDto) {
+  async listCustomers(actor: Principal, query: CustomerQueryDto) {
     const where = new Where().eq("c.company_id = ?", actor.companyId).search(["c.name", "c.mobile", "c.email"], query.search);
-    return paginate(this.sql, {
-      select: `c.id, c.name, c.mobile, c.mobile_verified, c.email, c.city, c.state, c.created_at, (SELECT count(*)::int FROM leads.customer_products p WHERE p.customer_id = c.id) AS product_count, (SELECT count(*)::int FROM leads.complaints k WHERE k.customer_id = c.id) AS complaint_count`,
-      from: "leads.customers c",
-      where,
-      sorts: { createdAt: "c.created_at", name: "c.name" },
-      query,
-      tiebreak: "c.id",
-    });
+    const [page, counts, byCity] = await Promise.all([
+      paginate(this.sql, {
+        select: `c.id, c.name, c.mobile, c.mobile_verified, c.email, c.city, c.state, c.created_at, (SELECT count(*)::int FROM leads.customer_products p WHERE p.customer_id = c.id) AS product_count, (SELECT count(*)::int FROM leads.complaints k WHERE k.customer_id = c.id) AS complaint_count`,
+        from: "leads.customers c",
+        where,
+        sorts: { createdAt: "c.created_at", name: "c.name" },
+        query,
+        tiebreak: "c.id",
+      }),
+      this.sql.one<{ total: number; verified: number; withProducts: number; withComplaints: number }>(
+        `SELECT count(*)::int AS total,
+                count(*) FILTER (WHERE c.mobile_verified)::int AS verified,
+                count(*) FILTER (WHERE EXISTS (SELECT 1 FROM leads.customer_products p WHERE p.customer_id = c.id))::int AS with_products,
+                count(*) FILTER (WHERE EXISTS (SELECT 1 FROM leads.complaints k WHERE k.customer_id = c.id))::int AS with_complaints
+           FROM leads.customers c ${where.sql}`,
+        where.params,
+      ),
+      this.sql.all<{ key: string; n: number }>(
+        `SELECT coalesce(nullif(c.city, ''), nullif(c.state, ''), 'Other') AS key, count(*)::int AS n
+           FROM leads.customers c ${where.sql} GROUP BY 1 ORDER BY n DESC, key ASC LIMIT 8`,
+        where.params,
+      ),
+    ]);
+    return {
+      ...page,
+      summary: {
+        total: counts?.total ?? page.total,
+        verified: counts?.verified ?? 0,
+        withProducts: counts?.withProducts ?? 0,
+        withComplaints: counts?.withComplaints ?? 0,
+        byCity,
+      },
+    };
   }
 
   /** Active distributors a customer can name as the seller of a product (name and city only). */

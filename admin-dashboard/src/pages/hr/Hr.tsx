@@ -1,9 +1,11 @@
 import { useMemo, useState, type FormEvent } from "react";
-import { Check, Download, Lock, Pencil, Plus, Route as RouteIcon, Trash2, Wallet, X } from "lucide-react";
+import { Check, Download, Lock, MessageSquare, Pencil, Plus, Route as RouteIcon, Trash2, Wallet, X } from "lucide-react";
 import { eco, type Row } from "../../eco/api";
+import { can } from "../../eco/access";
 import RouteModal from "../../eco/RouteModal";
 import { inDate, inDateTime, inr, monthLabel, todayIn, words } from "../../eco/format";
 import { DataTable, ReasonModal, StatusBadge, useAction, usePaged } from "../../eco/ui";
+import { useViewer } from "../../eco/viewer";
 import { MonthCalendar, type CalEvent } from "../../eco/widgets";
 import { Button, ErrorBox, Field, Modal, PageHeader, Spinner, Tabs, useFeedback } from "../../components/ui";
 import { useAsync } from "../../hooks";
@@ -110,17 +112,11 @@ function CorrectionModal({ row, onClose, onSaved }: { row: Row; onClose: () => v
 
 export function Expenses() {
   const [tab, setTab] = useState<"submitted" | "approved" | "reimbursed" | "rejected">("submitted");
-  const [dialog, setDialog] = useState<{ row: Row; kind: "reject" | "reimburse" } | null>(null);
-  const { confirm } = useFeedback();
-  const { run } = useAction();
+  const [dialog, setDialog] = useState<{ row: Row; kind: "approve" | "reject" | "reimburse" } | null>(null);
   const list = usePaged((page) => eco.expenses({ page, limit: 20, status: tab, sort: "expenseDate" }), [tab]);
-  const approve = async (r: Row) => {
-    if (await confirm({ title: `Approve ${inr(r.amount)}?`, message: `${r.employeeName} · ${r.category}`, confirmLabel: "Approve" }))
-      if (await run(() => eco.expenseAction(r.id, "approve"), "Expense approved")) list.reload(true);
-  };
   return (
     <>
-      <PageHeader title="Expenses" subtitle="Approve or reject claims; record reimbursement once paid (outside the system)." />
+      <PageHeader title="Expenses" subtitle="Approve or reject claims with a description; support partial approval and record reimbursement once paid." />
       <div className="card">
         <div className="toolbar">
           <Tabs value={tab} onChange={(t) => (setTab(t), list.setPage(1))} items={[{ value: "submitted", label: "To approve" }, { value: "approved", label: "To reimburse" }, { value: "reimbursed", label: "Reimbursed" }, { value: "rejected", label: "Rejected" }]} />
@@ -132,10 +128,39 @@ export function Expenses() {
             { key: "expenseDate", label: "Date", render: (r) => inDate(r.expenseDate) },
             { key: "employeeName", label: "Employee" },
             { key: "category", label: "Category" },
-            { key: "description", label: "Description", render: (r) => r.description || "—" },
-            { key: "amount", label: "Amount", className: "num", render: (r) => <b>{inr(r.amount)}</b> },
+            {
+              key: "description",
+              label: "Description",
+              render: (r) => (
+                <>
+                  <div>{r.description || "—"}</div>
+                  {Number(r.remainingAmount) > 0 && (
+                    <div className="cell-sub">
+                      Approved {inr(r.amount)} of {inr(r.claimedAmount)} · <b>{inr(r.remainingAmount)} remaining</b>
+                    </div>
+                  )}
+                  {r.approvalReason && <div className="cell-sub">Approval note: {r.approvalReason}</div>}
+                  {r.rejectionReason && <div className="cell-sub" style={{ color: "var(--red)" }}>Rejection reason: {r.rejectionReason}</div>}
+                </>
+              ),
+            },
+            {
+              key: "amount",
+              label: "Amount",
+              className: "num",
+              render: (r) => (
+                <>
+                  <b>{inr(r.amount)}</b>
+                  {Number(r.remainingAmount) > 0 && (
+                    <div className="cell-sub">
+                      Claimed {inr(r.claimedAmount)} · {inr(r.remainingAmount)} rem.
+                    </div>
+                  )}
+                </>
+              ),
+            },
             { key: "receipt", label: "Receipt", render: (r) => (r.receiptKey ? <Button size="sm" onClick={() => eco.fileUrl(r.receiptKey).then((u) => window.open(u.url, "_blank", "noopener"))}>View</Button> : <span className="muted">None</span>) },
-            { key: "status", label: "Status", render: (r) => (<><StatusBadge status={r.status} />{r.rejectionReason && <div className="cell-sub">{r.rejectionReason}</div>}{r.reimbursementRef && <div className="cell-sub">Ref {r.reimbursementRef}</div>}</>) },
+            { key: "status", label: "Status", render: (r) => (<><StatusBadge status={r.status} />{r.reimbursementRef && <div className="cell-sub">Ref {r.reimbursementRef}</div>}</>) },
             {
               key: "actions",
               label: "",
@@ -143,7 +168,7 @@ export function Expenses() {
                 <div className="row-actions">
                   {r.status === "submitted" && (
                     <>
-                      <Button size="sm" variant="success" icon={<Check size={14} />} onClick={() => approve(r)}>Approve</Button>
+                      <Button size="sm" variant="success" icon={<Check size={14} />} onClick={() => setDialog({ row: r, kind: "approve" })}>Approve</Button>
                       <Button size="sm" variant="danger" icon={<X size={14} />} onClick={() => setDialog({ row: r, kind: "reject" })}>Reject</Button>
                     </>
                   )}
@@ -154,17 +179,109 @@ export function Expenses() {
           ]}
         />
       </div>
-      {dialog?.kind === "reject" && <ReasonModal title="Reject expense" danger confirmLabel="Reject" onClose={() => setDialog(null)} onSubmit={async (reason) => (await eco.expenseAction(dialog.row.id, "reject", { reason }), list.reload(true))} />}
+      {dialog?.kind === "approve" && <ApproveExpenseModal row={dialog.row} onClose={() => setDialog(null)} onSaved={() => (setDialog(null), list.reload(true))} />}
+      {dialog?.kind === "reject" && <ReasonModal title="Reject expense" message={`${dialog.row.employeeName} · ${dialog.row.category} · ${inr(dialog.row.amount)}`} label="Description / reason" danger confirmLabel="Reject" onClose={() => setDialog(null)} onSubmit={async (reason) => (await eco.expenseAction(dialog.row.id, "reject", { reason }), list.reload(true))} />}
       {dialog?.kind === "reimburse" && <ReasonModal title={`Reimbursed ${inr(dialog.row.amount)}?`} label="Payment reference" optional confirmLabel="Mark reimbursed" onClose={() => setDialog(null)} onSubmit={async (reference) => (await eco.expenseAction(dialog.row.id, "reimburse", reference ? { reference } : {}), list.reload(true))} />}
     </>
+  );
+}
+
+function ApproveExpenseModal({ row, onClose, onSaved }: { row: Row; onClose: () => void; onSaved: () => void }) {
+  const claimed = Math.round(Number(row.claimedAmount ?? row.amount ?? 0) * 100) / 100;
+  const [amountStr, setAmountStr] = useState(String(claimed));
+  const [reason, setReason] = useState("");
+  const [error, setError] = useState("");
+  const { busy, run } = useAction();
+  const parsed = Number(amountStr);
+  const validNum = Number.isFinite(parsed) && parsed > 0 && parsed <= claimed;
+  const remaining = validNum ? Math.max(0, Math.round((claimed - parsed) * 100) / 100) : 0;
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!Number.isFinite(parsed) || parsed <= 0) return setError("Approved amount must be greater than ₹0.");
+    if (parsed > claimed) return setError(`Approved amount cannot exceed claimed ${inr(claimed)}.`);
+    if (remaining > 0 && !reason.trim()) return setError(`Please enter a reason in description for the ${inr(remaining)} remaining amount.`);
+    setError("");
+    const payload = {
+      approvedAmount: Math.round(parsed * 100) / 100,
+      ...(reason.trim() ? { reason: reason.trim() } : {}),
+    };
+    await run(async () => {
+      await eco.expenseAction(row.id, "approve", payload);
+      onSaved();
+    }, remaining > 0 ? `Approved ${inr(payload.approvedAmount)} (${inr(remaining)} remaining)` : "Expense approved");
+  };
+
+  return (
+    <Modal
+      title={`Approve expense · ${row.employeeName}`}
+      onClose={onClose}
+      footer={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button variant="primary" type="submit" form="approve-expense-form" busy={busy}>Approve</Button>
+        </>
+      }
+    >
+      <form id="approve-expense-form" className="form" onSubmit={submit}>
+        <p className="muted small">
+          {inDate(row.expenseDate)} · {row.category}
+          {row.description ? ` · ${row.description}` : ""}
+        </p>
+        <div className="grid-2">
+          <Field label="Claimed amount">{(id) => <input id={id} value={inr(claimed)} disabled />}</Field>
+          <Field label="Approve amount" required>
+            {(id) => (
+              <input
+                id={id}
+                type="number"
+                min="0.01"
+                max={claimed}
+                step="0.01"
+                value={amountStr}
+                onChange={(e) => { setAmountStr(e.target.value); setError(""); }}
+              />
+            )}
+          </Field>
+        </div>
+        <div className="cell-sub" style={{ padding: "8px 10px", borderRadius: 6, background: remaining > 0 ? "#fef3c7" : "#f1f5f9", color: remaining > 0 ? "#92400e" : "#475569" }}>
+          {validNum
+            ? remaining > 0
+              ? `Approving ${inr(Math.round(parsed * 100) / 100)} of ${inr(claimed)} · ${inr(remaining)} remaining (deducted)`
+              : `Approving full claimed amount (${inr(claimed)}) · ₹0 remaining`
+            : `Enter an amount between ₹0.01 and ${inr(claimed)}`}
+        </div>
+        <Field
+          label="Description / reason"
+          required={remaining > 0}
+          hint={remaining > 0 ? `Required for the ${inr(remaining)} remaining deduction.` : "Optional approval note or description."}
+        >
+          {(id) => (
+            <textarea
+              id={id}
+              rows={3}
+              maxLength={500}
+              placeholder={remaining > 0 ? `Why ${inr(remaining)} is deducted / remaining...` : "Optional approval note..."}
+              value={reason}
+              onChange={(e) => { setReason(e.target.value); setError(""); }}
+            />
+          )}
+        </Field>
+        {error && <ErrorBox error={error} />}
+      </form>
+    </Modal>
   );
 }
 
 // ── Leave and holidays ──────────────────────────────────────────────────────────
 
 export function Leaves() {
-  const [tab, setTab] = useState<"pending" | "approved" | "rejected" | "calendar">("pending");
+  const viewer = useViewer();
+  const canApprove = can(viewer, "leaves.approve");
+  const canManageHolidays = can(viewer, "holidays.manage");
+  const [tab, setTab] = useState<"calendar" | "pending" | "approved" | "rejected">("calendar");
   const [month, setMonth] = useState(todayIn().slice(0, 7));
+  const [messaging, setMessaging] = useState<Row | null>(null);
   const [rejecting, setRejecting] = useState<Row | null>(null);
   const [adding, setAdding] = useState(false);
   const { confirm } = useFeedback();
@@ -192,10 +309,10 @@ export function Leaves() {
 
   return (
     <>
-      <PageHeader title="Leave and holidays" actions={<Button variant="primary" icon={<Plus size={16} />} onClick={() => setAdding(true)}>Add holiday</Button>} />
+      <PageHeader title="Leave and holidays" actions={canManageHolidays && <Button variant="primary" icon={<Plus size={16} />} onClick={() => setAdding(true)}>Add holiday</Button>} />
       <div className="card">
         <div className="toolbar">
-          <Tabs value={tab} onChange={(t) => (setTab(t), list.setPage(1))} items={[{ value: "pending", label: "To approve" }, { value: "approved", label: "Approved" }, { value: "rejected", label: "Rejected" }, { value: "calendar", label: "Calendar" }]} />
+          <Tabs value={tab} onChange={(t) => (setTab(t), list.setPage(1))} items={[{ value: "calendar", label: "Calendar" }, { value: "pending", label: "To approve" }, { value: "approved", label: "Approved" }, { value: "rejected", label: "Rejected" }]} />
         </div>
         {tab === "calendar" ? (
           <MonthCalendar month={month} onMonth={setMonth} events={events} />
@@ -208,13 +325,14 @@ export function Leaves() {
               { key: "dates", label: "Dates", render: (r) => `${inDate(r.fromDate)} – ${inDate(r.toDate)}` },
               { key: "leaveType", label: "Type", render: (r) => words(r.leaveType) },
               { key: "reason", label: "Reason", render: (r) => r.reason || "—" },
-              { key: "status", label: "Status", render: (r) => (<><StatusBadge status={r.status} />{r.decisionNote && <div className="cell-sub">{r.decisionNote}</div>}</>) },
+              { key: "status", label: "Status", render: (r) => (<><StatusBadge status={r.status} />{r.decisionNote && <div className="cell-sub">{r.decisionNote}</div>}{r.lastMessage && <div className="cell-sub">Message: {r.lastMessage}</div>}</>) },
               {
                 key: "actions",
                 label: "",
                 render: (r) =>
-                  r.status === "pending" && (
+                  canApprove && r.status === "pending" && r.employeeId !== viewer.employeeId && (
                     <div className="row-actions">
+                      <Button size="sm" icon={<MessageSquare size={14} />} onClick={() => setMessaging(r)}>Message</Button>
                       <Button size="sm" variant="success" icon={<Check size={14} />} onClick={() => approve(r)}>Approve</Button>
                       <Button size="sm" variant="danger" icon={<X size={14} />} onClick={() => setRejecting(r)}>Reject</Button>
                     </div>
@@ -227,12 +345,82 @@ export function Leaves() {
       <div className="card">
         <div className="card-head"><h2>Holidays {month.slice(0, 4)}</h2></div>
         {!holidays.data ? <Spinner /> : !holidays.data.length ? <p className="muted">No holidays added for this year.</p> : (
-          <ul className="list">{holidays.data.map((h) => <li key={h.id} className="list-row"><div className="list-main"><div className="cell-title">{h.name}</div><div className="cell-sub">{inDate(h.holidayDate)}{h.isOptional ? " · optional" : ""}</div></div><Button size="sm" variant="ghost" icon={<Trash2 size={14} />} aria-label="Remove" onClick={() => removeHoliday(h)} /></li>)}</ul>
+          <ul className="list">{holidays.data.map((h) => <li key={h.id} className="list-row"><div className="list-main"><div className="cell-title">{h.name}</div><div className="cell-sub">{inDate(h.holidayDate)}{h.isOptional ? " · optional" : ""}</div></div>{canManageHolidays && <Button size="sm" variant="ghost" icon={<Trash2 size={14} />} aria-label="Remove" onClick={() => removeHoliday(h)} />}</li>)}</ul>
         )}
       </div>
+      {messaging && <LeaveMessageModal leave={messaging} onClose={() => setMessaging(null)} onSent={() => list.reload(true)} />}
       {rejecting && <ReasonModal title="Reject leave" label="Note to the employee" danger confirmLabel="Reject" onClose={() => setRejecting(null)} onSubmit={async (note) => (await eco.leaveAction(rejecting.id, "reject", { note }), list.reload(true))} />}
       {adding && <HolidayModal onClose={() => setAdding(false)} onSaved={() => (setAdding(false), holidays.reload(true))} />}
     </>
+  );
+}
+
+/** Modal to send a message (e.g. document/certificate request) to an employee's notifications before deciding on leave. */
+export function LeaveMessageModal({ leave, onClose, onSent }: { leave: Row; onClose: () => void; onSent: () => void }) {
+  const [message, setMessage] = useState("");
+  const { busy, run } = useAction();
+  const history = useAsync(() => eco.leaveMessages(leave.id).catch(() => []), [leave.id]);
+
+  const send = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!message.trim()) return;
+    const ok = await run(async () => {
+      await eco.messageLeave(leave.id, message.trim());
+      setMessage("");
+      history.reload(true);
+      onSent();
+    }, "Message sent to employee notification");
+    if (ok) onClose();
+  };
+
+  return (
+    <Modal
+      title={`Message · ${leave.employeeName}`}
+      onClose={onClose}
+      footer={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button variant="primary" type="submit" form="leave-message-form" busy={busy} disabled={!message.trim()}>
+            Send message
+          </Button>
+        </>
+      }
+    >
+      <form id="leave-message-form" className="form" onSubmit={send}>
+        <p className="muted small">
+          {inDate(leave.fromDate)} – {inDate(leave.toDate)} · {words(leave.leaveType)}
+          {leave.reason ? ` · ${leave.reason}` : ""}
+        </p>
+        {(history.data ?? []).length > 0 && (
+          <div className="field">
+            <span className="field-label">Previous messages sent</span>
+            <ul className="list">
+              {(history.data ?? []).map((m) => (
+                <li key={m.id} className="list-row">
+                  <div className="list-main">
+                    <div>{m.message}</div>
+                    <div className="cell-sub">{m.title} · {inDateTime(m.createdAt)}</div>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        <Field label="Message to employee" required hint="Sent to the employee's notifications (e.g. ask for medical certificate, guarantee, or supporting document).">
+          {(id) => (
+            <textarea
+              id={id}
+              rows={3}
+              maxLength={500}
+              placeholder="Please upload or share supporting documents / medical certificate for this leave request."
+              value={message}
+              onChange={(e) => setMessage(e.target.value)}
+              autoFocus
+            />
+          )}
+        </Field>
+      </form>
+    </Modal>
   );
 }
 

@@ -1122,6 +1122,16 @@ export const REGISTRY: Registry = {
      "field": "logo",
      "column": "logo",
      "kind": "string"
+    },
+    {
+     "field": "slug",
+     "column": "slug",
+     "kind": "string"
+    },
+    {
+     "field": "customDomain",
+     "column": "custom_domain",
+     "kind": "string"
     }
    ],
    "indexes": [

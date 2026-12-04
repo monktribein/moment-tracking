@@ -11,7 +11,7 @@ import { canActFor, mapHeaders, scopeDistributors, validateImportRow, type Impor
 import type { AssignExecutiveDto, CreateDistributorDto, DistributorQueryDto, UpdateDistributorDto } from "../presentation/distributors.dto";
 
 const COLS = `d.id, d.distributor_code, d.firm_name, d.contact_person, d.mobile, d.alt_mobile, d.email, d.gstin, d.address, d.city, d.state, d.pin,
-  d.assigned_executive_id, ex.name AS executive_name, d.remarks, d.is_active, d.portal_access, d.user_id, d.created_at, d.updated_at`;
+  d.assigned_executive_id, ex.name AS executive_name, d.remarks, d.remarks AS terms_and_conditions, d.is_active, d.portal_access, d.user_id, d.created_at, d.updated_at`;
 const FROM = `leads.distributors d LEFT JOIN leads.employees ex ON ex.id = d.assigned_executive_id`;
 export const MAX_IMPORT_BYTES = 1024 * 1024;
 const MAX_IMPORT_ROWS = 2000;
@@ -39,7 +39,42 @@ export class DistributorsService {
     if (query.active !== undefined) where.eq("d.is_active = ?", query.active);
     if (query.portal !== undefined) where.eq("d.portal_access = ?", query.portal);
     where.search(["d.firm_name", "d.contact_person", "d.mobile", "d.distributor_code", "d.city"], query.search);
-    return paginate(this.sql, { select: COLS, from: FROM, where, sorts: { firmName: "d.firm_name", createdAt: "d.created_at", city: "d.city", distributorCode: "d.distributor_code" }, query, defaultOrder: "asc", tiebreak: "d.id" });
+    const [page, counts, byCity, byExecutive] = await Promise.all([
+      paginate(this.sql, { select: COLS, from: FROM, where, sorts: { firmName: "d.firm_name", createdAt: "d.created_at", city: "d.city", distributorCode: "d.distributor_code" }, query, defaultOrder: "asc", tiebreak: "d.id" }),
+      this.sql.one<{ total: number; active: number; inactive: number; portalOn: number; assigned: number; unassigned: number }>(
+        `SELECT count(*)::int AS total,
+                count(*) FILTER (WHERE d.is_active)::int AS active,
+                count(*) FILTER (WHERE NOT d.is_active)::int AS inactive,
+                count(*) FILTER (WHERE d.portal_access)::int AS portal_on,
+                count(*) FILTER (WHERE d.assigned_executive_id IS NOT NULL)::int AS assigned,
+                count(*) FILTER (WHERE d.assigned_executive_id IS NULL)::int AS unassigned
+           FROM ${FROM} ${where.sql}`,
+        where.params,
+      ),
+      this.sql.all<{ key: string; n: number }>(
+        `SELECT coalesce(nullif(d.city, ''), nullif(d.state, ''), 'Other') AS key, count(*)::int AS n
+           FROM ${FROM} ${where.sql} GROUP BY 1 ORDER BY n DESC, key ASC LIMIT 8`,
+        where.params,
+      ),
+      this.sql.all<{ key: string; n: number }>(
+        `SELECT coalesce(ex.name, 'Unassigned') AS key, count(*)::int AS n
+           FROM ${FROM} ${where.sql} GROUP BY 1 ORDER BY n DESC, key ASC LIMIT 7`,
+        where.params,
+      ),
+    ]);
+    return {
+      ...page,
+      summary: {
+        total: counts?.total ?? page.total,
+        active: counts?.active ?? 0,
+        inactive: counts?.inactive ?? 0,
+        portalOn: counts?.portalOn ?? 0,
+        assigned: counts?.assigned ?? 0,
+        unassigned: counts?.unassigned ?? 0,
+        byCity,
+        byExecutive,
+      },
+    };
   }
 
   /** One distributor the caller is allowed to see (ownership applied), or 404. */
@@ -52,8 +87,8 @@ export class DistributorsService {
   }
 
   /** The distributor an employee is raising work for; employees may only pick distributors they are authorized for. */
-  async forActor(actor: Principal, id: string, db: Db = this.sql): Promise<{ id: string; assignedExecutiveId: string | null; isActive: boolean; mobile: string; firmName: string; userId: string | null }> {
-    const d = await db.one<any>(`SELECT id, assigned_executive_id, is_active, mobile, firm_name, user_id FROM leads.distributors WHERE id = $1 AND company_id = $2`, [id, actor.companyId]);
+  async forActor(actor: Principal, id: string, db: Db = this.sql): Promise<{ id: string; assignedExecutiveId: string | null; createdBy?: string | null; isActive: boolean; mobile: string; firmName: string; userId: string | null }> {
+    const d = await db.one<any>(`SELECT id, assigned_executive_id, created_by, is_active, mobile, firm_name, user_id FROM leads.distributors WHERE id = $1 AND company_id = $2`, [id, actor.companyId]);
     if (!d || !canActFor(actor, d)) throw new NotFoundException("Distributor not found");
     return d;
   }
@@ -74,7 +109,7 @@ export class DistributorsService {
           const row = await db.one<{ id: string }>(
             `INSERT INTO leads.distributors (id, company_id, distributor_code, firm_name, contact_person, mobile, alt_mobile, email, gstin, address, city, state, pin, assigned_executive_id, remarks, created_by)
              VALUES (${NEW_ID}, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) RETURNING id`,
-            [actor.companyId, code, dto.firmName, dto.contactPerson, mobile, dto.altMobile ?? null, dto.email ?? null, dto.gstin ?? null, dto.address ?? null, dto.city ?? null, dto.state ?? null, dto.pin ?? null, dto.assignedExecutiveId ?? null, dto.remarks ?? null, actor.id],
+            [actor.companyId, code, dto.firmName, dto.contactPerson, mobile, dto.altMobile ?? null, dto.email ?? null, dto.gstin ?? null, dto.address ?? null, dto.city ?? null, dto.state ?? null, dto.pin ?? null, dto.assignedExecutiveId ?? null, dto.termsAndConditions ?? dto.remarks ?? null, actor.id],
           );
           if (dto.assignedExecutiveId) await db.exec(`INSERT INTO leads.distributor_assignments (company_id, distributor_id, employee_id, assigned_by, reason) VALUES ($1, $2, $3, $4, 'Initial assignment')`, [actor.companyId, row!.id, dto.assignedExecutiveId, actor.id]);
           const created = await this.get(actor, row!.id, db);
@@ -95,7 +130,7 @@ export class DistributorsService {
           `UPDATE leads.distributors SET firm_name = coalesce($3, firm_name), contact_person = coalesce($4, contact_person), mobile = coalesce($5, mobile), alt_mobile = coalesce($6, alt_mobile),
              email = coalesce($7, email), gstin = coalesce($8, gstin), address = coalesce($9, address), city = coalesce($10, city), state = coalesce($11, state), pin = coalesce($12, pin),
              remarks = coalesce($13, remarks), is_active = coalesce($14, is_active) WHERE id = $1 AND company_id = $2`,
-          [id, actor.companyId, dto.firmName ?? null, dto.contactPerson ?? null, mobile, dto.altMobile ?? null, dto.email ?? null, dto.gstin ?? null, dto.address ?? null, dto.city ?? null, dto.state ?? null, dto.pin ?? null, dto.remarks ?? null, dto.isActive ?? null],
+          [id, actor.companyId, dto.firmName ?? null, dto.contactPerson ?? null, mobile, dto.altMobile ?? null, dto.email ?? null, dto.gstin ?? null, dto.address ?? null, dto.city ?? null, dto.state ?? null, dto.pin ?? null, dto.termsAndConditions ?? dto.remarks ?? null, dto.isActive ?? null],
         );
         // A deactivated distributor cannot sign in to the portal.
         if (dto.isActive === false && before.userId) await this.accounts.setLoginActive(db, before.userId, false);
@@ -204,7 +239,7 @@ export class DistributorsService {
           const row = await db.one<{ id: string }>(
             `INSERT INTO leads.distributors (id, company_id, distributor_code, firm_name, contact_person, mobile, alt_mobile, email, gstin, address, city, state, pin, assigned_executive_id, remarks, created_by)
              VALUES (${NEW_ID}, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) RETURNING id`,
-            [actor.companyId, code, value.firmName, value.contactPerson, value.mobile, value.altMobile ?? null, value.email ?? null, value.gstin ?? null, value.address ?? null, value.city ?? null, value.state ?? null, value.pin ?? null, executiveId ?? null, value.remarks ?? null, actor.id],
+            [actor.companyId, code, value.firmName, value.contactPerson, value.mobile, value.altMobile ?? null, value.email ?? null, value.gstin ?? null, value.address ?? null, value.city ?? null, value.state ?? null, value.pin ?? null, executiveId ?? null, value.termsAndConditions ?? value.remarks ?? null, actor.id],
           );
           if (executiveId) await db.exec(`INSERT INTO leads.distributor_assignments (company_id, distributor_id, employee_id, assigned_by, reason) VALUES ($1, $2, $3, $4, 'CSV import')`, [actor.companyId, row!.id, executiveId, actor.id]);
           await db.exec("RELEASE SAVEPOINT import_row");

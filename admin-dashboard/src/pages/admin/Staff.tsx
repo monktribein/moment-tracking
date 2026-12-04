@@ -1,10 +1,12 @@
 import { useMemo, useState, type FormEvent } from "react";
-import { Copy, KeyRound, Pencil, Plus, Power, RefreshCw, Search, Trash2, Users, Wand2 } from "lucide-react";
+import { BarChart3, ClipboardList, Copy, KeyRound, MapPin, Pencil, PieChart, Plus, Power, RefreshCw, Search, Trash2, UserCheck, Users, Wand2 } from "lucide-react";
 import { adminApi, type StaffInput } from "../../api";
 import { RoleBadge, StaffStatusBadge } from "../../components/badges";
 import { regionKey } from "../../components/LeadForm";
+import { CategoryBars, Donut, ECO_COLORS } from "../../eco/charts";
+import { Kpi, Panel } from "../../eco/widgets";
 import { Button, Empty, ErrorBox, Field, Modal, PageHeader, Pagination, Spinner, Tabs, errorText, useFeedback } from "../../components/ui";
-import { fmtDateTime, generatePassword, place, ROLE_LABELS } from "../../format";
+import { fmtDateTime, generatePassword, place, ROLE_LABELS, roleLabel } from "../../format";
 import { useAsync } from "../../hooks";
 import type { Region, Staff, StaffRole } from "../../types";
 
@@ -46,6 +48,35 @@ export default function StaffPage() {
     const c: Record<string, number> = { all: staff.length };
     for (const s of staff) c[s.role] = (c[s.role] ?? 0) + 1;
     return c;
+  }, [staff]);
+
+  const stats = useMemo(() => {
+    let activeCount = 0;
+    let suspendedCount = 0;
+    let totalLeads = 0;
+    let signedInCount = 0;
+    const byRole = new Map<string, number>();
+    const byDistrict = new Map<string, number>();
+    const districts = new Set<string>();
+    for (const s of staff) {
+      if (s.status === "active") activeCount++;
+      else suspendedCount++;
+      totalLeads += Number(s.leadCount) || 0;
+      if (s.lastLoginAt) signedInCount++;
+      byRole.set(s.role, (byRole.get(s.role) ?? 0) + 1);
+      const d = String(s.district || "Unassigned").trim() || "Unassigned";
+      if (s.district) districts.add(d);
+      byDistrict.set(d, (byDistrict.get(d) ?? 0) + 1);
+    }
+    const roleBars = Array.from(byRole.entries())
+      .map(([k, value]) => ({ key: k, label: roleLabel(k), value }))
+      .sort((a, b) => b.value - a.value)
+      .slice(0, 7);
+    const districtBars = Array.from(byDistrict.entries())
+      .map(([k, value]) => ({ key: k, label: k, value }))
+      .sort((a, b) => b.value - a.value)
+      .slice(0, 7);
+    return { activeCount, suspendedCount, totalLeads, signedInCount, coveredDistricts: districts.size, roleBars, districtBars };
   }, [staff]);
 
   const filtered = useMemo(() => {
@@ -117,7 +148,7 @@ export default function StaffPage() {
   return (
     <>
       <PageHeader
-        title="Staff"
+        title="Field staff"
         subtitle="Field agents, lead executives, supervisors and document verifiers."
         actions={
           <>
@@ -130,6 +161,33 @@ export default function StaffPage() {
           </>
         }
       />
+
+      <div className="kpi-grid kpi-grid-4">
+        <Kpi icon={<Users size={22} />} tone="blue" label="Total staff" value={data.loading && !data.data ? "—" : staff.length} hint={`${counts.field_agent ?? 0} field agents`} />
+        <Kpi icon={<UserCheck size={22} />} tone="green" label="Active accounts" value={data.loading && !data.data ? "—" : stats.activeCount} hint={`${stats.suspendedCount} suspended`} />
+        <Kpi icon={<ClipboardList size={22} />} tone="violet" label="Assigned leads" value={data.loading && !data.data ? "—" : stats.totalLeads} hint={`${stats.signedInCount} signed in`} />
+        <Kpi icon={<MapPin size={22} />} tone="teal" label="Districts covered" value={data.loading && !data.data ? "—" : stats.coveredDistricts} hint={`${regions.length} active regions`} />
+      </div>
+
+      <div className="dash-grid">
+        <Panel title="Staff by role" icon={<BarChart3 size={18} />}>
+          <CategoryBars items={stats.roleBars} />
+        </Panel>
+        <Panel title="Account status" icon={<PieChart size={18} />}>
+          <Donut
+            centerLabel="Staff"
+            center={staff.length}
+            parts={[
+              { key: "active", label: "Active", value: stats.activeCount, color: ECO_COLORS.green },
+              { key: "suspended", label: "Suspended", value: stats.suspendedCount, color: ECO_COLORS.orange },
+            ]}
+            empty="No staff yet."
+          />
+        </Panel>
+        <Panel title="Staff by district" icon={<MapPin size={18} />}>
+          <CategoryBars items={stats.districtBars} />
+        </Panel>
+      </div>
 
       <div className="card">
         <div className="toolbar">

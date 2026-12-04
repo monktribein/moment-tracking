@@ -44,7 +44,7 @@ export class CustomersController {
   @Permissions("customers.manage")
   async list(@Actor() actor: Principal, @Query() query: CustomerQueryDto) {
     const r = await this.customers.listCustomers(actor, query);
-    return paged(r.items, r.page, r.limit, r.total);
+    return { ...paged(r.items, r.page, r.limit, r.total), summary: r.summary };
   }
 }
 

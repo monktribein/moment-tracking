@@ -16,7 +16,7 @@ const mapsUrl = (lat: number, lng: number): string => `https://www.google.com/ma
 
 const COLS = `a.id, a.agent_id, a.agent_name, e.id AS employee_id, e.employee_code, a.date, a.checked_in, a.check_in_time, a.check_in_coords, a.checked_out, a.check_out_time, a.check_out_coords,
   a.total_working_minutes, a.formatted_working_hours, a.distance_km, a.tracked_points, a.status, a.notes, a.updated_at`;
-const FROM = `leads.lead_attendances a LEFT JOIN leads.employees e ON e.user_id = a.agent_id AND e.company_id = a.company_id`;
+const FROM = `leads.lead_attendances a LEFT JOIN leads.employees e ON e.user_id = a.agent_id AND e.company_id = a.company_id LEFT JOIN leads.roles r ON r.id = e.role_id`;
 
 /**
  * Daily attendance for Eco Sor employees. It uses the existing attendance table (one row per
@@ -101,9 +101,19 @@ export class AttendanceService {
     return paginate(this.sql, { select: COLS, from: FROM, where, sorts: { date: "a.date" }, query, tiebreak: "a.id" });
   }
 
-  /** HR / managers: everyone's attendance for a date range. */
+  /** HR and admin see everyone; department managers see their own team (never the other department's staff). */
   list(actor: Principal, query: AttendanceQueryDto) {
     const where = new Where().eq("a.company_id = ?", actor.companyId).eq("a.date >= ?", query.from).eq("a.date <= ?", query.to).eq("e.id = ?", query.employeeId);
+    if (actor.role === "support_manager") {
+      const me = where.param(actor.employeeId ?? "none");
+      where.raw(`(e.id = ${me} OR e.manager_id = ${me} OR r.code = 'field_support') AND coalesce(r.code, a.role, '') NOT IN ('sales_manager', 'tele_sales', 'field_sales')`);
+    } else if (actor.role === "sales_manager") {
+      const me = where.param(actor.employeeId ?? "none");
+      where.raw(`(e.id = ${me} OR e.manager_id = ${me} OR r.code IN ('tele_sales', 'field_sales')) AND coalesce(r.code, a.role, '') NOT IN ('support_manager', 'field_support')`);
+    } else if (actor.role !== "admin" && actor.role !== "hr") {
+      const me = where.param(actor.employeeId ?? "none");
+      where.raw(`(e.id = ${me} OR e.manager_id = ${me})`);
+    }
     where.search(["a.agent_name", "e.employee_code"], query.search);
     return paginate(this.sql, { select: COLS, from: FROM, where, sorts: { date: "a.date", name: "a.agent_name" }, query, tiebreak: "a.id" });
   }

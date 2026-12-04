@@ -11,6 +11,7 @@ import { RouteTrackingService } from "../application/route-tracking.service";
 import { RecordFixesDto, TrackingConsentDto } from "../../lead-collection/presentation/dtos/lead-tracking.dto";
 import {
   AdjustmentDto,
+  ApproveExpenseDto,
   AttendanceCorrectionDto,
   AttendanceMarkDto,
   AttendanceQueryDto,
@@ -23,6 +24,7 @@ import {
   HolidayDto,
   HolidayQueryDto,
   LeaveDecisionDto,
+  LeaveMessageDto,
   LeaveQueryDto,
   LeaveRejectDto,
   PayrollQueryDto,
@@ -172,8 +174,8 @@ export class ExpensesController {
   @Post(":id/approve")
   @HttpCode(200)
   @Permissions("expenses.approve")
-  async approve(@Actor() actor: Principal, @Param() { id }: IdParam) {
-    return ok(await this.hr.approveExpense(actor, id));
+  async approve(@Actor() actor: Principal, @Param() { id }: IdParam, @Body() dto: ApproveExpenseDto) {
+    return ok(await this.hr.approveExpense(actor, id, dto));
   }
 
   @Post(":id/reject")
@@ -221,6 +223,19 @@ export class LeavesController {
   @Permissions("leaves.approve")
   async reject(@Actor() actor: Principal, @Param() { id }: IdParam, @Body() dto: LeaveRejectDto) {
     return ok(await this.hr.rejectLeave(actor, id, dto.note));
+  }
+
+  @Get(":id/messages")
+  @Permissions("leaves.apply", "leaves.approve")
+  async messages(@Actor() actor: Principal, @Param() { id }: IdParam) {
+    return ok(await this.hr.listLeaveMessages(actor, id));
+  }
+
+  @Post(":id/message")
+  @HttpCode(200)
+  @Permissions("leaves.approve")
+  async message(@Actor() actor: Principal, @Param() { id }: IdParam, @Body() dto: LeaveMessageDto) {
+    return ok(await this.hr.messageLeave(actor, id, dto.message));
   }
 }
 

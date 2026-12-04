@@ -49,7 +49,7 @@ export interface UserRow {
 
 /** Why a login or token is refused, or null when the account is in good standing. */
 export function inactiveReason(u: UserRow): string | null {
-  if (!u.roleId || !u.roleCode) return "This account has no Eco Sor role.";
+  if (!u.roleId || !u.roleCode) return "This account has no role assigned.";
   if (u.status !== "active" || !u.isActive) return "This account is deactivated. Contact your administrator.";
   if (u.companyStatus !== "active") return "This company is suspended.";
   if (u.roleActive === false) return "This role is disabled.";

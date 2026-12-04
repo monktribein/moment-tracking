@@ -10,6 +10,8 @@ import { applyDnsServersFromEnvironment } from "./config/environment";
 import { ApiExceptionFilter } from "./common/filters/api-exception.filter";
 import { RequestIdInterceptor } from "./common/interceptors/request-id.interceptor";
 import { configureDatabase } from "./database/database";
+import { SqlService } from "./database/sql/sql.service";
+import { companyDomainOrigins } from "./modules/platform/application/company-domain-origins";
 import {
   devRequestLogMiddleware,
   perfEnabled,
@@ -46,6 +48,8 @@ async function bootstrap(): Promise<void> {
   app.use(helmet());
   app.use(compression());
   if (config.get<boolean>("trustProxy")) app.getHttpAdapter().getInstance().set("trust proxy", 1);
+  // A company's own domain (set by the platform owner) is allowed too, without editing CORS_ORIGINS.
+  const companyDomainAllowed = companyDomainOrigins(app.get(SqlService, { strict: false }));
   app.enableCors({
     origin: (origin: string | undefined, callback: (err: Error | null, allow?: boolean) => void) => {
       // Native apps and server-to-server calls send no Origin header.
@@ -56,7 +60,11 @@ async function bootstrap(): Promise<void> {
         configured.map((o) => o.replace(/\/+$/, "")).includes(normalized) ||
         (!isProduction &&
           (/^http:\/\/localhost:[0-9]+$/.test(normalized) || /^http:\/\/127\.0\.0\.1:[0-9]+$/.test(normalized)));
-      callback(null, allowed);
+      if (allowed) return callback(null, true);
+      companyDomainAllowed(normalized).then(
+        (ok) => callback(null, ok),
+        () => callback(null, false),
+      );
     },
     credentials: true,
     methods: ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],

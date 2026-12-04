@@ -23,6 +23,8 @@ export type WhatsAppEvent = (typeof WHATSAPP_EVENTS)[number];
 export const IN_APP_EVENTS = [
   "job_assigned",
   "visit_assigned",
+  "lead_assigned",
+  "leave_message",
   // Pharma edition: a manager reviewed a DCR or tour plan.
   "pharma_dcr_approved",
   "pharma_dcr_rejected",

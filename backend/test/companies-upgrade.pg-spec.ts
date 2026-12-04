@@ -9,7 +9,7 @@ import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { ValidationPipe, type INestApplication } from "@nestjs/common";
+import { ValidationPipe, VERSION_NEUTRAL, VersioningType, type INestApplication } from "@nestjs/common";
 import { Test } from "@nestjs/testing";
 import { hashSync } from "bcryptjs";
 import request from "supertest";
@@ -128,6 +128,7 @@ describe("Upgrading a database from before companies (real Postgres)", () => {
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
     app = moduleRef.createNestApplication();
     app.setGlobalPrefix("api");
+    app.enableVersioning({ type: VersioningType.URI, defaultVersion: VERSION_NEUTRAL });
     app.useGlobalPipes(new ValidationPipe({ transform: true, whitelist: true, forbidNonWhitelisted: true }));
     app.useGlobalFilters(new ApiExceptionFilter());
     await app.init();
@@ -226,5 +227,58 @@ describe("Upgrading a database from before companies (real Postgres)", () => {
     const me = ok(await http().post("/api/auth/login").send({ email: OLD_ADMIN.email, password: OLD_ADMIN.password }));
     expect(me.body.data.admin.company.name).toBe("First Customer Ltd");
     expect(me.body.data.admin.company.modules).toEqual(["sales", "orders", "service", "hr", "field_tracking"]);
+  });
+
+  it("gives every company a web name for its own sign-in page, kept on rename and editable", async () => {
+    // Migration 0016 made one from the name it had then ("Default company"); the rename above kept it.
+    const owner = ok(await http().post("/api/auth/login").send({ email: OWNER.email, password: OWNER.password }));
+    const asOwner = (req: request.Test) => req.set("Authorization", `Bearer ${owner.body.data.token}`);
+    const [company] = ok(await asOwner(http().get("/api/platform/companies"))).body.data;
+    expect(company.slug).toBe("default-company");
+
+    // The sign-in page reads only the name and logo, by web name or id; nothing for an unknown one.
+    const brand = ok(await http().get("/api/v1/auth/brand/default-company")).body.data;
+    expect(brand).toEqual({ id: DEFAULT_COMPANY, name: "First Customer Ltd", logo: "", slug: "default-company", domain: "" });
+    expect(ok(await http().get(`/api/v1/auth/brand/${DEFAULT_COMPANY}`)).body.data.slug).toBe("default-company");
+    expect((await http().get("/api/v1/auth/brand/no-such-company")).status).toBe(404);
+
+    // A new company gets one from its name, made free with -2 when taken; a dashboard word is refused.
+    const create = (name: string, adminEmail: string, extra: Record<string, unknown> = {}) =>
+      asOwner(http().post("/api/platform/companies")).send({ name, adminName: "Test Admin", adminEmail, adminPassword: "Test-Admin-Pass-1", ...extra });
+    const first = ok(await create("Indopride Pharma", "a1@example.test")).body.data.company;
+    expect(first.slug).toBe("indopride-pharma");
+    const second = ok(await create("Indopride  Pharma!", "a2@example.test")).body.data.company;
+    expect(second.slug).toBe("indopride-pharma-2");
+    expect((await create("Third Co", "a3@example.test", { slug: "leads" })).status).toBe(400);
+    expect((await create("Third Co", "a3@example.test", { slug: "indopride-pharma" })).status).toBe(409);
+
+    // The owner can change it; the new link works and the old one stops.
+    const changed = ok(await asOwner(http().put(`/api/platform/companies/${second.id}`)).send({ slug: "indopride-south" })).body.data;
+    expect(changed.slug).toBe("indopride-south");
+    expect(ok(await http().get("/api/v1/auth/brand/indopride-south")).body.data.id).toBe(second.id);
+    expect((await http().get("/api/v1/auth/brand/indopride-pharma-2")).status).toBe(404);
+  });
+
+  it("lets a company use its own domain: the dashboard there finds the company by it", async () => {
+    const owner = ok(await http().post("/api/auth/login").send({ email: OWNER.email, password: OWNER.password }));
+    const asOwner = (req: request.Test) => req.set("Authorization", `Bearer ${owner.body.data.token}`);
+    const put = (body: Record<string, unknown>) => asOwner(http().put(`/api/platform/companies/${DEFAULT_COMPANY}`)).send(body);
+
+    // A pasted URL is reduced to its domain; "www." is dropped.
+    expect(ok(await put({ customDomain: "https://www.First-Customer.example/login" })).body.data.customDomain).toBe("first-customer.example");
+    const brand = ok(await http().get("/api/v1/auth/brand/first-customer.example")).body.data;
+    expect(brand).toMatchObject({ id: DEFAULT_COMPANY, name: "First Customer Ltd", domain: "first-customer.example" });
+    expect(ok(await http().get("/api/v1/auth/brand/www.first-customer.example")).body.data.id).toBe(DEFAULT_COMPANY);
+    expect((await http().get("/api/v1/auth/brand/unknown-domain.example")).status).toBe(404);
+
+    // Not a domain, a shared hosting address, or another company's domain: refused.
+    expect((await put({ customDomain: "not a domain" })).status).toBe(400);
+    expect((await put({ customDomain: "someone.vercel.app" })).status).toBe(400);
+    const [other] = ok(await asOwner(http().get("/api/platform/companies"))).body.data.filter((c: any) => c.id !== DEFAULT_COMPANY);
+    expect((await asOwner(http().put(`/api/platform/companies/${other.id}`)).send({ customDomain: "first-customer.example" })).status).toBe(409);
+
+    // "" removes it.
+    expect(ok(await put({ customDomain: "" })).body.data.customDomain).toBe("");
+    expect((await http().get("/api/v1/auth/brand/first-customer.example")).status).toBe(404);
   });
 });

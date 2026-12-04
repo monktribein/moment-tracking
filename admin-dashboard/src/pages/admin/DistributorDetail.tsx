@@ -1,16 +1,17 @@
 import { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { ArrowLeft, KeyRound, Pencil, UserRoundCog } from "lucide-react";
+import { ArrowLeft, ClipboardList, KeyRound, Pencil, UserRoundCog } from "lucide-react";
 import { eco, type Row } from "../../eco/api";
 import { can } from "../../eco/access";
-import { inDate, inDateTime } from "../../eco/format";
+import { inDate } from "../../eco/format";
 import { KV, StatusBadge, TempPasswordModal, useAction } from "../../eco/ui";
 import { useViewer } from "../../eco/viewer";
 import { Badge, Button, Empty, ErrorBox, Field, Modal, PageHeader, Spinner, Tabs, useFeedback } from "../../components/ui";
 import { useAsync } from "../../hooks";
 import { DistributorForm, useSalesExecutives } from "./Distributors";
+import { GenerateLeadModal } from "../sales/SalesLeads";
 
-type Tab = "profile" | "visits" | "followups" | "requests";
+type Tab = "profile" | "visits" | "followups";
 
 export default function DistributorDetail() {
   const { id = "" } = useParams();
@@ -20,6 +21,7 @@ export default function DistributorDetail() {
   const [tab, setTab] = useState<Tab>("profile");
   const [editing, setEditing] = useState(false);
   const [assigning, setAssigning] = useState(false);
+  const [generatingLead, setGeneratingLead] = useState(false);
   const [temp, setTemp] = useState<string | null>(null);
   const d = useAsync(() => eco.distributor(id), [id]);
   const history = useAsync(() => eco.distributorHistory(id), [id]);
@@ -56,7 +58,7 @@ export default function DistributorDetail() {
         actions={
           <>
             <Button icon={<ArrowLeft size={16} />} onClick={() => navigate(-1)}>Back</Button>
-            {can(viewer, "purchases.create") && <Button onClick={() => navigate(`/purchase-requests/new?distributor=${id}`)}>Create request</Button>}
+            {can(viewer, "leads.create") && <Button icon={<ClipboardList size={16} />} onClick={() => setGeneratingLead(true)}>Generate lead</Button>}
             {manage && (
               <>
                 <Button icon={<UserRoundCog size={16} />} onClick={() => setAssigning(true)}>Assign executive</Button>
@@ -75,7 +77,6 @@ export default function DistributorDetail() {
             { value: "profile", label: "Profile" },
             { value: "visits", label: "Visits", count: h?.visits?.length },
             { value: "followups", label: "Follow-ups", count: h?.followups?.length },
-            { value: "requests", label: "Requests", count: h?.requests?.length },
           ]}
         />
         <div style={{ marginTop: 14 }}>
@@ -90,7 +91,7 @@ export default function DistributorDetail() {
                 ["Address", [x.address, x.city, x.state, x.pin].filter(Boolean).join(", ")],
                 ["Assigned executive", x.executiveName ?? <Badge>Unassigned</Badge>],
                 ["Portal access", x.portalAccess ? <Badge tone="green">On</Badge> : <Badge>Off</Badge>],
-                ["Remarks", x.remarks],
+                ["Terms and conditions", x.termsAndConditions ?? x.remarks],
                 ["Added", inDate(x.createdAt)],
               ]}
             />
@@ -99,11 +100,12 @@ export default function DistributorDetail() {
           ) : !h ? (
             <Spinner />
           ) : (
-            <HistoryTable tab={tab} rows={h[tab] ?? []} onRequest={(rid) => navigate(`/purchase-requests/${rid}`)} />
+            <HistoryTable tab={tab} rows={h[tab] ?? []} />
           )}
         </div>
       </div>
       {editing && <DistributorForm distributor={x} executives={executives} onClose={() => setEditing(false)} onSaved={(n) => (setEditing(false), d.setData({ ...x, ...n }))} />}
+      {generatingLead && <GenerateLeadModal distributor={x} onClose={() => setGeneratingLead(false)} onSaved={() => (setGeneratingLead(false), navigate("/sales/leads"))} />}
       {assigning && (
         <AssignModal
           executives={executives}
@@ -120,10 +122,9 @@ export default function DistributorDetail() {
   );
 }
 
-function HistoryTable({ tab, rows, onRequest }: { tab: Exclude<Tab, "profile">; rows: Row[]; onRequest: (id: string) => void }) {
+function HistoryTable({ tab, rows }: { tab: Exclude<Tab, "profile">; rows: Row[] }) {
   if (!rows.length) return <Empty title={`No ${tab === "followups" ? "follow-ups" : tab} yet`} />;
-  const head =
-    tab === "visits" ? ["Date", "Purpose", "Employee", "Priority", "Status"] : tab === "followups" ? ["Due", "Source", "Employee", "Notes", "Status"] : ["Request", "Created", "Source", "Items", "Payment", "Status"];
+  const head = tab === "visits" ? ["Date", "Purpose", "Employee", "Priority", "Status"] : ["Due", "Source", "Employee", "Notes", "Status"];
   return (
     <div className="table-wrap">
       <table className="table">
@@ -132,10 +133,8 @@ function HistoryTable({ tab, rows, onRequest }: { tab: Exclude<Tab, "profile">; 
           {rows.map((r) =>
             tab === "visits" ? (
               <tr key={r.id}><td>{inDate(r.visitDate)}</td><td>{r.purpose || "—"}</td><td>{r.employeeName}</td><td><StatusBadge status={r.priority} /></td><td><StatusBadge status={r.status} /></td></tr>
-            ) : tab === "followups" ? (
-              <tr key={r.id}><td>{inDate(r.dueDate)}</td><td><StatusBadge status={r.source} /></td><td>{r.employeeName}</td><td>{r.notes || "—"}</td><td><StatusBadge status={r.status} /></td></tr>
             ) : (
-              <tr key={r.id} className="clickable" onClick={() => onRequest(r.id)}><td className="mono">{r.requestNo}</td><td>{inDateTime(r.createdAt)}</td><td><StatusBadge status={r.source} /></td><td>{r.itemCount}</td><td><StatusBadge status={r.paymentStatus} /></td><td><StatusBadge status={r.status} /></td></tr>
+              <tr key={r.id}><td>{inDate(r.dueDate)}</td><td><StatusBadge status={r.source} /></td><td>{r.employeeName}</td><td>{r.notes || "—"}</td><td><StatusBadge status={r.status} /></td></tr>
             ),
           )}
         </tbody>

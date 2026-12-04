@@ -30,6 +30,18 @@ export const CompanySchema = new Schema(
      * in the dashboard of the company's Super Admins and staff. "" means none.
      */
     logo: { type: String, default: "" },
+    /**
+     * The company's web name, e.g. "indopride-pharma": its own sign-in page is the dashboard
+     * address + /<slug>, showing only the company's name and logo. Made from the name at
+     * creation (see company-slug.ts), unique, and kept when the company is renamed.
+     */
+    slug: { type: String, trim: true, lowercase: true, default: "" },
+    /**
+     * The company's own domain, e.g. "indopride.com": the dashboard opened there is entirely the
+     * company's (its name and logo, only its accounts may sign in). The company points the domain
+     * at the dashboard host; the API allows it as a browser origin. "" means none.
+     */
+    customDomain: { type: String, trim: true, lowercase: true, default: "" },
     createdByAdminId: { type: String, immutable: true, default: "" },
     createdByAdminName: { type: String, immutable: true, default: "" },
   },

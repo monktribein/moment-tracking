@@ -130,8 +130,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signInEco = useCallback(async (identifier: string, password: string): Promise<string> => {
     const result = await eco.login(identifier, password);
-    if (result.user.role === "customer") throw new Error("Customers use the Eco Sor mobile app.");
-    if (result.user.role === "field_support") throw new Error("Field engineers use the Eco Sor mobile app.");
+    if (result.user.role === "customer") throw new Error("Customers use the mobile app.");
+    if (result.user.role === "field_support") throw new Error("Field engineers use the mobile app.");
     setSession({ kind: "eco", token: result.token });
     setState({ status: "eco", user: result.user });
     return landingFor(viewerFromEco(result.user));
@@ -163,7 +163,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           await signInStaff(identifier, password);
           return "/";
         } catch (leadErr) {
-          throw /no Eco Sor role/i.test((ecoErr as Error).message) ? leadErr : ecoErr;
+          throw /no (Eco Sor )?role/i.test((ecoErr as Error).message) ? leadErr : ecoErr;
         }
       }
     },
