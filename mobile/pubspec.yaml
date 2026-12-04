@@ -40,6 +40,9 @@ dependencies:
   intl: ^0.20.3
   url_launcher: ^6.3.3
   provider: ^6.1.5+1
+  firebase_core: ^4.0.0
+  firebase_messaging: ^16.0.0
+  flutter_local_notifications: ^19.0.0
 
 dev_dependencies:
   flutter_test:

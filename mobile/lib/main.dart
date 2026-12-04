@@ -1,3 +1,4 @@
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -6,11 +7,14 @@ import 'api/api_service.dart';
 import 'screens/auth/login_screen.dart';
 import 'screens/field/field_shell.dart';
 import 'services/auth_service.dart';
+import 'services/notification_service.dart';
 import 'services/tracking_service.dart';
 import 'theme/app_theme.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await Firebase.initializeApp();
+  await NotificationService.instance.init();
 
   final apiClient = ApiClient();
   final apiService = ApiService(apiClient);

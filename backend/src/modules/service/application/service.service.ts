@@ -5,6 +5,7 @@ import { type Db, SqlService } from "../../../database/sql/sql.service";
 import { AuditService } from "../../audit/application/audit.service";
 import { assertCanSeeComplaint, complaintDetail, type ComplaintRow, loadComplaint, logComplaintStatus } from "../../customers-complaints/application/complaint-ledger";
 import { type ComplaintAction, nextComplaintStatus } from "../../customers-complaints/domain/complaint-state";
+import { NotificationCenterService } from "../../notifications/application/notification-center.service";
 import { WhatsAppService } from "../../notifications/application/whatsapp.service";
 import type { Principal } from "../../rbac/domain/principal";
 import { can } from "../../rbac/domain/principal";
@@ -25,7 +26,23 @@ export class ServiceService {
     private readonly sql: SqlService,
     private readonly audit: AuditService,
     private readonly whatsapp: WhatsAppService,
+    private readonly center: NotificationCenterService,
   ) {}
+
+  /** Push + in-app notification to the engineer the complaint was (re)assigned to. */
+  private async notifyEngineer(c: ComplaintRow, engineerId: string, scheduledDate: string | null | undefined, reassigned: boolean) {
+    const userId = await this.center.userIdOfEmployee(engineerId);
+    if (!userId) return;
+    await this.center.notifyUsers({
+      companyId: c.companyId,
+      userIds: [userId],
+      event: "task_assigned",
+      title: reassigned ? `Service task reassigned: ${c.complaintNo}` : `New service task: ${c.complaintNo}`,
+      body: [c.customerName, c.category?.replace(/_/g, " "), scheduledDate ? `Visit on ${scheduledDate}` : null].filter(Boolean).join(" · "),
+      entity: "complaint",
+      entityId: c.id,
+    });
+  }
 
   /** Support managers (and admin) act on any complaint; an engineer only on the one assigned to them. */
   private assertEngineerOrManager(actor: Principal, c: ComplaintRow): void {
@@ -86,12 +103,14 @@ export class ServiceService {
   async assign(actor: Principal, id: string, dto: AssignDto) {
     const out = await guarded(() => this.run(actor, id, "assign", dto.note ?? null, (db, c) => this.placeAssignment(db, actor, c, dto, null)));
     await this.notifyCustomer(out.c, "engineer_assigned", "assigned");
+    await this.notifyEngineer(out.c, dto.engineerId, dto.scheduledDate, false);
     return this.detail(actor, id);
   }
 
   async reassign(actor: Principal, id: string, dto: ReassignDto) {
     const out = await guarded(() => this.run(actor, id, "reassign", dto.reason, (db, c) => this.placeAssignment(db, actor, c, dto, dto.reason)));
     await this.notifyCustomer(out.c, "engineer_assigned", "reassigned");
+    await this.notifyEngineer(out.c, dto.engineerId, dto.scheduledDate, true);
     return this.detail(actor, id);
   }
 

@@ -174,6 +174,57 @@ Distributors, purchase requests and payment verification, sales visits, customer
 3. Sign in to the dashboard as the platform owner, rename *Default company*, and add the other
    companies. `SUPER_ADMIN_*` can be removed from the environment.
 
+## Push notifications (Firebase Cloud Messaging)
+
+Every notification goes through `NotificationCenterService`: it writes the history row in
+`leads.notifications` (what the app's notification list shows) and pushes it to every device
+of the user (`leads.device_tokens`). The outcome is recorded on the row: `push_status` =
+`sent` | `failed` | `no_device` | `disabled`. Tokens FCM rejects are deleted at once;
+devices unseen for `TOKEN_STALE_DAYS` are pruned nightly.
+
+Sent automatically:
+
+| Event | When | To |
+|---|---|---|
+| `lead_assigned` | a lead is created with, assigned or reassigned to a field agent | the agent |
+| `task_assigned` | a service complaint is assigned or reassigned to an engineer | the engineer |
+| `leave_approved` / `leave_rejected` | a leave is decided | the employee |
+| `attendance_reminder` | `ATTENDANCE_REMINDER_CRON` (default 09:30 Mon-Sat IST) | active staff with a device who have not checked in (not on company holidays; once a day) |
+| `admin_announcement` | an admin posts an announcement | every active user (or the given roles) |
+| existing WhatsApp events with a user (complaint registered, purchase request updates, ...) | as before | that user |
+
+Endpoints:
+
+| Method | Path | Who |
+|---|---|---|
+| POST / PUT / DELETE | `/api/lead-collection/agent/device-token` | field app (register / refresh with `oldToken` / remove on logout) |
+| GET | `/api/lead-collection/agent/notifications` (`?unread=true&page=&limit=`) | field app history |
+| POST | `/api/lead-collection/agent/notifications/:id/read`, `.../read-all` | field app |
+| POST / GET | `/api/lead-collection/admin/announcements` | console: super_admin, hr, executive |
+| POST / PUT / DELETE | `/api/v1/notifications/device-token` | Eco Sor apps (staff, distributor, customer logins) |
+| POST / GET | `/api/v1/notifications/announcements` | Eco Sor company admin |
+
+### Deploying push on Render
+
+1. Firebase console (the project the Android app's `google-services.json` comes from) >
+   Project settings > Service accounts > **Generate new private key**. Keep the file off git.
+2. Render > the API service > Environment: add `FIREBASE_SERVICE_ACCOUNT_JSON` = the file's
+   contents base64-encoded (`base64 -w0 key.json`; on Windows PowerShell:
+   `[Convert]::ToBase64String([IO.File]::ReadAllBytes("key.json"))`). Raw one-line JSON also works.
+   Optional: `ATTENDANCE_REMINDER_CRON`, `ATTENDANCE_REMINDER_ENABLED`, `PUSH_ENABLED`, `TOKEN_STALE_DAYS`.
+3. Apply the migration to the production database **before** the new code serves traffic:
+   `npm run db:migrate` (applies `0012_push_notifications.sql`), either from a machine with
+   `SUPABASE_MIGRATION_URL` set, or as part of the Render build command:
+   `npm ci && npm run build && npm run db:migrate`.
+4. Deploy. The log must show `Firebase Admin ready (project <id>)` and
+   `Attendance reminder scheduled`. Without credentials it logs a warning and push stays off.
+5. Check: sign in on the app, then `SELECT user_id, platform, last_seen_at FROM leads.device_tokens`
+   shows the device; post an announcement from the console and the phone shows it;
+   `SELECT event, push_status, push_error FROM leads.notifications ORDER BY created_at DESC LIMIT 5`.
+
+On the free Render plan the service sleeps when idle, so the 09:30 reminder only runs if the
+service is awake: use a paid instance (or an external ping) for reliable reminders.
+
 ## Changing the database layout
 
 Edit the model schema, then `npm run db:generate -- <name>` (writes the next

@@ -8,6 +8,7 @@ import { leadCollectionConfig } from "./config/lead-collection.config";
 import { LeadDatabaseModule } from "./infrastructure/lead-database.module";
 import { LeadAdminController } from "./presentation/lead-admin.controller";
 import { LeadAgentController } from "./presentation/lead-agent.controller";
+import { LeadAgentNotificationsController } from "./presentation/lead-agent-notifications.controller";
 import { LeadAuthController } from "./presentation/lead-auth.controller";
 import { LeadSupervisorController } from "./presentation/lead-supervisor.controller";
 import { LeadUploadController } from "./presentation/lead-upload.controller";
@@ -45,6 +46,7 @@ import { LeadAutoCheckoutService } from "./application/lead-auto-checkout.servic
   controllers: [
     LeadAuthController,
     LeadAgentController,
+    LeadAgentNotificationsController,
     LeadAdminController,
     LeadSupervisorController,
     LeadUploadController,

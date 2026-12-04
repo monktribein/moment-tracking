@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../api/api_service.dart';
 import '../models/user.dart';
+import 'notification_service.dart';
 
 class AuthService extends ChangeNotifier {
   final ApiService apiService;
@@ -44,6 +45,7 @@ class AuthService extends ChangeNotifier {
         if (data['kind']?.toString() == 'field') {
           _session = UserSession.fromFieldJson(data, token);
           apiService.setToken(token);
+          NotificationService.instance.attachUser(apiService);
         } else {
           // A Super Admin login saved by an older version: the app is now for
           // field staff only, so sign it out.
@@ -66,6 +68,7 @@ class AuthService extends ChangeNotifier {
 
     _session = session;
     apiService.setToken(token);
+    NotificationService.instance.attachUser(apiService);
 
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('auth_token', token);
@@ -92,6 +95,9 @@ class AuthService extends ChangeNotifier {
 
   Future<void> logout({String? reason}) async {
     _signOutReason = reason;
+    // Remove this device's push token while the sign-in is still valid. An
+    // expired session (reason set) can no longer authenticate, so skip the call.
+    await NotificationService.instance.detachUser(callBackend: reason == null);
     _session = null;
     apiService.setToken(null);
 

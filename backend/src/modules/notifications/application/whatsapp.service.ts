@@ -1,6 +1,7 @@
 import { Injectable, Logger } from "@nestjs/common";
 import { Cron, CronExpression } from "@nestjs/schedule";
 import { SqlService } from "../../../database/sql/sql.service";
+import { NotificationCenterService } from "./notification-center.service";
 import { createProvider, whatsappEnv } from "../infrastructure/whatsapp-providers";
 import type { WhatsAppEvent, WhatsAppProvider } from "../domain/whatsapp.types";
 
@@ -39,7 +40,10 @@ export class WhatsAppService {
   private readonly language = process.env.WHATSAPP_LANGUAGE ?? "en";
   private retrying = false;
 
-  constructor(private readonly sql: SqlService) {
+  constructor(
+    private readonly sql: SqlService,
+    private readonly center: NotificationCenterService,
+  ) {
     if (this.env.provider !== "log" && !this.env.apiKey) this.logger.error(`WHATSAPP_PROVIDER=${this.env.provider} but WHATSAPP_API_KEY is empty: every message will fail.`);
   }
 
@@ -52,18 +56,23 @@ export class WhatsAppService {
   }
 
   /**
-   * Records the message in whatsapp_logs, sends it and updates the row with the
+   * Creates the in-app notification (and push) for userId, records the message in whatsapp_logs, sends it and updates the row with the
    * outcome. Never throws: a failed message must not fail the business action
    * that triggered it (the retry job picks failures up).
    */
   async notify(input: NotifyInput): Promise<{ status: "sent" | "failed" | "skipped"; logId?: string }> {
     try {
-      if (input.userId)
-        await this.sql.exec(
-          `INSERT INTO leads.notifications (company_id, user_id, event, title, body, data, channel, sent_at)
-           VALUES ($1, $2, $3, $4, $5, $6::jsonb, 'in_app', now())`,
-          [input.companyId, input.userId, input.event, input.title ?? input.event.replace(/_/g, " "), input.body ?? "", JSON.stringify({ entity: input.entity ?? null, entityId: input.entityId ?? null })],
-        );
+      // History row + push to the user's devices (never for one-time codes).
+      if (input.userId && !input.otp)
+        await this.center.notifyUsers({
+          companyId: input.companyId,
+          userIds: [input.userId],
+          event: input.event,
+          title: input.title ?? input.event.replace(/_/g, " "),
+          body: input.body ?? "",
+          entity: input.entity ?? null,
+          entityId: input.entityId ?? null,
+        });
       const mobile = tenDigits(input.mobile);
       if (!mobile) return { status: "skipped" };
       const template = this.templateFor(input.event);
