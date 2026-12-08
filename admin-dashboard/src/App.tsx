@@ -14,6 +14,7 @@ import {
 import { useAuth } from "./auth";
 import { COMPANY_DOMAIN, applyDocumentBrand, domainBrand, rememberBrand, storedBrand } from "./brand";
 import { Layout, type NavItem } from "./components/Layout";
+import { CompanySwitcher } from "./components/CompanySwitcher";
 import { Spinner } from "./components/ui";
 import { place, roleLabel } from "./format";
 import Login from "./pages/Login";
@@ -162,6 +163,7 @@ export default function App() {
       <Layout
         notifications
         company={state.admin.company}
+        companySwitcher={<CompanySwitcher admin={state.admin} />}
         // The company Super Admin runs both: Eco Sor operations and the existing field tracking pages.
         nav={ecoNav(viewer, fieldNav.map((n, i) => ({ ...n, section: n.to === "/account" ? "Account" : i === 0 ? "Field tracking" : undefined })))}
         userName={state.admin.name || state.admin.email}

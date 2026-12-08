@@ -31,6 +31,7 @@ export interface RejectedFix {
     | "null_island"
     | "inaccurate"
     | "impossible_speed"
+    | "spike"
     | "not_moved"
     | "out_of_order";
 }
@@ -110,9 +111,74 @@ const round = (value: number, places = 2): number => {
  * so a rejected point never becomes the baseline for the next comparison.
  * `previous` lets a batch continue from what is already stored for the day.
  */
+/** A fix's own accuracy radius in metres, or 0 when the phone did not report one. */
+const accuracyOf = (fix: { accuracy?: number | null }): number =>
+  typeof fix.accuracy === "number" && Number.isFinite(fix.accuracy) && fix.accuracy > 0
+    ? fix.accuracy
+    : 0;
+
+/**
+ * How far apart two fixes must be before it counts as movement: at least
+ * `minMovementMetres`, and at least the wider of their accuracy radii, since
+ * two readings of the same spot can land that far apart.
+ */
+const movementThreshold = (
+  a: { accuracy?: number | null },
+  b: { accuracy?: number | null },
+): number => Math.max(LEAD_TRACKING.minMovementMetres, accuracyOf(a) + accuracyOf(b));
+
+type Baseline = { lat: number; lng: number; recordedAt: Date; accuracy?: number | null };
+
+/**
+ * Drops spikes: a fix that jumps away from the previous one while the next one
+ * comes straight back. Each removal re-measures the following fix from the
+ * one before the spike. `previous` is the stored fix a batch continues from.
+ */
+const removeSpikes = (
+  accepted: AcceptedFix[],
+  previous: Baseline | null,
+): { kept: AcceptedFix[]; spikes: RejectedFix[] } => {
+  const kept: AcceptedFix[] = [];
+  const spikes: RejectedFix[] = [];
+  let before: Baseline | null = previous;
+  for (let i = 0; i < accepted.length; i++) {
+    const fix = accepted[i];
+    const next = accepted[i + 1];
+    if (before && next) {
+      const out = metresBetween(before.lat, before.lng, fix.lat, fix.lng);
+      const back = metresBetween(fix.lat, fix.lng, next.lat, next.lng);
+      const direct = metresBetween(before.lat, before.lng, next.lat, next.lng);
+      const quick =
+        minutesBetween(before.recordedAt, next.recordedAt) <= LEAD_TRACKING.spikeWindowMinutes;
+      // Far out and far back, much longer than going direct: either an extreme detour, or a
+      // clear one on a fix less accurate than both neighbours (a real turn has a good GPS fix).
+      const detour = out + back;
+      const worseThanNeighbours = accuracyOf(fix) > Math.max(accuracyOf(before), accuracyOf(next));
+      if (
+        quick &&
+        Math.min(out, back) >= LEAD_TRACKING.spikeMinLegMetres &&
+        (detour > LEAD_TRACKING.spikeDetourRatio * direct ||
+          (worseThanNeighbours && detour > LEAD_TRACKING.spikeDetourRatioWhenInaccurate * direct))
+      ) {
+        spikes.push({ recordedAt: fix.recordedAt, reason: "spike" });
+        continue;
+      }
+    }
+    if (before) {
+      // Re-measured from the fix actually kept before it (a spike may have been dropped in between).
+      const metres = metresBetween(before.lat, before.lng, fix.lat, fix.lng);
+      kept.push({ ...fix, metresFromPrevious: metres >= movementThreshold(before, fix) ? metres : 0 });
+    } else {
+      kept.push(fix);
+    }
+    before = fix;
+  }
+  return { kept, spikes };
+};
+
 export const filterFixes = (
   fixes: RawFix[],
-  previous?: { lat: number; lng: number; recordedAt: Date } | null,
+  previous?: Baseline | null,
 ): { accepted: AcceptedFix[]; rejected: RejectedFix[] } => {
   const accepted: AcceptedFix[] = [];
   const rejected: RejectedFix[] = [];
@@ -121,7 +187,7 @@ export const filterFixes = (
     (a, b) => a.recordedAt.getTime() - b.recordedAt.getTime(),
   );
 
-  let last = previous ?? null;
+  let last: Baseline | null = previous ?? null;
 
   for (const fix of ordered) {
     if (!isPlottable(fix)) {
@@ -144,7 +210,7 @@ export const filterFixes = (
 
     if (!last) {
       accepted.push({ ...fix, metresFromPrevious: 0 });
-      last = { lat: fix.lat, lng: fix.lng, recordedAt: fix.recordedAt };
+      last = { lat: fix.lat, lng: fix.lng, recordedAt: fix.recordedAt, accuracy: fix.accuracy };
       continue;
     }
 
@@ -164,11 +230,12 @@ export const filterFixes = (
 
     // Standing still still produces fixes. They add no distance, so the day's
     // total is distance travelled rather than accumulated jitter; one every
-    // few minutes is kept to show the agent was still there.
-    if (metres < LEAD_TRACKING.minMovementMetres) {
+    // few minutes is kept to show the agent was still there. "Still" allows
+    // for the fixes' own accuracy: indoors a phone drifts 20-50 m between reads.
+    if (metres < movementThreshold(last, fix)) {
       if (elapsedMinutes >= LEAD_TRACKING.stillFixMinutes) {
         accepted.push({ ...fix, metresFromPrevious: 0 });
-        last = { lat: fix.lat, lng: fix.lng, recordedAt: fix.recordedAt };
+        last = { lat: fix.lat, lng: fix.lng, recordedAt: fix.recordedAt, accuracy: fix.accuracy };
         continue;
       }
       rejected.push({ recordedAt: fix.recordedAt, reason: "not_moved" });
@@ -176,10 +243,14 @@ export const filterFixes = (
     }
 
     accepted.push({ ...fix, metresFromPrevious: metres });
-    last = { lat: fix.lat, lng: fix.lng, recordedAt: fix.recordedAt };
+    last = { lat: fix.lat, lng: fix.lng, recordedAt: fix.recordedAt, accuracy: fix.accuracy };
   }
 
-  return { accepted, rejected };
+  const { kept, spikes } = removeSpikes(accepted, previous ?? null);
+  return {
+    accepted: kept,
+    rejected: [...rejected, ...spikes].sort((a, b) => a.recordedAt.getTime() - b.recordedAt.getTime()),
+  };
 };
 
 export interface StoredFix {

@@ -24,9 +24,16 @@ export class CreateCompanyDto {
   @IsOptional() @Transform(trim) @IsString() @MaxLength(20) contactPhone?: string;
   @IsOptional() @Transform(trim) @IsString() @MaxLength(1000) notes?: string;
 
-  /** The company's Super Admin: signs in to the dashboard with this email. */
-  @Transform(trim) @IsString() @MinLength(2) @MaxLength(120) adminName!: string;
-  @Transform(trim) @IsEmail() @MaxLength(160) adminEmail!: string;
+  /**
+   * An existing Super Admin (of another company) who runs this company too: they switch between
+   * their companies from their dashboard. Leave out to create a new Super Admin from adminName,
+   * adminEmail and adminPassword instead.
+   */
+  @IsOptional() @IsString() @MaxLength(64) existingAdminId?: string;
+
+  /** The company's new Super Admin: signs in to the dashboard with this email. Not with existingAdminId. */
+  @ValidateIf((o) => !o.existingAdminId) @Transform(trim) @IsString() @MinLength(2) @MaxLength(120) adminName?: string;
+  @ValidateIf((o) => !o.existingAdminId) @Transform(trim) @IsEmail() @MaxLength(160) adminEmail?: string;
   /** Leave out to have a strong temporary password generated (returned once). */
   @IsOptional() @IsString() @MinLength(10) @MaxLength(128) adminPassword?: string;
 
@@ -89,6 +96,11 @@ export class CreateCompanyAdminDto {
   @Transform(trim) @IsString() @MinLength(2) @MaxLength(120) name!: string;
   @Transform(trim) @IsEmail() @MaxLength(160) email!: string;
   @IsOptional() @IsString() @MinLength(10) @MaxLength(128) password?: string;
+}
+
+/** Gives an existing Super Admin (of another company) this company too. */
+export class LinkCompanyAdminDto {
+  @IsString() @MinLength(1) @MaxLength(64) adminId!: string;
 }
 
 export class UpdateCompanyAdminDto {

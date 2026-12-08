@@ -124,6 +124,22 @@ describe("Eco Sor API (real Postgres)", () => {
     expect(me.permissions).toContain("*");
   });
 
+  it("a Super Admin with two companies switches; the new token works only in the chosen company", async () => {
+    const OTHER = "0000000000000000000000c2";
+    await db.query(`INSERT INTO leads.companies (id, name, status, created_at, updated_at) VALUES ($1, 'Second Test Co', 'active', now(), now())`, [OTHER]);
+    await db.query(`UPDATE leads.admin_users SET extra_company_ids = ARRAY[$2] WHERE id = $1`, [ADMIN.id, OTHER]);
+    const switched = await request(app.getHttpServer()).post("/api/auth/switch-company").set("Authorization", `Bearer ${tokens.admin}`).send({ companyId: OTHER });
+    expect(switched.status).toBe(200);
+    const other = switched.body.data.token as string;
+    const meOther = await request(app.getHttpServer()).get("/api/v1/auth/me").set("Authorization", `Bearer ${other}`);
+    expect(meOther.body.data).toMatchObject({ companyId: OTHER, company: { id: OTHER, name: "Second Test Co" } });
+    expect(data(await api("get", "/auth/me", "admin")).companyId).toBe(COMPANY);
+    // Taken away again: the token for it stops working, the home-company one does not.
+    await db.query(`UPDATE leads.admin_users SET extra_company_ids = '{}' WHERE id = $1`, [ADMIN.id]);
+    expect((await request(app.getHttpServer()).get("/api/v1/auth/me").set("Authorization", `Bearer ${other}`)).status).toBe(401);
+    expect((await api("get", "/auth/me", "admin")).status).toBe(200);
+  });
+
   it("rejects calls without a token, and an Eco token on the console routes", async () => {
     expect((await api("get", "/employees")).status).toBe(401);
     expect((await api("get", "/audit-logs")).status).toBe(401);
@@ -190,6 +206,18 @@ describe("Eco Sor API (real Postgres)", () => {
     const fake = await api("post", `/products/${ids.inv}/image`, "admin").attach("file", GIF, { filename: "pic.png", contentType: "image/png" });
     expect(fake.status).toBe(400);
     expect(fake.body.message).toMatch(/JPG and PNG/);
+  });
+
+  it("products carry an optional price: set on create, kept, changed, cleared, refused when invalid", async () => {
+    const p = data(await api("post", "/products", "admin").send({ category: "battery", name: "Priced 100Ah", model: "P100", sku: "ECO-PRICE-1", price: 12500.5 }));
+    expect(p.price).toBe(12500.5);
+    expect(data(await api("get", `/products/${ids.inv}`, "admin")).price).toBeNull();
+    expect(data(await api("patch", `/products/${p.id}`, "admin").send({ name: "Priced 100Ah v2" })).price).toBe(12500.5); // left out = kept
+    expect(data(await api("patch", `/products/${p.id}`, "admin").send({ price: 9999 })).price).toBe(9999);
+    expect((await api("patch", `/products/${p.id}`, "admin").send({ price: -1 })).status).toBe(400);
+    expect((await api("patch", `/products/${p.id}`, "admin").send({ price: 1.234 })).status).toBe(400);
+    expect(data(await api("patch", `/products/${p.id}`, "admin").send({ price: null })).price).toBeNull();
+    data(await api("patch", `/products/${p.id}/active`, "admin").send({ isActive: false }));
   });
 
   // ------------------------------------------------------------- distributors
@@ -475,11 +503,28 @@ describe("Eco Sor API (real Postgres)", () => {
     const timeline = closed.timeline.map((t: any) => t.to ?? t.type);
     expect(timeline).toEqual(expect.arrayContaining(["open", "assigned", "in_progress", "pending", "resolved", "closed", "service_report", "engineer_check_in"]));
     expect(closed.timeline.at(-1).to).toBe("closed");
+
+    // The customer reviews the closed service: a few lines and 1-5 stars, visible to support and the engineer.
+    expect((await api("post", `/complaints/${complaintId}/feedback`, "eng").send({ rating: 5 })).status).toBe(403);
+    expect((await api("post", `/complaints/${complaintId}/feedback`, "cust").send({ rating: 6 })).status).toBe(400);
+    expect((await api("post", `/complaints/${complaintId}/feedback`, "cust").send({ rating: 0 })).status).toBe(400);
+    const review = "The engineer came on time.\nHe found the loose wire and fixed it.\nExplained the error code too.\nVery polite.";
+    const reviewed = data(await api("post", `/complaints/${complaintId}/feedback`, "cust").send({ rating: 4, comment: review }));
+    expect(reviewed).toMatchObject({ feedbackRating: 4, feedbackComment: review });
+    expect(reviewed.feedbackAt).toBeTruthy();
+    expect(data(await api("get", `/complaints/${complaintId}`, "admin"))).toMatchObject({ feedbackRating: 4, feedbackComment: review });
+    expect(data(await api("get", `/complaints/${complaintId}`, "eng")).feedbackRating).toBe(4);
+    expect(data(await api("get", "/complaints?limit=50", "admin")).find((x: any) => x.id === complaintId).feedbackRating).toBe(4);
+    // Saving again changes it.
+    expect(data(await api("post", `/complaints/${complaintId}/feedback`, "cust").send({ rating: 5 })).feedbackRating).toBe(5);
   });
 
   it("OTP limits: three sends an hour and a reopened complaint needs a new one", async () => {
     const reopened = data(await api("post", `/complaints/${complaintId}/reopen`, "cust").send({ reason: "The error is back" }));
     expect(reopened).toMatchObject({ status: "reopened", reopenCount: 1 });
+    // Reviews are for closed services only; the earlier review stays on the complaint.
+    expect((await api("post", `/complaints/${complaintId}/feedback`, "cust").send({ rating: 1 })).status).toBe(409);
+    expect(reopened.feedbackRating).toBe(5);
     data(await api("post", `/complaints/${complaintId}/assign`, "sup").send({ engineerId: ids.eng }));
     data(await api("post", `/complaints/${complaintId}/check-in`, "eng").send({ lat: 26.91, lng: 75.78 }));
     data(await api("post", `/complaints/${complaintId}/service-report`, "eng").send({ diagnosis: "Loose wire", actionTaken: "Fixed", outcome: "resolved" }));

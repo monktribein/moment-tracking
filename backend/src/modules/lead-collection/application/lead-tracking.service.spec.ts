@@ -448,7 +448,7 @@ describe("LeadTrackingService shifts", () => {
 
     // Once corrected, viewing it again writes nothing.
     attendance.updateOne.mockClear();
-    await service.withShiftDistances(AGENT_ID, [{ ...shift, distanceKm: row.distanceKm }]);
+    await service.withShiftDistances(AGENT_ID, [{ ...shift, distanceKm: row.distanceKm, distanceMeasuredAt: update.$set.distanceMeasuredAt, distanceSource: update.$set.distanceSource }]);
     expect(attendance.updateOne).not.toHaveBeenCalled();
   });
 
@@ -576,12 +576,25 @@ describe("LeadTrackingService saved shift distance", () => {
     const { service, pings } = build({ storedFixes: [] });
 
     const [row] = await service.withShiftDistances(AGENT_ID, [
-      { ...finished, distanceKm: 12.5, trackedPoints: 240 },
+      { ...finished, distanceKm: 12.5, trackedPoints: 240, distanceMeasuredAt: new Date() },
     ]);
 
     expect(row.distanceKm).toBe(12.5);
     expect(row.trackedPoints).toBe(240);
     expect(pings.find).not.toHaveBeenCalled();
+  });
+
+  it("measures again a total saved under the old distance rules while its points are kept", async () => {
+    const { service, attendance } = build({ storedFixes: [] });
+
+    const [row] = await service.withShiftDistances(AGENT_ID, [
+      { ...finished, distanceKm: 12.5, trackedPoints: 240, distanceMeasuredAt: new Date("2026-12-01T00:00:00Z") },
+    ]);
+
+    // Only the check-in and check-out points are left: ~3.3 km, not the inflated 12.5.
+    expect(row.distanceKm).toBeCloseTo(3.34, 1);
+    const [, update] = attendance.updateOne.mock.calls.at(-1);
+    expect(update.$set.distanceKm).toBeCloseTo(3.34, 1);
   });
 
   it("saves the distance when the shift is measured at check-out", async () => {

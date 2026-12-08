@@ -15,7 +15,7 @@ import {
   LEAD_MODEL,
   LEAD_USER_MODEL,
 } from "../../lead-collection/domain/lead-collection.constants";
-import { ADMIN_USER_MODEL, SUPER_ADMIN_ROLE } from "../../super-admin/domain/super-admin.constants";
+import { ADMIN_USER_MODEL, SUPER_ADMIN_ROLE, adminCompanyIds } from "../../super-admin/domain/super-admin.constants";
 import { COMPANY_MODEL } from "../domain/platform.constants";
 import { slugFromName, slugProblem } from "../domain/company-slug";
 import { domainProblem, normalizeDomain } from "../domain/company-domain";
@@ -71,9 +71,17 @@ export interface CompanyAdminView {
   email: string;
   role: string;
   status: string;
+  /** Their home company (the one they were created for). */
   companyId: string;
+  /** Every company they run: the home company first, then the ones the platform owner added. */
+  companyIds: string[];
   lastLoginAt: Date | null;
   createdAt?: Date;
+}
+
+/** A Super Admin as the "existing Super Admin" picker shows them, with the names of their companies. */
+export interface SuperAdminChoice extends CompanyAdminView {
+  companies: { id: string; name: string }[];
 }
 
 /**
@@ -109,7 +117,7 @@ export class PlatformService {
 
   private async counts(companyId: string): Promise<CompanyCounts> {
     const [superAdmins, staff, activeStaff, leads] = await Promise.all([
-      this.admins.countDocuments({ companyId, role: SUPER_ADMIN_ROLE }),
+      this.admins.countDocuments(PlatformService.adminsOf(companyId)),
       this.staff.countDocuments({ companyId }),
       this.staff.countDocuments({ companyId, status: "active" }),
       this.leads.countDocuments({ companyId }),
@@ -147,6 +155,7 @@ export class PlatformService {
       role: row.role,
       status: row.status,
       companyId: String(row.companyId ?? ""),
+      companyIds: adminCompanyIds(row),
       lastLoginAt: row.lastLoginAt ?? null,
       createdAt: row.createdAt,
     };
@@ -226,10 +235,16 @@ export class PlatformService {
     if (problem) throw new BadRequestException(problem);
   }
 
+  /** The filter for every Super Admin who runs a company: it is their home company or one added later. */
+  private static adminsOf(companyId: string): Record<string, unknown> {
+    return { role: SUPER_ADMIN_ROLE, $or: [{ companyId }, { extraCompanyIds: companyId }] };
+  }
+
   /** Signs out every Super Admin and staff member of a company (their tokenVersion + 1). */
   private async signOutCompany(companyId: string): Promise<void> {
     await Promise.all([
       this.admins.updateMany({ companyId }, { $inc: { tokenVersion: 1 } }),
+      this.admins.updateMany({ extraCompanyIds: companyId }, { $inc: { tokenVersion: 1 } }),
       this.staff.updateMany({ companyId }, { $inc: { tokenVersion: 1 } }),
     ]);
   }
@@ -257,7 +272,7 @@ export class PlatformService {
       row = (await this.companies.findOneAndUpdate({ _id: row._id }, { $set: { slug } }, { new: true }).lean<any>()) ?? row;
     }
     const admins = await this.admins
-      .find({ companyId: String(row._id), role: SUPER_ADMIN_ROLE })
+      .find(PlatformService.adminsOf(String(row._id)))
       .sort({ createdAt: 1 })
       .lean<any[]>();
     return { ...(await this.companyView(row)), admins: admins.map((a) => this.adminView(a)) };
@@ -268,16 +283,17 @@ export class PlatformService {
     dto: CreateCompanyDto,
     actor: PlatformActor,
   ): Promise<{ company: CompanyView; admin: CompanyAdminView; temporaryPassword?: string }> {
+    const existingAdmin = dto.existingAdminId ? await this.adminRow(dto.existingAdminId) : null;
     const adminEmail = PlatformService.email(dto.adminEmail);
     const industry = industryOf(dto.industry);
     PlatformService.assertModulesFit(dto.modules, industry);
     await this.assertNameFree(dto.name);
-    await this.assertEmailFree(adminEmail);
+    if (!existingAdmin) await this.assertEmailFree(adminEmail);
     const slug = await this.pickSlug(dto.slug || undefined, dto.name);
     const customDomain = dto.customDomain ? await this.pickDomain(dto.customDomain) : "";
 
-    const temporaryPassword = dto.adminPassword ? undefined : generateTemporaryPassword();
-    const passwordHash = await hash(dto.adminPassword ?? temporaryPassword!, this.rounds);
+    const temporaryPassword = existingAdmin || dto.adminPassword ? undefined : generateTemporaryPassword();
+    const passwordHash = existingAdmin ? "" : await hash(dto.adminPassword ?? temporaryPassword!, this.rounds);
 
     const company = await this.companies.create({
       name: dto.name.trim(),
@@ -294,10 +310,22 @@ export class PlatformService {
       createdByAdminId: actor.id,
       createdByAdminName: actor.name,
     });
+    if (existingAdmin) {
+      // The Super Admin keeps their sign-in and gets this company in their company switcher.
+      const admin = await this.admins
+        .findOneAndUpdate({ _id: existingAdmin._id, role: SUPER_ADMIN_ROLE }, { $addToSet: { extraCompanyIds: String(company._id) } }, { new: true })
+        .lean<any>();
+      if (!admin) {
+        await this.companies.deleteOne({ _id: company._id }).catch(() => undefined);
+        throw new NotFoundException("Super Admin not found");
+      }
+      return { company: await this.companyView(company.toObject ? company.toObject() : company), admin: this.adminView(admin) };
+    }
+
     let admin: any;
     try {
       admin = await this.admins.create({
-        name: dto.adminName.trim(),
+        name: String(dto.adminName ?? "").trim(),
         email: adminEmail,
         passwordHash,
         role: SUPER_ADMIN_ROLE,
@@ -357,6 +385,53 @@ export class PlatformService {
   }
 
   // ── A company's Super Admins ─────────────────────────────────────────────
+
+  /** Every Super Admin, with their companies' names: for "give this company to an existing Super Admin". */
+  async listSuperAdmins(): Promise<SuperAdminChoice[]> {
+    const [rows, companies] = await Promise.all([
+      this.admins.find({ role: SUPER_ADMIN_ROLE }).sort({ name: 1 }).lean<any[]>(),
+      this.companies.find({}).select("name").lean<any[]>(),
+    ]);
+    const names = new Map(companies.map((c) => [String(c._id), String(c.name)]));
+    return rows.map((row) => {
+      const view = this.adminView(row);
+      return { ...view, companies: view.companyIds.filter((id) => names.has(id)).map((id) => ({ id, name: names.get(id)! })) };
+    });
+  }
+
+  /** Gives an existing Super Admin (of another company) this company too; they switch to it from their dashboard. */
+  async linkAdmin(companyId: string, adminId: string): Promise<CompanyAdminView> {
+    const company = await this.companyRow(companyId);
+    const existing = await this.adminRow(adminId);
+    if (adminCompanyIds(existing).includes(String(company._id)))
+      throw new ConflictException("This Super Admin already runs this company");
+    const row = await this.admins
+      .findOneAndUpdate({ _id: existing._id, role: SUPER_ADMIN_ROLE }, { $addToSet: { extraCompanyIds: String(company._id) } }, { new: true })
+      .lean<any>();
+    if (!row) throw new NotFoundException("Super Admin not found");
+    return this.adminView(row);
+  }
+
+  /**
+   * Takes a company added later away from a Super Admin (never their home company). Their
+   * sessions end, so no open dashboard keeps working in it.
+   */
+  async unlinkAdmin(companyId: string, adminId: string): Promise<CompanyAdminView> {
+    const existing = await this.adminRow(adminId);
+    if (String(existing.companyId ?? "") === companyId)
+      throw new BadRequestException("This is the Super Admin's own company. Suspend the account instead.");
+    if (!(existing.extraCompanyIds ?? []).includes(companyId))
+      throw new NotFoundException("This Super Admin does not run this company");
+    const row = await this.admins
+      .findOneAndUpdate(
+        { _id: existing._id, role: SUPER_ADMIN_ROLE },
+        { $pull: { extraCompanyIds: companyId }, $inc: { tokenVersion: 1 } },
+        { new: true },
+      )
+      .lean<any>();
+    if (!row) throw new NotFoundException("Super Admin not found");
+    return this.adminView(row);
+  }
 
   async addAdmin(
     companyId: string,

@@ -8,6 +8,7 @@ import { readFix } from "../../sales/domain/visit-state";
 import { NEW_ID } from "../../users-employees/application/account.service";
 import type { AttendanceCorrectionDto, AttendanceMarkDto, AttendanceQueryDto, HolidayDto, UpdateHolidayDto } from "../presentation/hr.dto";
 import { RouteTrackingService } from "./route-tracking.service";
+import { LEAD_TRACKING } from "../../lead-collection/domain/lead-collection.constants";
 
 const IST = "Asia/Kolkata";
 const formatIst = (d: Date): string => d.toLocaleString("en-IN", { timeZone: IST, dateStyle: "medium", timeStyle: "short" });
@@ -15,7 +16,7 @@ const hours = (minutes: number): string => `${Math.floor(minutes / 60)}h ${Math.
 const mapsUrl = (lat: number, lng: number): string => `https://www.google.com/maps?q=${lat},${lng}`;
 
 const COLS = `a.id, a.agent_id, a.agent_name, e.id AS employee_id, e.employee_code, a.date, a.checked_in, a.check_in_time, a.check_in_coords, a.checked_out, a.check_out_time, a.check_out_coords,
-  a.total_working_minutes, a.formatted_working_hours, a.distance_km, a.tracked_points, a.status, a.notes, a.updated_at`;
+  a.total_working_minutes, a.formatted_working_hours, a.distance_km, a.tracked_points, a.distance_measured_at, a.distance_source, a.status, a.notes, a.updated_at`;
 const FROM = `leads.lead_attendances a LEFT JOIN leads.employees e ON e.user_id = a.agent_id AND e.company_id = a.company_id LEFT JOIN leads.roles r ON r.id = e.role_id`;
 
 /**
@@ -32,6 +33,24 @@ export class AttendanceService {
 
   private needEmployee(actor: Principal): void {
     if (!actor.employeeId) throw new ForbiddenException("Attendance is for employee accounts");
+  }
+
+  /**
+   * Finished shifts whose distance was never measured, or was measured under older rules (GPS
+   * spikes and indoor drift counted; or before road snapping was switched on), are measured now
+   * from their points while the points are kept. Later reads use the saved total.
+   */
+  private async freshDistances<T extends { items: any[] }>(page: T): Promise<T> {
+    const keptSince = Date.now() - LEAD_TRACKING.retentionDays * 24 * 60 * 60_000;
+    await Promise.all(
+      page.items.map(async (row) => {
+        if (!row.checkedOut || !row.checkInTime || new Date(row.checkInTime).getTime() < keptSince) return;
+        if (this.routes.hasCurrentDistance(row)) return;
+        const km = await this.routes.saveShiftDistance(row.agentId, row.id).catch(() => null);
+        if (km != null) row.distanceKm = km;
+      }),
+    );
+    return page;
   }
 
   /** One check-in a day. `field` needs a GPS fix; `office` (approved web process) does not. */
@@ -98,7 +117,7 @@ export class AttendanceService {
 
   history(actor: Principal, query: AttendanceQueryDto) {
     const where = new Where().eq("a.agent_id = ?", actor.id).eq("a.date >= ?", query.from).eq("a.date <= ?", query.to);
-    return paginate(this.sql, { select: COLS, from: FROM, where, sorts: { date: "a.date" }, query, tiebreak: "a.id" });
+    return paginate(this.sql, { select: COLS, from: FROM, where, sorts: { date: "a.date" }, query, tiebreak: "a.id" }).then((page) => this.freshDistances(page));
   }
 
   /** HR and admin see everyone; department managers see their own team (never the other department's staff). */
@@ -115,7 +134,7 @@ export class AttendanceService {
       where.raw(`(e.id = ${me} OR e.manager_id = ${me})`);
     }
     where.search(["a.agent_name", "e.employee_code"], query.search);
-    return paginate(this.sql, { select: COLS, from: FROM, where, sorts: { date: "a.date", name: "a.agent_name" }, query, tiebreak: "a.id" });
+    return paginate(this.sql, { select: COLS, from: FROM, where, sorts: { date: "a.date", name: "a.agent_name" }, query, tiebreak: "a.id" }).then((page) => this.freshDistances(page));
   }
 
   /** HR corrects a day with a mandatory reason; old and new values are kept (attendance_corrections + audit log). */

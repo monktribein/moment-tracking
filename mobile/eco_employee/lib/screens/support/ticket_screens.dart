@@ -243,6 +243,20 @@ class _TicketDetailScreenState extends ConsumerState<TicketDetailScreen> {
             if (status == 'resolved') _otpCard(),
             if (status == 'closed')
               const EcoCard(color: Color(0xFFEFFAF3), child: Row(children: [Icon(Icons.verified, color: EcoColors.green), SizedBox(width: 8), Text('Service completed with customer OTP', style: TextStyle(fontWeight: FontWeight.w700))])),
+            // The customer's review once they give it: their few lines, the stars under them.
+            if (c['feedbackRating'] != null)
+              EcoCard(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  const Text('Customer review', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+                  const SizedBox(height: 4),
+                  Text(
+                    '${c['feedbackComment'] ?? ''}'.trim().isEmpty ? 'Rated without a written review.' : '${c['feedbackComment']}',
+                    style: TextStyle(height: 1.45, color: '${c['feedbackComment'] ?? ''}'.trim().isEmpty ? EcoColors.muted : null),
+                  ),
+                  const SizedBox(height: 8),
+                  StarRating(value: (c['feedbackRating'] as num).toInt()),
+                ]),
+              ),
             if (reports.isNotEmpty) ...[
               const SectionTitle('Service reports'),
               for (final r in reports)

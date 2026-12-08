@@ -8,6 +8,7 @@ import {
 import { InjectModel } from "../../../database/orm-nest";
 import { Model, Types } from "../../../database/orm";
 import {
+  DISTANCE_RULES_SINCE,
   LEAD_ATTENDANCE_MODEL,
   LEAD_CONNECTION,
   LEAD_LOCATION_PING_MODEL,
@@ -150,28 +151,50 @@ export class LeadTrackingService {
   /**
    * A finished shift's saved total, when one has been measured. Totals saved
    * for a shift with a made-up check-in point included a phantom leg from it,
-   * so they are measured again while the shift's points are still kept.
+   * and totals measured before the current distance rules counted GPS spikes
+   * and indoor drift (about 1.6x too much), so both are measured again while
+   * the shift's points are still kept.
    */
   private savedDistance(record: any, now = Date.now()): { km: number; points: number } | null {
     if (typeof record?.distanceKm !== "number" || !Number.isFinite(record.distanceKm)) return null;
     const pointsKept =
       new Date(record.checkInTime).getTime() > now - LEAD_TRACKING.retentionDays * 24 * 60 * 60_000;
     if (placedAtLogin(record) && pointsKept) return null;
+    const measuredAt = record.distanceMeasuredAt ? new Date(record.distanceMeasuredAt).getTime() : 0;
+    if (pointsKept && !(measuredAt >= DISTANCE_RULES_SINCE.getTime())) return null;
     return { km: record.distanceKm, points: Number(record.trackedPoints ?? 0) };
   }
 
   /** Stores a finished shift's distance so it outlives the raw points' retention. */
-  private async storeDistance(record: any, km: number, points: number): Promise<void> {
+  private async storeDistance(record: any, km: number, points: number, source: "gps" = "gps"): Promise<void> {
     if (!record?._id) return;
-    if (record.distanceKm === km && Number(record.trackedPoints) === points) return;
+    const measuredAt = record.distanceMeasuredAt ? new Date(record.distanceMeasuredAt).getTime() : 0;
+    if (
+      record.distanceKm === km &&
+      Number(record.trackedPoints) === points &&
+      record.distanceSource === source &&
+      measuredAt >= DISTANCE_RULES_SINCE.getTime()
+    )
+      return;
     await this.attendance
       .updateOne(
         { _id: record._id },
-        { $set: { distanceKm: km, trackedPoints: points, distanceMeasuredAt: new Date() } },
+        { $set: { distanceKm: km, trackedPoints: points, distanceMeasuredAt: new Date(), distanceSource: source } },
       )
       .catch((error: unknown) =>
         this.logger.warn(`Could not save shift distance for ${record._id}: ${(error as Error)?.message}`),
       );
+  }
+
+  /** The total of a finished shift (the filtered GPS estimate), saved on the attendance row. */
+  private async measureFinished(record: any, summary: DaySummary, points: number): Promise<number> {
+    await this.storeDistance(record, summary.totalKm, points, "gps");
+    return summary.totalKm;
+  }
+
+  /** A finished shift whose saved total is up to date (no need to measure it again). */
+  hasCurrentDistance(record: any): boolean {
+    return this.isFinished(record) && this.savedDistance(record) !== null;
   }
 
   /**
@@ -187,6 +210,8 @@ export class LeadTrackingService {
     const window = this.shiftWindow(record);
     const pings = await this.pingsBetween(agentId, window.start, window.end);
     const summary = this.buildShift(record, pings);
+    // Checked out (or past the end of its day): the route is complete.
+    if (this.isFinished(record)) return this.measureFinished(record, summary, pings.length);
     await this.storeDistance(record, summary.totalKm, pings.length);
     return summary.totalKm;
   }
@@ -284,7 +309,7 @@ export class LeadTrackingService {
     }
     const shifts = await this.attendance
       .find(filter)
-      .select("date checkInTime checkOutTime checkedIn checkedOut checkInCoords checkOutCoords status notes distanceKm trackedPoints")
+      .select("date checkInTime checkOutTime checkedIn checkedOut checkInCoords checkOutCoords status notes distanceKm trackedPoints distanceMeasuredAt distanceSource")
       .lean();
     const measured = await this.withShiftDistances(agentId, shifts as any[]);
     const byId = new Map(measured.map((row: any) => [String(row._id), row]));
@@ -347,8 +372,7 @@ export class LeadTrackingService {
     // one never measured is measured now.
     if (this.isFinished(record)) {
       const saved = this.savedDistance(record);
-      if (saved) summary.totalKm = saved.km;
-      else await this.storeDistance(record, summary.totalKm, pings.length);
+      summary.totalKm = saved ? saved.km : await this.measureFinished(record, summary, pings.length);
     }
 
     const checkInAt = new Date(record.checkInTime);
@@ -408,8 +432,7 @@ export class LeadTrackingService {
         )
       : [];
 
-    const backfill: Promise<void>[] = [];
-    const rows = records.map((record) => {
+    const rows = await Promise.all(records.map(async (record) => {
       if (!record.checkInTime) return { ...record, distanceKm: 0, trackedPoints: 0 };
       const saved = this.isFinished(record, now) ? this.savedDistance(record, now) : null;
       if (saved) return { ...record, distanceKm: saved.km, trackedPoints: saved.points };
@@ -421,11 +444,9 @@ export class LeadTrackingService {
       });
       const summary = this.buildShift(record, slice);
       // A finished shift measured for the first time is saved for good.
-      if (this.isFinished(record, now))
-        backfill.push(this.storeDistance(record, summary.totalKm, slice.length));
-      return { ...record, distanceKm: summary.totalKm, trackedPoints: slice.length };
-    });
-    await Promise.all(backfill);
+      const km = this.isFinished(record, now) ? await this.measureFinished(record, summary, slice.length) : summary.totalKm;
+      return { ...record, distanceKm: km, trackedPoints: slice.length };
+    }));
     return rows;
   }
 
@@ -653,15 +674,26 @@ export class LeadTrackingService {
     const fixes = await this.pings
       .find({ agentId: this.objectId(agentId), date: day })
       .sort({ recordedAt: 1 })
-      .select("lat lng accuracy recordedAt metresFromPrevious")
+      .select("lat lng accuracy recordedAt")
       .lean();
 
-    return summariseDay(day, fixes as any[]);
+    // Re-filtered as one sequence: a spike at the end of one upload is only
+    // visible once the next upload arrives, and older points were stored under
+    // looser rules, so the per-point distances saved on write are not summed.
+    return summariseDay(day, this.refilter(fixes as any[]));
+  }
+
+  /** Stored points measured again with the current rules, in time order. */
+  private refilter(points: { lat: number; lng: number; accuracy?: number | null; recordedAt: Date | string }[]) {
+    return filterFixes(
+      points.map((p) => ({ lat: p.lat, lng: p.lng, accuracy: p.accuracy ?? null, recordedAt: new Date(p.recordedAt) })),
+      null,
+    ).accepted;
   }
 
   /**
-   * Per-day totals across a range, for the history picker. Summing in the database
-   * keeps the whole range off the wire; only the chosen day loads its route.
+   * Per-day totals across a range, for the history picker. Each day is measured
+   * from its points with the current rules, so the picker matches the day view.
    */
   async history(
     agentId: string,
@@ -685,7 +717,6 @@ export class LeadTrackingService {
         $group: {
           _id: "$date",
           fixes: { $sum: 1 },
-          metres: { $sum: { $ifNull: ["$metresFromPrevious", 0] } },
           firstAt: { $min: "$recordedAt" },
           lastAt: { $max: "$recordedAt" },
         },
@@ -693,11 +724,25 @@ export class LeadTrackingService {
       { $sort: { _id: -1 } },
       { $limit: 90 },
     ]);
+    if (!(rows as any[]).length) return [];
+
+    // The listed days' points, measured per day with the current rules.
+    const points = await this.pings
+      .find({ agentId: this.objectId(agentId), date: { $in: (rows as any[]).map((r) => String(r._id)) } })
+      .sort({ recordedAt: 1 })
+      .select("date lat lng accuracy recordedAt")
+      .lean();
+    const byDay = new Map<string, any[]>();
+    for (const point of points as any[]) {
+      const list = byDay.get(String(point.date)) ?? [];
+      list.push(point);
+      byDay.set(String(point.date), list);
+    }
 
     return (rows as any[]).map((row) => ({
       date: String(row._id),
       fixes: Number(row.fixes ?? 0),
-      totalKm: Math.round(Number(row.metres ?? 0) / 10) / 100,
+      totalKm: summariseDay(String(row._id), this.refilter(byDay.get(String(row._id)) ?? [])).totalKm,
       firstAt: row.firstAt,
       lastAt: row.lastAt,
     }));

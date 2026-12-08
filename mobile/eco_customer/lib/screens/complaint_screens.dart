@@ -320,6 +320,7 @@ class ComplaintDetailScreen extends ConsumerWidget {
                   Expanded(child: Text('Service completed and closed with your OTP on ${inDateTime(c['closedAt'])}.', style: const TextStyle(fontWeight: FontWeight.w600))),
                 ]),
               ),
+            if (status == 'closed') _ReviewCard(complaintId: id, complaint: c, onSaved: reload),
             if (c['engineerName'] != null && status != 'closed')
               EcoCard(
                 child: Row(children: [
@@ -382,6 +383,113 @@ class ComplaintDetailScreen extends ConsumerWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// The customer's review of a closed request: a few lines about the service, then 1-5 stars.
+/// Once saved it is shown the same way (text, stars under it) and can be changed.
+class _ReviewCard extends ConsumerStatefulWidget {
+  const _ReviewCard({required this.complaintId, required this.complaint, required this.onSaved});
+
+  final String complaintId;
+  final Map<String, dynamic> complaint;
+  final Future<void> Function() onSaved;
+
+  @override
+  ConsumerState<_ReviewCard> createState() => _ReviewCardState();
+}
+
+class _ReviewCardState extends ConsumerState<_ReviewCard> {
+  late final TextEditingController _text = TextEditingController(text: '${widget.complaint['feedbackComment'] ?? ''}');
+  late int _rating = (widget.complaint['feedbackRating'] as num?)?.toInt() ?? 0;
+  late bool _editing = widget.complaint['feedbackRating'] == null;
+  bool _busy = false;
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    if (_rating < 1) {
+      showSnack(context, 'Tap the stars to rate the service.', error: true);
+      return;
+    }
+    setState(() => _busy = true);
+    final api = ref.read(apiClientProvider);
+    final ok = await runSubmit(
+      context,
+      () => api.post('/v1/complaints/${widget.complaintId}/feedback', body: {'rating': _rating, if (_text.text.trim().isNotEmpty) 'comment': _text.text.trim()}),
+      success: 'Thank you for your review',
+    );
+    if (!mounted) return;
+    setState(() => _busy = false);
+    if (ok) {
+      setState(() => _editing = false);
+      await widget.onSaved();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = widget.complaint;
+    if (!_editing) {
+      final comment = '${c['feedbackComment'] ?? ''}'.trim();
+      return EcoCard(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            const Expanded(child: Text('Your review', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800))),
+            TextButton.icon(onPressed: () => setState(() => _editing = true), icon: const Icon(Icons.edit, size: 18), label: const Text('Edit')),
+          ]),
+          const SizedBox(height: 4),
+          Text(comment.isEmpty ? 'You rated the service without writing a review.' : comment, style: TextStyle(height: 1.45, color: comment.isEmpty ? EcoColors.muted : null)),
+          const SizedBox(height: 10),
+          StarRating(value: (c['feedbackRating'] as num?)?.toInt() ?? 0),
+          if (c['feedbackAt'] != null) ...[
+            const SizedBox(height: 4),
+            Text(inDateTime(c['feedbackAt']), style: const TextStyle(color: EcoColors.muted, fontSize: 12)),
+          ],
+        ]),
+      );
+    }
+    return EcoCard(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Text('How was the service?', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+        const SizedBox(height: 4),
+        const Text('Write a few lines about the engineer and the repair, then rate it with the stars.', style: TextStyle(color: EcoColors.muted)),
+        const SizedBox(height: 10),
+        TextField(
+          controller: _text,
+          minLines: 4,
+          maxLines: 5,
+          maxLength: 1000,
+          textCapitalization: TextCapitalization.sentences,
+          decoration: const InputDecoration(hintText: 'Your review', alignLabelWithHint: true, border: OutlineInputBorder()),
+        ),
+        StarRating(value: _rating, size: 36, onChanged: _busy ? null : (v) => setState(() => _rating = v)),
+        const SizedBox(height: 10),
+        Row(children: [
+          if (c['feedbackRating'] != null)
+            TextButton(
+              onPressed: _busy
+                  ? null
+                  : () => setState(() {
+                        _editing = false;
+                        _rating = (c['feedbackRating'] as num?)?.toInt() ?? 0;
+                        _text.text = '${c['feedbackComment'] ?? ''}';
+                      }),
+              child: const Text('Cancel'),
+            ),
+          const Spacer(),
+          FilledButton.icon(
+            onPressed: _busy ? null : _save,
+            icon: _busy ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.send),
+            label: const Text('Submit review'),
+          ),
+        ]),
+      ]),
     );
   }
 }

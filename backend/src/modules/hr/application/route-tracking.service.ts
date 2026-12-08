@@ -177,6 +177,11 @@ export class RouteTrackingService {
     });
   }
 
+  /** A finished shift whose saved distance is current (measured with today's rules). */
+  hasCurrentDistance(row: Record<string, unknown>): boolean {
+    return this.tracking.hasCurrentDistance(row);
+  }
+
   /** Measures and saves the day's distance at check-out, after the phone's last points. */
   saveShiftDistance(agentId: string, attendanceId: string): Promise<number | null> {
     return this.tracking.saveShiftDistance(agentId, attendanceId);

@@ -39,8 +39,8 @@ class RouteTracker extends ChangeNotifier with WidgetsBindingObserver {
 
   static const uploadEvery = Duration(seconds: 60);
   static const _maxBatch = 100; // the server's limit per request
-  static const _maxQueued = 3000; // about a day of points at one every 30 seconds
-  static const _maxAccuracyMetres = 100.0; // the server drops less accurate points
+  static const _maxQueued = 9000; // about two days of duty at one point every 10 seconds
+  static const _maxAccuracyMetres = 50.0; // the server drops less accurate points (wifi / tower guesses)
 
   final ApiClient _api;
   String? _user;
@@ -310,7 +310,9 @@ class RouteTracker extends ChangeNotifier with WidgetsBindingObserver {
     if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
       return AndroidSettings(
         accuracy: LocationAccuracy.high,
-        intervalDuration: const Duration(seconds: 30),
+        // Every 10 s: points close enough (under ~250 m at city and highway speeds) for the server to
+        // snap the route onto the roads, as Google Maps does. Fused location (GPS + wifi + sensors).
+        intervalDuration: const Duration(seconds: 10),
         foregroundNotificationConfig: const ForegroundNotificationConfig(
           notificationTitle: 'Eco Sor: on duty',
           notificationText: 'Your route is recorded until you check out.',

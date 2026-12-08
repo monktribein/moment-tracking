@@ -1,4 +1,4 @@
-import { ArrayMaxSize, IsArray, IsEmail, IsIn, IsNotEmpty, IsOptional, IsString, Matches, MaxLength, MinLength } from "class-validator";
+import { ArrayMaxSize, IsArray, IsEmail, IsIn, IsInt, IsNotEmpty, IsOptional, IsString, Matches, Max, MaxLength, Min, MinLength } from "class-validator";
 import { IsEntityId } from "../../../common/decorators/is-entity-id.decorator";
 import { PageQueryDto } from "../../../common/eco/pagination";
 import { IsDay, Trim } from "../../../common/eco/params";
@@ -36,6 +36,12 @@ export class CustomerProductDto {
 export class WarrantyReviewDto {
   @IsIn(["eligible", "not_eligible"]) status!: "eligible" | "not_eligible";
   @Trim() @IsOptional() @IsString() @MaxLength(500) note?: string;
+}
+
+/** The customer's review of their closed complaint: 1-5 stars and a few lines. */
+export class ComplaintFeedbackDto {
+  @IsInt() @Min(1) @Max(5) rating!: number;
+  @Trim() @IsOptional() @IsString() @MaxLength(1000) comment?: string;
 }
 
 export class CreateComplaintDto {

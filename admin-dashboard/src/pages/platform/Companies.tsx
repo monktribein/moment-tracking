@@ -1,5 +1,5 @@
 import { useMemo, useState, type FormEvent } from "react";
-import { Building2, ClipboardList, Copy, ImagePlus, KeyRound, Plus, Power, RefreshCw, Search, Settings2, Trash2, UserPlus, Users } from "lucide-react";
+import { Building2, ClipboardList, Copy, ImagePlus, KeyRound, Plus, Power, RefreshCw, Search, Settings2, Trash2, Unlink, UserPlus, Users } from "lucide-react";
 import { platformApi, type CompanyInput } from "../../api";
 import { Badge, Button, Drawer, Empty, ErrorBox, Field, Modal, PageHeader, Spinner, StatCard, errorText, useFeedback } from "../../components/ui";
 import { fmtDate, fmtDateTime, generatePassword } from "../../format";
@@ -338,6 +338,10 @@ export default function Companies() {
           onCreated={(company, admin, password) => {
             setCreating(false);
             replace(company);
+            if (password === null) {
+              toast(`${company.name} created. ${admin.name} can now switch to it from their dashboard with their usual sign-in.`);
+              return;
+            }
             setCredentials({
               title: "Company created",
               intro: `Share these sign-in details with ${admin.name}, the Super Admin of ${company.name}.`,
@@ -420,8 +424,13 @@ function CreateCompany({
   onCreated,
 }: {
   onClose: () => void;
-  onCreated: (company: Company, admin: CompanyAdmin, password: string) => void;
+  /** `password` is null when the company went to an existing Super Admin (their sign-in does not change). */
+  onCreated: (company: Company, admin: CompanyAdmin, password: string | null) => void;
 }) {
+  // A new Super Admin, or one who already runs another company and gets this one in their switcher.
+  const [adminMode, setAdminMode] = useState<"new" | "existing">("new");
+  const [existingAdminId, setExistingAdminId] = useState("");
+  const superAdmins = useAsync(() => platformApi.superAdmins(), []);
   const [f, setF] = useState({
     name: "",
     contactPerson: "",
@@ -458,9 +467,13 @@ function CreateCompany({
     if (slug && slugProblem(slug)) next.slug = slugProblem(slug);
     if (normalizeDomain(domain) && domainProblem(normalizeDomain(domain))) next.domain = domainProblem(normalizeDomain(domain));
     if (f.contactEmail.trim() && !isEmail(f.contactEmail)) next.contactEmail = "Enter a valid email or leave it empty.";
-    if (f.adminName.trim().length < 2) next.adminName = "Enter the Super Admin's name.";
-    if (!isEmail(f.adminEmail)) next.adminEmail = "Enter the email they will sign in with.";
-    if (f.adminPassword.length < 10) next.adminPassword = "At least 10 characters.";
+    if (adminMode === "existing") {
+      if (!existingAdminId) next.existingAdminId = "Choose the Super Admin who will run this company.";
+    } else {
+      if (f.adminName.trim().length < 2) next.adminName = "Enter the Super Admin's name.";
+      if (!isEmail(f.adminEmail)) next.adminEmail = "Enter the email they will sign in with.";
+      if (f.adminPassword.length < 10) next.adminPassword = "At least 10 characters.";
+    }
     setErrors(next);
     if (Object.keys(next).length) return;
 
@@ -472,9 +485,9 @@ function CreateCompany({
         contactPhone: f.contactPhone.trim(),
         contactEmail: f.contactEmail.trim(),
         notes: f.notes.trim(),
-        adminName: f.adminName.trim(),
-        adminEmail: f.adminEmail.trim(),
-        adminPassword: f.adminPassword,
+        ...(adminMode === "existing"
+          ? { existingAdminId }
+          : { adminName: f.adminName.trim(), adminEmail: f.adminEmail.trim(), adminPassword: f.adminPassword }),
         industry,
         modules,
         ...(logo ? { logo } : {}),
@@ -482,7 +495,7 @@ function CreateCompany({
         ...(slugTyped ? { slug: slugTyped } : {}),
         ...(normalizeDomain(domain) ? { customDomain: normalizeDomain(domain) } : {}),
       });
-      onCreated(result.company, result.admin, f.adminPassword);
+      onCreated(result.company, result.admin, adminMode === "existing" ? null : f.adminPassword);
     } catch (err) {
       setError(errorText(err));
       setBusy(false);
@@ -582,18 +595,62 @@ function CreateCompany({
         />
 
         <h3 className="form-section">Super Admin</h3>
-        <p className="muted small">
-          This person runs the company: they sign in with this email and create the company's staff. They see only this company.
-        </p>
-        <div className="grid-2">
-          <Field label="Name" required error={errors.adminName}>
-            {(id) => <input id={id} value={f.adminName} onChange={(e) => set("adminName", e.target.value)} />}
-          </Field>
-          <Field label="Email" required error={errors.adminEmail}>
-            {(id) => <input id={id} type="email" value={f.adminEmail} onChange={(e) => set("adminEmail", e.target.value)} autoComplete="off" />}
-          </Field>
+        <div className="module-picks two">
+          <label className={`module-pick${adminMode === "new" ? "" : " is-off"}`}>
+            <input type="radio" name="admin-mode" checked={adminMode === "new"} onChange={() => setAdminMode("new")} />
+            <span className="module-main">
+              <span className="cell-title">New Super Admin</span>
+              <span className="cell-sub" style={{ display: "block" }}>
+                Create a new sign-in for the person who runs this company.
+              </span>
+            </span>
+          </label>
+          <label className={`module-pick${adminMode === "existing" ? "" : " is-off"}`}>
+            <input type="radio" name="admin-mode" checked={adminMode === "existing"} onChange={() => setAdminMode("existing")} />
+            <span className="module-main">
+              <span className="cell-title">Existing Super Admin (another company)</span>
+              <span className="cell-sub" style={{ display: "block" }}>
+                Someone who already runs a company here. They keep their sign-in and switch between their companies from one dashboard.
+              </span>
+            </span>
+          </label>
         </div>
-        <PasswordField value={f.adminPassword} onChange={(v) => set("adminPassword", v)} error={errors.adminPassword} />
+        {adminMode === "existing" ? (
+          <Field
+            label="Super Admin"
+            required
+            error={errors.existingAdminId ?? (superAdmins.error ? errorText(superAdmins.error) : undefined)}
+            hint="This company is added to their company switcher. Their email and password stay the same."
+          >
+            {(id) => (
+              <select id={id} value={existingAdminId} onChange={(e) => setExistingAdminId(e.target.value)} disabled={superAdmins.loading && !superAdmins.data}>
+                <option value="">{superAdmins.loading && !superAdmins.data ? "Loading…" : "Choose a Super Admin"}</option>
+                {(superAdmins.data ?? [])
+                  .filter((a) => a.status === "active")
+                  .map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.name} · {a.email} ({a.companies.map((c) => c.name).join(", ") || "no company"})
+                    </option>
+                  ))}
+              </select>
+            )}
+          </Field>
+        ) : (
+          <>
+            <p className="muted small">
+              This person runs the company: they sign in with this email and create the company's staff. They see only the companies you give them.
+            </p>
+            <div className="grid-2">
+              <Field label="Name" required error={errors.adminName}>
+                {(id) => <input id={id} value={f.adminName} onChange={(e) => set("adminName", e.target.value)} />}
+              </Field>
+              <Field label="Email" required error={errors.adminEmail}>
+                {(id) => <input id={id} type="email" value={f.adminEmail} onChange={(e) => set("adminEmail", e.target.value)} autoComplete="off" />}
+              </Field>
+            </div>
+            <PasswordField value={f.adminPassword} onChange={(v) => set("adminPassword", v)} error={errors.adminPassword} />
+          </>
+        )}
         {error && <ErrorBox error={error} />}
       </form>
     </Modal>
@@ -770,6 +827,32 @@ function CompanyDrawer({
     }
   };
 
+  /** Takes this company out of the switcher of a Super Admin who was given it later. */
+  const unlinkAdmin = async (a: CompanyAdmin) => {
+    if (!company) return;
+    if (
+      !(await confirm({
+        title: `Remove ${company.name} from ${a.name}?`,
+        message: "They can no longer switch to this company and are signed out once. Their own company and account stay as they are.",
+        confirmLabel: "Remove access",
+        danger: true,
+      }))
+    )
+      return;
+    setBusy(a.id);
+    try {
+      await platformApi.unlinkAdmin(company.id, a.id);
+      const admins = company.admins.filter((x) => x.id !== a.id);
+      setDetail(company, admins);
+      onChanged({ ...company, counts: { ...company.counts, superAdmins: admins.length } });
+      toast(`${a.name} no longer runs ${company.name}`);
+    } catch (err) {
+      toast(errorText(err), "error");
+    } finally {
+      setBusy(null);
+    }
+  };
+
   return (
     <Drawer
       title={company?.name ?? "Company"}
@@ -868,12 +951,26 @@ function CompanyDrawer({
                   <div className="list-main">
                     <div className="cell-title">
                       {a.name} {a.status !== "active" && <Badge tone="red">Suspended</Badge>}
+                      {a.companyId !== company.id && <Badge tone="blue">Added from another company</Badge>}
+                      {a.companyId === company.id && (a.companyIds?.length ?? 1) > 1 && <Badge tone="blue">Runs {a.companyIds!.length} companies</Badge>}
                     </div>
                     <div className="cell-sub">
                       {a.email} · {a.lastLoginAt ? `last sign-in ${fmtDateTime(a.lastLoginAt)}` : "never signed in"}
                     </div>
                   </div>
                   <div className="row-actions">
+                    {a.companyId !== company.id && (
+                      <button
+                        type="button"
+                        className="icon-btn"
+                        title="Remove this company from them"
+                        aria-label={`Remove ${company.name} from ${a.name}`}
+                        onClick={() => unlinkAdmin(a)}
+                        disabled={busy === a.id}
+                      >
+                        <Unlink size={16} />
+                      </button>
+                    )}
                     <button type="button" className="icon-btn" title="Reset password" aria-label={`Reset password of ${a.name}`} onClick={() => setResetting(a)}>
                       <KeyRound size={16} />
                     </button>
@@ -955,6 +1052,10 @@ function CompanyDrawer({
             const admins = [...company.admins, admin];
             setDetail(company, admins);
             onChanged({ ...company, counts: { ...company.counts, superAdmins: admins.length } });
+            if (password === null) {
+              toast(`${admin.name} can now switch to ${company.name} from their dashboard.`);
+              return;
+            }
             onCredentials({
               title: "Super Admin added",
               intro: `Share these sign-in details with ${admin.name}.`,
@@ -996,8 +1097,14 @@ function AddAdmin({
 }: {
   company: Company;
   onClose: () => void;
-  onAdded: (admin: CompanyAdmin, password: string) => void;
+  /** `password` is null when an existing Super Admin was given this company. */
+  onAdded: (admin: CompanyAdmin, password: string | null) => void;
 }) {
+  const [mode, setMode] = useState<"new" | "existing">("new");
+  const [existingId, setExistingId] = useState("");
+  const superAdmins = useAsync(() => platformApi.superAdmins(), []);
+  // Those who do not run this company yet.
+  const others = (superAdmins.data ?? []).filter((a) => a.status === "active" && !a.companies.some((c) => c.id === company.id));
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState(() => generatePassword(14));
@@ -1007,6 +1114,17 @@ function AddAdmin({
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setError("");
+    if (mode === "existing") {
+      if (!existingId) return setError("Choose a Super Admin.");
+      setBusy(true);
+      try {
+        onAdded(await platformApi.linkAdmin(company.id, existingId), null);
+      } catch (err) {
+        setError(errorText(err));
+        setBusy(false);
+      }
+      return;
+    }
     if (name.trim().length < 2) return setError("Enter their name.");
     if (!isEmail(email)) return setError("Enter the email they will sign in with.");
     if (password.length < 10) return setError("The password needs at least 10 characters.");
@@ -1028,20 +1146,51 @@ function AddAdmin({
         <>
           <Button onClick={onClose}>Cancel</Button>
           <Button variant="primary" type="submit" form="add-admin-form" busy={busy}>
-            Create account
+            {mode === "existing" ? "Give access" : "Create account"}
           </Button>
         </>
       }
     >
       <form id="add-admin-form" className="form" onSubmit={submit} noValidate>
-        <p className="muted small">They manage the same company's staff and data as its other Super Admins.</p>
-        <Field label="Name" required>
-          {(id) => <input id={id} value={name} onChange={(e) => setName(e.target.value)} autoFocus />}
-        </Field>
-        <Field label="Email" required>
-          {(id) => <input id={id} type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="off" />}
-        </Field>
-        <PasswordField value={password} onChange={setPassword} />
+        <div className="module-picks two">
+          <label className={`module-pick${mode === "new" ? "" : " is-off"}`}>
+            <input type="radio" name="add-admin-mode" checked={mode === "new"} onChange={() => setMode("new")} />
+            <span className="module-main">
+              <span className="cell-title">New account</span>
+            </span>
+          </label>
+          <label className={`module-pick${mode === "existing" ? "" : " is-off"}`}>
+            <input type="radio" name="add-admin-mode" checked={mode === "existing"} onChange={() => setMode("existing")} />
+            <span className="module-main">
+              <span className="cell-title">Existing Super Admin</span>
+            </span>
+          </label>
+        </div>
+        {mode === "existing" ? (
+          <Field label="Super Admin" required hint="They keep their sign-in and switch to this company from their dashboard.">
+            {(id) => (
+              <select id={id} value={existingId} onChange={(e) => setExistingId(e.target.value)} disabled={superAdmins.loading && !superAdmins.data}>
+                <option value="">{superAdmins.loading && !superAdmins.data ? "Loading…" : others.length ? "Choose a Super Admin" : "No other Super Admin"}</option>
+                {others.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.name} · {a.email} ({a.companies.map((c) => c.name).join(", ")})
+                  </option>
+                ))}
+              </select>
+            )}
+          </Field>
+        ) : (
+          <>
+            <p className="muted small">They manage the same company's staff and data as its other Super Admins.</p>
+            <Field label="Name" required>
+              {(id) => <input id={id} value={name} onChange={(e) => setName(e.target.value)} autoFocus />}
+            </Field>
+            <Field label="Email" required>
+              {(id) => <input id={id} type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="off" />}
+            </Field>
+            <PasswordField value={password} onChange={setPassword} />
+          </>
+        )}
         {error && <ErrorBox error={error} />}
       </form>
     </Modal>

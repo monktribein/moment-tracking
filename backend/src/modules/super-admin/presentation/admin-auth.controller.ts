@@ -6,7 +6,7 @@ import { Public } from "../../../common/decorators/public.decorator";
 import { Roles } from "../../../common/decorators/roles.decorator";
 import { AdminAuthService } from "../application/admin-auth.service";
 import { PLATFORM_OWNER_ROLE, SUPER_ADMIN_ROLE } from "../domain/super-admin.constants";
-import { AdminLoginDto, ChangeAdminPasswordDto } from "./dtos/admin-auth.dto";
+import { AdminLoginDto, ChangeAdminPasswordDto, SwitchAdminCompanyDto } from "./dtos/admin-auth.dto";
 
 /**
  * Console sign-in for the platform owner and Super Admins (same endpoint; the
@@ -31,7 +31,16 @@ export class AdminAuthController {
   @Roles(SUPER_ADMIN_ROLE, PLATFORM_OWNER_ROLE)
   @Get("me")
   async me(@CurrentUser() user: AuthenticatedUser) {
-    return { success: true, data: await this.auth.me(user.id) };
+    return { success: true, data: await this.auth.me(user.id, user.companyId ?? null) };
+  }
+
+  /** A Super Admin with more than one company: a new session in another of them (see `admin.companies`). */
+  @ApiBearerAuth()
+  @Roles(SUPER_ADMIN_ROLE)
+  @Post("switch-company")
+  @HttpCode(200)
+  async switchCompany(@CurrentUser() user: AuthenticatedUser, @Body() dto: SwitchAdminCompanyDto) {
+    return { success: true, data: await this.auth.switchCompany(user.id, dto.companyId) };
   }
 
   @ApiBearerAuth()
@@ -40,6 +49,6 @@ export class AdminAuthController {
   @HttpCode(200)
   @Throttle({ default: { limit: 10, ttl: 900_000 } })
   async changePassword(@CurrentUser() user: AuthenticatedUser, @Body() dto: ChangeAdminPasswordDto) {
-    return { success: true, data: await this.auth.changePassword(user.id, dto) };
+    return { success: true, data: await this.auth.changePassword(user.id, dto, user.companyId ?? null) };
   }
 }

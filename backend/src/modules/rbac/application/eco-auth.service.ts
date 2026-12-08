@@ -10,6 +10,7 @@ import { MobileOtpService } from "./mobile-otp.service";
 import { tenDigits } from "../../notifications/application/whatsapp.service";
 import { industryOf, type Industry } from "../../platform/domain/company-modules";
 import { domainProblem, normalizeDomain } from "../../platform/domain/company-domain";
+import { activeAdminCompanyId } from "../../super-admin/domain/super-admin.constants";
 
 const DUMMY_HASH = "$2b$10$CwTycUXWue0Thq9StjUM0uJ8.2LzvJFuG7cJ5SvQ2m5r7L1Z8d1mK";
 
@@ -132,14 +133,19 @@ export class EcoAuthService {
       return this.rbac.principalFromRow(user);
     }
     if (payload.scope === "admin") {
-      const admin = await this.sql.one<{ id: string; name: string; email: string; role: string; status: string; tokenVersion: number; companyId: string | null; companyStatus: string | null; companyDisabledModules: string[] | null; companyIndustry: string | null }>(
-        `SELECT a.id, a.name, a.email, a.role, a.status, a.token_version, a.company_id, c.status AS company_status, c.disabled_modules AS company_disabled_modules, c.industry AS company_industry FROM leads.admin_users a LEFT JOIN leads.companies c ON c.id = a.company_id WHERE a.id = $1`,
+      // The token names the company the Super Admin works in (cid; missing on older tokens = their home company).
+      const cid = typeof (payload as { cid?: unknown }).cid === "string" ? (payload as { cid: string }).cid : undefined;
+      const admin = await this.sql.one<{ id: string; name: string; email: string; role: string; status: string; tokenVersion: number; companyId: string | null; extraCompanyIds: string[] | null }>(
+        `SELECT id, name, email, role, status, token_version, company_id, extra_company_ids FROM leads.admin_users WHERE id = $1`,
         [payload.sub],
       );
       if (!admin || admin.role !== "super_admin" || !admin.companyId) throw new UnauthorizedException("This token cannot use this API");
       if ((payload.tv ?? 0) !== (admin.tokenVersion ?? 0)) throw expired;
-      if (admin.status !== "active" || admin.companyStatus !== "active") throw new UnauthorizedException("This account is suspended.");
-      return this.rbac.principalForAdmin({ id: admin.id, name: admin.name, email: admin.email, companyId: admin.companyId, companyDisabledModules: admin.companyDisabledModules, companyIndustry: admin.companyIndustry });
+      const companyId = activeAdminCompanyId(admin, cid);
+      if (!companyId) throw expired;
+      const company = await this.sql.one<{ status: string; disabledModules: string[] | null; industry: string | null }>(`SELECT status, disabled_modules, industry FROM leads.companies WHERE id = $1`, [companyId]);
+      if (admin.status !== "active" || company?.status !== "active") throw new UnauthorizedException("This account is suspended.");
+      return this.rbac.principalForAdmin({ id: admin.id, name: admin.name, email: admin.email, companyId, companyDisabledModules: company.disabledModules, companyIndustry: company.industry });
     }
     throw new UnauthorizedException("This token is not valid here");
   }

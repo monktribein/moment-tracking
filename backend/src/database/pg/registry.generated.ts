@@ -169,6 +169,11 @@ export const REGISTRY: Registry = {
      "field": "companyId",
      "column": "company_id",
      "kind": "string"
+    },
+    {
+     "field": "distanceSource",
+     "column": "distance_source",
+     "kind": "string"
     }
    ],
    "indexes": [
@@ -1031,6 +1036,11 @@ export const REGISTRY: Registry = {
      "field": "companyId",
      "column": "company_id",
      "kind": "string"
+    },
+    {
+     "field": "extraCompanyIds",
+     "column": "extra_company_ids",
+     "kind": "string[]"
     }
    ],
    "indexes": [

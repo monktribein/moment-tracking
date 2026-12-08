@@ -19,7 +19,7 @@ Future<bool> ensureRouteConsent(BuildContext context, RouteTracker tracker) asyn
       title: const Text('Route recording while on duty'),
       content: const SingleChildScrollView(
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('From check-in to check-out, Eco Sor records your location about every 30 seconds, also when the screen is off or you are using other apps.'),
+          Text('From check-in to check-out, Eco Sor records your location about every 10 seconds, also when the screen is off or you are using other apps.'),
           SizedBox(height: 8),
           Text('Your manager, HR and the admin can see your route, distance and stops for the day. Nothing is recorded after you check out.'),
           SizedBox(height: 8),

@@ -399,3 +399,33 @@ Future<bool> confirmDialog(BuildContext context, {required String title, require
   );
   return ok ?? false;
 }
+
+/// 1-5 stars. With [onChanged] each star can be tapped to set the rating; without it, it only shows one.
+class StarRating extends StatelessWidget {
+  const StarRating({super.key, required this.value, this.onChanged, this.size = 22});
+
+  final int value;
+  final ValueChanged<int>? onChanged;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    const on = Color(0xFFF59E0B);
+    const off = Color(0xFFCBD5E1);
+    return Semantics(
+      label: '$value out of 5 stars',
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        for (var n = 1; n <= 5; n++)
+          onChanged == null
+              ? Icon(n <= value ? Icons.star_rounded : Icons.star_outline_rounded, size: size, color: n <= value ? on : off)
+              : IconButton(
+                  onPressed: () => onChanged!(n),
+                  tooltip: '$n star${n > 1 ? 's' : ''}',
+                  visualDensity: VisualDensity.compact,
+                  padding: EdgeInsets.zero,
+                  icon: Icon(n <= value ? Icons.star_rounded : Icons.star_outline_rounded, size: size, color: n <= value ? on : off),
+                ),
+      ]),
+    );
+  }
+}

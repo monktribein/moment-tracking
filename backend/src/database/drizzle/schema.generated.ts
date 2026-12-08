@@ -41,6 +41,7 @@ export const leadsLeadAttendances = leadsSchema.table("lead_attendances", {
   "trackedPoints": doublePrecision("tracked_points"), // model: trackedPoints
   "distanceMeasuredAt": timestamp("distance_measured_at", { withTimezone: true, mode: "date" }), // model: distanceMeasuredAt
   "companyId": text("company_id"), // model: companyId
+  "distanceSource": text("distance_source"), // model: distanceSource
   _nulls: text("_nulls").array(),
   _extra: jsonb("_extra"),
 });
@@ -172,6 +173,7 @@ export const leadsAdminUsers = leadsSchema.table("admin_users", {
   "createdAt": timestamp("created_at", { withTimezone: true, mode: "date" }), // model: createdAt
   "updatedAt": timestamp("updated_at", { withTimezone: true, mode: "date" }), // model: updatedAt
   "companyId": text("company_id"), // model: companyId
+  "extraCompanyIds": text("extra_company_ids").array(), // model: extraCompanyIds
   _nulls: text("_nulls").array(),
   _extra: jsonb("_extra"),
 });

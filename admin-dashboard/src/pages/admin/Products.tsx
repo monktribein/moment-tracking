@@ -2,7 +2,7 @@ import { useState, type FormEvent } from "react";
 import { useSearchParams } from "react-router-dom";
 import { ImagePlus, Package, Pencil, Plus, Search } from "lucide-react";
 import { eco, type Row } from "../../eco/api";
-import { words } from "../../eco/format";
+import { inr, words } from "../../eco/format";
 import { DataTable, StatusBadge, useAction, usePaged } from "../../eco/ui";
 import { useViewer } from "../../eco/viewer";
 import { can } from "../../eco/access";
@@ -77,6 +77,7 @@ export default function Products() {
             { key: "category", label: "Category", render: (r) => words(r.category) },
             { key: "model", label: "Model" },
             { key: "sku", label: "SKU", render: (r) => <span className="mono">{r.sku}</span> },
+            { key: "price", label: "Price", className: "num", render: (r) => (r.price == null ? <span className="muted">—</span> : <span className="nowrap">{inr(r.price)}</span>) },
             { key: "isActive", label: "Status", render: (r) => <StatusBadge status={r.isActive ? "active" : "inactive"} /> },
             ...(manage
               ? [{
@@ -105,7 +106,7 @@ export default function Products() {
 }
 
 function ProductForm({ product, onClose, onSaved }: { product: Row | null; onClose: () => void; onSaved: () => void }) {
-  const [f, setF] = useState({ category: product?.category ?? "inverter", name: product?.name ?? "", model: product?.model ?? "", sku: product?.sku ?? "", description: product?.description ?? "" });
+  const [f, setF] = useState({ category: product?.category ?? "inverter", name: product?.name ?? "", model: product?.model ?? "", sku: product?.sku ?? "", description: product?.description ?? "", price: product?.price == null ? "" : String(product.price) });
   const [file, setFile] = useState<File | null>(null);
   const [error, setError] = useState("");
   const { busy, run } = useAction();
@@ -115,7 +116,18 @@ function ProductForm({ product, onClose, onSaved }: { product: Row | null; onClo
     e.preventDefault();
     const bad = checkImage(file, 2);
     if (bad) return setError(bad);
-    const body = { category: f.category, name: f.name.trim(), model: f.model.trim(), sku: f.sku.trim(), ...(f.description.trim() ? { description: f.description.trim() } : {}) };
+    const priceText = f.price.trim().replace(/,/g, "");
+    const price = priceText === "" ? null : Number(priceText);
+    if (price !== null && (!Number.isFinite(price) || price < 0 || Math.round(price * 100) !== price * 100)) return setError("Enter the price in rupees, e.g. 12500 or 12500.50.");
+    const body = {
+      category: f.category,
+      name: f.name.trim(),
+      model: f.model.trim(),
+      sku: f.sku.trim(),
+      ...(f.description.trim() ? { description: f.description.trim() } : {}),
+      // An empty box clears the price of an existing product; a new one simply has none.
+      ...(price !== null ? { price } : product ? { price: null } : {}),
+    };
     await run(async () => {
       const saved = product ? await eco.updateProduct(product.id, body) : await eco.createProduct(body);
       if (file) await eco.productImage(saved.id, file);
@@ -147,6 +159,7 @@ function ProductForm({ product, onClose, onSaved }: { product: Row | null; onClo
           <Field label="Name" required>{(id) => <input id={id} required maxLength={160} value={f.name} onChange={(e) => set("name", e.target.value)} />}</Field>
           <Field label="Model" required>{(id) => <input id={id} required maxLength={80} value={f.model} onChange={(e) => set("model", e.target.value)} />}</Field>
           <Field label="SKU" required hint="Unique in your company.">{(id) => <input id={id} required maxLength={80} value={f.sku} onChange={(e) => set("sku", e.target.value)} />}</Field>
+          <Field label="Price (₹)" hint="Leave empty if not decided yet.">{(id) => <input id={id} inputMode="decimal" placeholder="e.g. 12500" value={f.price} onChange={(e) => set("price", e.target.value)} />}</Field>
         </div>
         <Field label="Description">{(id) => <textarea id={id} rows={2} maxLength={1000} value={f.description} onChange={(e) => set("description", e.target.value)} />}</Field>
         <Field label="Image" hint="JPG or PNG, up to 2 MB.">

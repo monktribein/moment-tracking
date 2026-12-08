@@ -9,7 +9,7 @@ import { UploadsService } from "../../uploads/application/uploads.service";
 import { NEW_ID } from "../../users-employees/application/account.service";
 import type { CreateProductDto, ProductQueryDto, UpdateProductDto } from "../presentation/products.dto";
 
-const COLS = "p.id, p.product_code, p.category, p.name, p.model, p.sku, p.description, p.image_url, p.is_active, p.created_at, p.updated_at";
+const COLS = "p.id, p.product_code, p.category, p.name, p.model, p.sku, p.description, p.image_url, p.price, p.is_active, p.created_at, p.updated_at";
 
 @Injectable()
 export class ProductsService {
@@ -25,7 +25,7 @@ export class ProductsService {
     if (!can(actor, "products.manage")) where.raw("p.is_active");
     else if (query.active !== undefined) where.eq("p.is_active = ?", query.active);
     where.search(["p.name", "p.model", "p.sku", "p.product_code"], query.search);
-    return paginate(this.sql, { select: COLS, from: "leads.products p", where, sorts: { name: "p.name", createdAt: "p.created_at", sku: "p.sku", category: "p.category" }, query, defaultOrder: "asc", tiebreak: "p.id" });
+    return paginate(this.sql, { select: COLS, from: "leads.products p", where, sorts: { name: "p.name", price: "p.price", createdAt: "p.created_at", sku: "p.sku", category: "p.category" }, query, defaultOrder: "asc", tiebreak: "p.id" });
   }
 
   async get(actor: Principal, id: string) {
@@ -40,8 +40,8 @@ export class ProductsService {
         this.sql.tx(async (db) => {
           const code = dto.productCode ?? (await db.one<{ n: string }>(`SELECT leads.next_doc_no($1, 'PRD') AS n`, [actor.companyId]))!.n;
           const row = await db.one<{ id: string }>(
-            `INSERT INTO leads.products (id, company_id, product_code, category, name, model, sku, description, created_by) VALUES (${NEW_ID}, $1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
-            [actor.companyId, code, dto.category, dto.name, dto.model, dto.sku, dto.description ?? null, actor.id],
+            `INSERT INTO leads.products (id, company_id, product_code, category, name, model, sku, description, price, created_by) VALUES (${NEW_ID}, $1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
+            [actor.companyId, code, dto.category, dto.name, dto.model, dto.sku, dto.description ?? null, dto.price ?? null, actor.id],
           );
           const created = await db.one(`SELECT ${COLS} FROM leads.products p WHERE p.id = $1`, [row!.id]);
           await this.audit.log(actor, "product.created", "product", row!.id, null, created, null, db);
@@ -58,8 +58,9 @@ export class ProductsService {
           const before = await db.one(`SELECT ${COLS} FROM leads.products p WHERE p.id = $1 AND p.company_id = $2 FOR UPDATE`, [id, actor.companyId]);
           if (!before) throw new NotFoundException("Product not found");
           await db.exec(
-            `UPDATE leads.products SET category = coalesce($3, category), name = coalesce($4, name), model = coalesce($5, model), sku = coalesce($6, sku), description = coalesce($7, description) WHERE id = $1 AND company_id = $2`,
-            [id, actor.companyId, dto.category ?? null, dto.name ?? null, dto.model ?? null, dto.sku ?? null, dto.description ?? null],
+            `UPDATE leads.products SET category = coalesce($3, category), name = coalesce($4, name), model = coalesce($5, model), sku = coalesce($6, sku), description = coalesce($7, description), price = CASE WHEN $8::boolean THEN $9::double precision ELSE price END WHERE id = $1 AND company_id = $2`,
+            // price: a number sets it, null clears it, left out keeps it.
+            [id, actor.companyId, dto.category ?? null, dto.name ?? null, dto.model ?? null, dto.sku ?? null, dto.description ?? null, dto.price !== undefined, dto.price ?? null],
           );
           const after = await db.one(`SELECT ${COLS} FROM leads.products p WHERE p.id = $1`, [id]);
           await this.audit.log(actor, "product.updated", "product", id, before, after, null, db);

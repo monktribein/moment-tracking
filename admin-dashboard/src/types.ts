@@ -26,8 +26,19 @@ export interface AdminProfile {
   companyId: string | null;
   /** `modules`: what the company may use (see modules.ts); missing from an older server = every module. */
   company: { id: string; name: string; status: string; modules?: string[]; industry?: Industry; logo?: string } | null;
+  /** Every company this Super Admin may switch to (the session's `company` among them). Missing from an older server. */
+  companies?: AdminCompanyChoice[];
   lastLoginAt: string | null;
   createdAt?: string;
+}
+
+/** One of the companies a Super Admin runs, for the company switcher. */
+export interface AdminCompanyChoice {
+  id: string;
+  name: string;
+  status: string;
+  industry?: Industry;
+  logo?: string;
 }
 
 export interface CompanyCounts {
@@ -69,9 +80,17 @@ export interface CompanyAdmin {
   email: string;
   role: string;
   status: "active" | "suspended";
+  /** Their own company (the one they were created for). */
   companyId: string;
+  /** Every company they run: their own first, then the ones added later. Missing from an older server. */
+  companyIds?: string[];
   lastLoginAt: string | null;
   createdAt?: string;
+}
+
+/** A Super Admin with the names of the companies they run (the "existing Super Admin" picker). */
+export interface SuperAdminChoice extends CompanyAdmin {
+  companies: { id: string; name: string }[];
 }
 
 export interface CompanyDetail extends Company {

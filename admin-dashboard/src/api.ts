@@ -16,6 +16,7 @@ import type {
   Staff,
   StaffSession,
   StaffUser,
+  SuperAdminChoice,
   TrackedDay,
   TrackingConsent,
   TrackingDay,
@@ -242,6 +243,9 @@ export const adminApi = {
   login: (email: string, password: string) =>
     request<AdminSession>("/auth/login", { method: "POST", body: { email, password }, auth: false }),
   me: () => request<AdminProfile>("/auth/me"),
+  /** A Super Admin with more than one company: a new session in another of them. */
+  switchCompany: (companyId: string) =>
+    request<AdminSession>("/auth/switch-company", { method: "POST", body: { companyId } }),
   changePassword: (currentPassword: string, newPassword: string) =>
     request<AdminSession>("/auth/change-password", { method: "POST", body: { currentPassword, newPassword } }),
 
@@ -324,8 +328,10 @@ export interface NewCompanyInput extends CompanyInput {
   name: string;
   /** "marketing" (default) or "pharma"; cannot be changed later. */
   industry?: Industry;
-  adminName: string;
-  adminEmail: string;
+  /** An existing Super Admin who runs this company too (instead of a new one from adminName/adminEmail). */
+  existingAdminId?: string;
+  adminName?: string;
+  adminEmail?: string;
   adminPassword?: string;
 }
 
@@ -345,6 +351,14 @@ export const platformApi = {
       method: "POST",
       body,
     }),
+  /** Every Super Admin, with the companies they run. */
+  superAdmins: () => request<SuperAdminChoice[]>("/platform/admins"),
+  /** Gives an existing Super Admin (of another company) this company too. */
+  linkAdmin: (companyId: string, adminId: string) =>
+    request<CompanyAdmin>(`/platform/companies/${enc(companyId)}/admins/link`, { method: "POST", body: { adminId } }),
+  /** Takes this company away from a Super Admin who was given it later. */
+  unlinkAdmin: (companyId: string, adminId: string) =>
+    request<CompanyAdmin>(`/platform/companies/${enc(companyId)}/admins/${enc(adminId)}/link`, { method: "DELETE" }),
   updateAdmin: (adminId: string, body: { name?: string; email?: string; status?: "active" | "suspended" }) =>
     request<CompanyAdmin>(`/platform/admins/${enc(adminId)}`, { method: "PUT", body }),
   resetAdminPassword: (adminId: string, password?: string) =>

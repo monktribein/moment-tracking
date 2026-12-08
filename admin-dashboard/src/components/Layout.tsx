@@ -104,7 +104,10 @@ export function Layout({
   children,
   notifications,
   company,
+  companySwitcher,
 }: {
+  /** Shown under the brand: the company switcher of a Super Admin with more than one company. */
+  companySwitcher?: ReactNode;
   nav: NavItem[];
   userName: string;
   userLine: string;
@@ -141,6 +144,7 @@ export function Layout({
             <X size={18} />
           </button>
         </div>
+        {companySwitcher}
         <nav className="nav">
           {nav.map((item) => (
             <div key={item.to} className="nav-entry">

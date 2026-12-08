@@ -139,16 +139,16 @@ const today = day(0);
     const products = {};
     await section("Products (8, one inactive)", async () => {
       const list = [
-        ["inv1100", "inverter", "Pure Sine 1100VA", "PS1100", MARKER_SKU, "Home inverter for 2-3 BHK"],
-        ["inv1500", "inverter", "Pure Sine 1500VA", "PS1500", "DEMO-INV-1500", "Inverter for shops and large homes"],
-        ["inv2500", "inverter", "Solar Hybrid 2.5kVA", "SH2500", "DEMO-INV-2500", "Solar-ready hybrid inverter"],
-        ["inv850", "inverter", "Square Wave 850VA", "SW850", "DEMO-INV-850", "Entry inverter"],
-        ["bat150", "battery", "Tall Tubular 150Ah", "TT150", "DEMO-BAT-150", "36-month warranty"],
-        ["bat200", "battery", "Tall Tubular 200Ah", "TT200", "DEMO-BAT-200", "48-month warranty"],
-        ["bat100", "battery", "Flat Plate 100Ah", "FP100", "DEMO-BAT-100", "Budget battery"],
-        ["old", "battery", "Short Tubular 120Ah (old)", "ST120", "DEMO-BAT-120-OLD", "Discontinued model"],
+        ["inv1100", "inverter", "Pure Sine 1100VA", "PS1100", MARKER_SKU, "Home inverter for 2-3 BHK", 6490],
+        ["inv1500", "inverter", "Pure Sine 1500VA", "PS1500", "DEMO-INV-1500", "Inverter for shops and large homes", 8990],
+        ["inv2500", "inverter", "Solar Hybrid 2.5kVA", "SH2500", "DEMO-INV-2500", "Solar-ready hybrid inverter", 18500],
+        ["inv850", "inverter", "Square Wave 850VA", "SW850", "DEMO-INV-850", "Entry inverter", 3990],
+        ["bat150", "battery", "Tall Tubular 150Ah", "TT150", "DEMO-BAT-150", "36-month warranty", 13250],
+        ["bat200", "battery", "Tall Tubular 200Ah", "TT200", "DEMO-BAT-200", "48-month warranty", 16800],
+        ["bat100", "battery", "Flat Plate 100Ah", "FP100", "DEMO-BAT-100", "Budget battery", 7450],
+        ["old", "battery", "Short Tubular 120Ah (old)", "ST120", "DEMO-BAT-120-OLD", "Discontinued model", 9900],
       ];
-      for (const [key, category, name, model, sku, description] of list) products[key] = (await ok(call("post", "/products", "admin").send({ category, name, model, sku, description }), `product ${sku}`)).id;
+      for (const [key, category, name, model, sku, description, price] of list) products[key] = (await ok(call("post", "/products", "admin").send({ category, name, model, sku, description, price }), `product ${sku}`)).id;
       await ok(call("patch", `/products/${products.old}/active`, "admin").send({ isActive: false }), "deactivate old product");
     });
 
@@ -357,7 +357,19 @@ const today = day(0);
       await ok(call("post", `/complaints/${e.id}/send-otp`, "eng1"), "send OTP");
       await ok(call("post", `/complaints/${e.id}/verify-otp`, "eng1").send({ otp: otps.at(-1) }), "verify OTP");
       await ok(call("post", `/complaints/${e.id}/close`, "eng1"), "close");
-      return "5 customers (they sign in on the customer app), 7 products, 7 complaints: open x2, assigned, in progress, pending, resolved, closed";
+      await ok(
+        call("post", `/complaints/${e.id}/feedback`, "c5").send({
+          rating: 4,
+          comment: [
+            "The engineer came the same day and was very polite.",
+            "He cleaned the fan and the vents properly and the noise is gone.",
+            "He also showed me how to keep the vents free of dust.",
+            "Only wish he had called before coming.",
+          ].join("\n"),
+        }),
+        "customer review",
+      );
+      return "5 customers (they sign in on the customer app), 7 products, 7 complaints: open x2, assigned, in progress, pending, resolved, closed (with a 4-star customer review)";
     });
 
     // ---------------------------------------------------------- leave, expenses, holidays

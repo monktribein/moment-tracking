@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { ArrowLeft, BarChart3, CheckCircle2, Clock, Headset, MapPin, Package, PieChart, RefreshCw, RotateCcw, Search, UserCheck, UserRoundCog, Users, Wrench } from "lucide-react";
+import { ArrowLeft, BarChart3, CheckCircle2, Clock, Headset, MapPin, Package, PieChart, RefreshCw, RotateCcw, Search, Star, UserCheck, UserRoundCog, Users, Wrench } from "lucide-react";
 import { eco, type Row } from "../../eco/api";
 import { can } from "../../eco/access";
 import { CategoryBars, Donut, ECO_COLORS, TrendChart, changePct } from "../../eco/charts";
@@ -109,6 +109,7 @@ export function Complaints() {
             { key: "category", label: "Issue", render: (r) => words(r.category) },
             { key: "engineerName", label: "Engineer", render: (r) => r.engineerName || "—" },
             { key: "status", label: "Status", render: (r) => <StatusBadge status={r.status} /> },
+            { key: "feedbackRating", label: "Review", render: (r) => (r.feedbackRating ? <Stars value={Number(r.feedbackRating)} size={14} /> : <span className="muted">—</span>) },
           ]}
         />
       </div>
@@ -330,6 +331,22 @@ export function ComplaintDetail() {
           />
         </div>
       </div>
+      {x.status === "closed" || x.feedbackRating ? (
+        <div className="card">
+          <div className="card-head"><h2>Customer review</h2>{x.feedbackAt && <span className="muted small">{inDateTime(x.feedbackAt)}</span>}</div>
+          {x.feedbackRating ? (
+            <div className="review">
+              <p className="review-text">{x.feedbackComment || <span className="muted">The customer gave a rating without writing a review.</span>}</p>
+              <div className="inline-gap">
+                <Stars value={Number(x.feedbackRating)} />
+                <strong>{Number(x.feedbackRating)} / 5</strong>
+              </div>
+            </div>
+          ) : (
+            <p className="muted">The customer has not reviewed this service yet. They can rate it from the customer app now that it is closed.</p>
+          )}
+        </div>
+      ) : null}
       <div className="card">
         <div className="card-head"><h2>Service reports</h2></div>
         {!x.reports?.length ? (
@@ -377,5 +394,16 @@ function AssignEngineerModal({ reassign, engineers, current, onClose, onSave }: 
         {reassign && <Field label="Reason" required>{(id) => <input id={id} maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} />}</Field>}
       </div>
     </Modal>
+  );
+}
+
+/** A 1-5 star rating, filled up to `value`. */
+export function Stars({ value, size = 20 }: { value: number; size?: number }) {
+  return (
+    <span className="stars" role="img" aria-label={`${value} out of 5 stars`}>
+      {[1, 2, 3, 4, 5].map((n) => (
+        <Star key={n} size={size} className={n <= value ? "star-on" : "star-off"} fill={n <= value ? "currentColor" : "none"} />
+      ))}
+    </span>
   );
 }

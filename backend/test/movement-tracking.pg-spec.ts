@@ -576,4 +576,51 @@ describe("Movement Tracking API on a fresh database (real Postgres)", () => {
     await http().post("/api/auth/login").send({ email: ADMIN.email, password: ADMIN.password }).expect(401);
     ok(await http().post("/api/auth/login").send({ email: ADMIN.email, password: "Second-Pass-5678" }));
   });
+
+  it("lets one Super Admin run a second company and switch between the two from one sign-in", async () => {
+    const adminAId = ok(await asAdmin(http().get("/api/auth/me"))).body.data.id;
+    const choices = ok(await asOwner(http().get("/api/platform/admins"))).body.data;
+    expect(choices.find((a: any) => a.id === adminAId)).toMatchObject({ email: ADMIN.email, companies: [{ id: companyAId, name: "Alpha Stays" }] });
+    await asAdmin(http().get("/api/platform/admins")).expect(403);
+
+    // The platform owner creates the second company for the existing Super Admin: no new account, no password.
+    await asOwner(http().post("/api/platform/companies")).send({ name: "Delta Traders", existingAdminId: ownerId }).expect(404);
+    const created = ok(await asOwner(http().post("/api/platform/companies")).send({ name: "Delta Traders", existingAdminId: adminAId }));
+    const companyGId = created.body.data.company.id;
+    expect(created.body.data.admin).toMatchObject({ id: adminAId, companyId: companyAId, companyIds: [companyAId, companyGId] });
+    expect(created.body.data.temporaryPassword).toBeUndefined();
+    expect(ok(await asOwner(http().get(`/api/platform/companies/${companyGId}`))).body.data).toMatchObject({ counts: { superAdmins: 1 }, admins: [{ id: adminAId }] });
+
+    // Sign-in still opens the home company; the profile lists both.
+    const login = ok(await http().post("/api/auth/login").send({ email: ADMIN.email, password: "Second-Pass-5678" })).body.data;
+    expect(login.admin).toMatchObject({ companyId: companyAId, companies: [{ id: companyAId }, { id: companyGId, name: "Delta Traders" }] });
+    const homeToken = login.token as string;
+    const homeStaff = ok(await bearer(homeToken)(http().get("/api/lead-collection/admin/users"))).body.data.total;
+    expect(homeStaff).toBeGreaterThan(0);
+
+    // Switching gives a token for the other company: its own (empty) staff list, on both APIs.
+    await bearer(homeToken)(http().post("/api/auth/switch-company")).send({ companyId: companyBId }).expect(404);
+    await asOwner(http().post("/api/auth/switch-company")).send({ companyId: companyGId }).expect(403);
+    const switched = ok(await bearer(homeToken)(http().post("/api/auth/switch-company")).send({ companyId: companyGId })).body.data;
+    expect(switched.admin).toMatchObject({ companyId: companyGId, company: { id: companyGId, name: "Delta Traders" } });
+    const gammaToken = switched.token as string;
+    expect(ok(await bearer(gammaToken)(http().get("/api/lead-collection/admin/users"))).body.data.total).toBe(0);
+    expect(ok(await bearer(gammaToken)(http().get("/api/auth/me"))).body.data.company.id).toBe(companyGId);
+    // The home-company session is untouched.
+    expect(ok(await bearer(homeToken)(http().get("/api/lead-collection/admin/users"))).body.data.total).toBe(homeStaff);
+
+    // The home company cannot be taken away this way; the added one can, and that ends the sessions.
+    await asOwner(http().delete(`/api/platform/companies/${companyAId}/admins/${adminAId}/link`)).expect(400);
+    ok(await asOwner(http().delete(`/api/platform/companies/${companyGId}/admins/${adminAId}/link`)));
+    await bearer(gammaToken)(http().get("/api/auth/me")).expect(401);
+    const again = ok(await http().post("/api/auth/login").send({ email: ADMIN.email, password: "Second-Pass-5678" })).body.data;
+    expect(again.admin.companies.map((c: any) => c.id)).toEqual([companyAId]);
+    await bearer(again.token)(http().post("/api/auth/switch-company")).send({ companyId: companyGId }).expect(404);
+
+    // ...and it can be given back from the company page.
+    ok(await asOwner(http().post(`/api/platform/companies/${companyGId}/admins/link`)).send({ adminId: adminAId }));
+    await asOwner(http().post(`/api/platform/companies/${companyGId}/admins/link`)).send({ adminId: adminAId }).expect(409);
+    ok(await bearer(again.token)(http().post("/api/auth/switch-company")).send({ companyId: companyGId }));
+    adminToken = again.token;
+  });
 });

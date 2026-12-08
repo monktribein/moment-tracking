@@ -9,7 +9,7 @@ import { RbacService } from "../../rbac/application/rbac.service";
 import type { Principal } from "../../rbac/domain/principal";
 import { AccountService, NEW_ID } from "../../users-employees/application/account.service";
 import { categoryFitsProduct } from "../domain/complaint-state";
-import type { ComplaintQueryDto, CreateComplaintDto, CustomerProductDto, CustomerProductQueryDto, CustomerQueryDto, RegisterCustomerDto, WarrantyReviewDto } from "../presentation/customers.dto";
+import type { ComplaintFeedbackDto, ComplaintQueryDto, CreateComplaintDto, CustomerProductDto, CustomerProductQueryDto, CustomerQueryDto, RegisterCustomerDto, WarrantyReviewDto } from "../presentation/customers.dto";
 import { assertCanSeeComplaint, complaintDetail, loadComplaint, logComplaintStatus } from "./complaint-ledger";
 import { checkIdempotencyKey, findIdempotent, rememberIdempotent } from "../../../common/eco/idempotency";
 import { enabledModules, moduleDisabled } from "../../platform/domain/company-modules";
@@ -199,7 +199,7 @@ export class CustomersService {
     where.eq("a.scheduled_date = ?", query.scheduledDate);
     where.search(["c.complaint_no", "cu.name", "cp.model", "cp.serial_no"], query.search);
     return paginate(this.sql, {
-      select: `c.id, c.complaint_no, c.customer_id, cu.name AS customer_name, cu.city, cp.category AS product_category, cp.model, cp.serial_no, c.category, c.status, c.service_address, a.engineer_id, en.name AS engineer_name, a.scheduled_date, c.created_at, c.updated_at`,
+      select: `c.id, c.complaint_no, c.customer_id, cu.name AS customer_name, cu.city, cp.category AS product_category, cp.model, cp.serial_no, c.category, c.status, c.service_address, a.engineer_id, en.name AS engineer_name, a.scheduled_date, c.feedback_rating, c.created_at, c.updated_at`,
       from: `leads.complaints c JOIN leads.customers cu ON cu.id = c.customer_id JOIN leads.customer_products cp ON cp.id = c.customer_product_id
              LEFT JOIN leads.complaint_assignments a ON a.complaint_id = c.id AND a.is_current LEFT JOIN leads.employees en ON en.id = a.engineer_id`,
       where,
@@ -213,6 +213,24 @@ export class CustomersService {
     const c = await loadComplaint(db, actor.companyId, id);
     assertCanSeeComplaint(actor, c);
     return complaintDetail(db, actor.companyId, id);
+  }
+
+  /**
+   * The customer rates their own closed complaint (1-5 stars) and writes a few lines. They can
+   * change it later; support staff and the engineer see it on the complaint.
+   */
+  async saveFeedback(actor: Principal, id: string, dto: ComplaintFeedbackDto) {
+    if (actor.role !== "customer" || !actor.customerId) throw new ForbiddenException("Only the customer can review a complaint");
+    await this.sql.tx(async (db) => {
+      const c = await loadComplaint(db, actor.companyId, id, true);
+      assertCanSeeComplaint(actor, c);
+      if (c.status !== "closed") throw new ConflictException("You can review the service after the complaint is closed");
+      const before = await db.one<{ feedbackRating: number | null; feedbackComment: string | null }>(`SELECT feedback_rating, feedback_comment FROM leads.complaints WHERE id = $1`, [id]);
+      const comment = dto.comment?.trim() || null;
+      await db.exec(`UPDATE leads.complaints SET feedback_rating = $2, feedback_comment = $3, feedback_at = now() WHERE id = $1`, [id, dto.rating, comment]);
+      await this.audit.log(actor, "complaint.feedback", "complaint", id, before?.feedbackRating == null ? null : before, { feedbackRating: dto.rating, feedbackComment: comment }, null, db);
+    });
+    return this.getComplaint(actor, id);
   }
 
   /** Only a signed-in customer can raise a complaint, for one of their own registered products. */
