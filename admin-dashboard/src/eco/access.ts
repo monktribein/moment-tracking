@@ -53,6 +53,7 @@ export const ROLE_NAMES: Record<EcoRole, string> = {
   support_manager: "Support Manager",
   field_support: "Field Support Engineer",
   hr: "HR",
+  logistics: "Logistics",
   distributor: "Distributor",
   customer: "Customer",
   nsm: "National Sales Manager",
@@ -64,7 +65,7 @@ export const ROLE_NAMES: Record<EcoRole, string> = {
 
 /** Roles a Super Admin creates as employee accounts, per industry (distributors get a portal login from their record). */
 export const EMPLOYEE_ROLES_BY_INDUSTRY: Record<Industry, EcoRole[]> = {
-  marketing: ["admin", "sales_manager", "tele_sales", "field_sales", "support_manager", "field_support", "hr"],
+  marketing: ["admin", "sales_manager", "tele_sales", "field_sales", "support_manager", "field_support", "hr", "logistics"],
   pharma: ["admin", "nsm", "zsm", "rsm", "asm", "mr", "hr"],
 };
 
@@ -89,6 +90,8 @@ export function homeFor(role: EcoRole, industry: Industry = "marketing"): string
       return "/support";
     case "hr":
       return "/hr";
+    case "logistics":
+      return "/logistics";
     case "distributor":
       return "/portal";
     default:

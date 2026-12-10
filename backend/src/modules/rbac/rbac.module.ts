@@ -4,6 +4,7 @@ import { JwtModule } from "@nestjs/jwt";
 import { EcoAuthService } from "./application/eco-auth.service";
 import { MobileOtpService } from "./application/mobile-otp.service";
 import { RbacService } from "./application/rbac.service";
+import { RoleHierarchyService } from "./application/role-hierarchy.service";
 import { EcoAuthController } from "./presentation/auth.controller";
 import { EcoAuthGuard } from "./presentation/eco-auth.guard";
 import { PermissionsGuard } from "./presentation/permissions.guard";
@@ -27,7 +28,7 @@ import { RolesAdminController } from "./presentation/roles.controller";
     }),
   ],
   controllers: [EcoAuthController, RolesAdminController],
-  providers: [RbacService, EcoAuthService, MobileOtpService, EcoAuthGuard, PermissionsGuard],
+  providers: [RbacService, RoleHierarchyService, EcoAuthService, MobileOtpService, EcoAuthGuard, PermissionsGuard],
   exports: [RbacService, EcoAuthService, MobileOtpService, EcoAuthGuard, PermissionsGuard],
 })
 export class RbacModule {}

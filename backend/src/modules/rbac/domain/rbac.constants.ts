@@ -9,6 +9,7 @@ export const ECO_ROLES = [
   "support_manager",
   "field_support",
   "hr",
+  "logistics",
   "distributor",
   "customer",
   // Pharma edition: the field sales hierarchy, top to bottom.
@@ -28,6 +29,7 @@ export const ROLE_DEFS: Record<EcoRole, { name: string; description: string }> =
   support_manager: { name: "Support Manager", description: "Reviews complaints, assigns engineers and monitors service work." },
   field_support: { name: "Field Support Engineer", description: "Handles assigned complaints on site and files service reports." },
   hr: { name: "HR", description: "Manages employees, attendance corrections, expenses, leave and payroll." },
+  logistics: { name: "Logistics", description: "Dispatches approved orders, records delivery or rejection, transfers and cancels shipments." },
   distributor: { name: "Distributor", description: "Portal login: own purchase requests and payments only." },
   customer: { name: "Customer", description: "Customer app: own products and complaints only." },
   nsm: { name: "National Sales Manager", description: "Sees the whole field force: doctors, chemists, stockists, visits, DCRs and tour plans." },
@@ -39,12 +41,41 @@ export const ROLE_DEFS: Record<EcoRole, { name: string; description: string }> =
 
 /** The roles each industry's companies get. Admin and HR are in both. */
 export const INDUSTRY_ROLES: Record<Industry, readonly EcoRole[]> = {
-  marketing: ["admin", "sales_manager", "tele_sales", "field_sales", "support_manager", "field_support", "hr", "distributor", "customer"],
+  marketing: ["admin", "sales_manager", "tele_sales", "field_sales", "support_manager", "field_support", "hr", "logistics", "distributor", "customer"],
   pharma: ["admin", "hr", "nsm", "zsm", "rsm", "asm", "mr"],
 };
 
+/**
+ * The default chain of command: the role each built-in role reports to. Admin is the top; distributors
+ * and customers are outside the hierarchy (portal logins, not staff). The Super Admin can change it on
+ * the Roles & hierarchy page; migration 0023 applied the same defaults to existing companies.
+ */
+export const DEFAULT_PARENT_ROLE: Partial<Record<EcoRole, EcoRole>> = {
+  sales_manager: "admin",
+  tele_sales: "sales_manager",
+  field_sales: "sales_manager",
+  support_manager: "admin",
+  field_support: "support_manager",
+  hr: "admin",
+  logistics: "admin",
+  nsm: "admin",
+  zsm: "nsm",
+  rsm: "zsm",
+  asm: "rsm",
+  mr: "asm",
+};
+
+/** Roles that are not staff: they have no employee record and no place in the hierarchy. */
+export const NON_STAFF_ROLES: readonly string[] = ["distributor", "customer"];
+
+/** Codes a custom role can never take (the built-in ones, even those of the other industry). */
+export const RESERVED_ROLE_CODES: readonly string[] = [...ECO_ROLES, "super_admin", "platform_owner"];
+
+/** What a new custom role may do until the Super Admin edits it: the basics every employee has. */
+export const CUSTOM_ROLE_BASE_GRANTS = ["attendance.own", "expenses.submit", "leaves.apply", "notifications.view", "dashboard.view"];
+
 /** Staff roles an employee record may carry (distributors and customers have their own tables). */
-export const EMPLOYEE_ROLES: readonly EcoRole[] = ["admin", "sales_manager", "tele_sales", "field_sales", "support_manager", "field_support", "hr", "nsm", "zsm", "rsm", "asm", "mr"];
+export const EMPLOYEE_ROLES: readonly EcoRole[] = ["admin", "sales_manager", "tele_sales", "field_sales", "support_manager", "field_support", "hr", "logistics", "nsm", "zsm", "rsm", "asm", "mr"];
 
 /** Pharma roles that see every doctor, visit, DCR and tour plan of the company (with admin and HR); the others see their reporting line. */
 export const PHARMA_SEE_ALL_ROLES: readonly string[] = ["admin", "hr", "nsm"];
@@ -79,6 +110,8 @@ export const PERMISSIONS: Record<string, string> = {
   "purchases.approve": "Approve or reject requests",
   "purchases.process": "Mark requests processed after external invoicing",
   "payments.verify": "Verify or reject payments",
+  "logistics.view": "See shipments of approved orders",
+  "logistics.manage": "Dispatch, deliver, reject, transfer and cancel shipments",
   "complaints.view": "See complaints",
   "complaints.create": "Raise a complaint (customer)",
   "complaints.raise": "Raise a service complaint from leads or distributors",
@@ -128,6 +161,7 @@ export const DEFAULT_GRANTS: Record<Exclude<EcoRole, "admin">, string[]> = {
   field_sales: [...COMMON, "products.view", "distributors.view", "visits.view", "visits.checkin", "visits.report", "followups.manage", "calls.log", "leads.view", "leads.create", "targets.view", "purchases.view", "purchases.create"],
   support_manager: [...COMMON, "complaints.view", "complaints.assign", "complaints.close", "complaints.raise", "customers.manage", "leads.view", "reports.view", "reports.export", "expenses.approve", "leaves.approve", "attendance.view"],
   field_support: [...COMMON, "complaints.view", "complaints.service", "complaints.close"],
+  logistics: [...COMMON, "logistics.view", "logistics.manage", "purchases.view", "products.view", "distributors.view", "reports.view"],
   hr: [...COMMON, "employees.manage", "users.manage", "attendance.view", "attendance.correct", "expenses.approve", "leaves.approve", "holidays.manage", "payroll.manage", "reports.view", "reports.export"],
   distributor: ["products.view", "distributors.view", "purchases.view", "purchases.create", "notifications.view", "dashboard.view"],
   customer: ["complaints.view", "complaints.create", "customers.self", "notifications.view"],
@@ -139,6 +173,6 @@ export const DEFAULT_GRANTS: Record<Exclude<EcoRole, "admin">, string[]> = {
 };
 
 /** Bump when DEFAULT_GRANTS gains entries: companies get the new defaults added once (nothing is removed). */
-export const GRANTS_VERSION = 5;
+export const GRANTS_VERSION = 6;
 
 export const ALL_PERMISSIONS = "*";

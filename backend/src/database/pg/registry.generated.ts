@@ -1556,6 +1556,21 @@ export const REGISTRY: Registry = {
      "field": "updatedAt",
      "column": "updated_at",
      "kind": "date"
+    },
+    {
+     "field": "feedbackRating",
+     "column": "feedback_rating",
+     "kind": "number"
+    },
+    {
+     "field": "feedbackComment",
+     "column": "feedback_comment",
+     "kind": "string"
+    },
+    {
+     "field": "feedbackAt",
+     "column": "feedback_at",
+     "kind": "date"
     }
    ],
    "indexes": []
@@ -2819,6 +2834,11 @@ export const REGISTRY: Registry = {
      "field": "updatedAt",
      "column": "updated_at",
      "kind": "date"
+    },
+    {
+     "field": "price",
+     "column": "price",
+     "kind": "number"
     }
    ],
    "indexes": []
@@ -3246,6 +3266,11 @@ export const REGISTRY: Registry = {
      "field": "isActive",
      "column": "is_active",
      "kind": "boolean"
+    },
+    {
+     "field": "parentRoleId",
+     "column": "parent_role_id",
+     "kind": "string"
     },
     {
      "field": "createdAt",
@@ -4637,6 +4662,218 @@ export const REGISTRY: Registry = {
     {
      "field": "clientRef",
      "column": "client_ref",
+     "kind": "string"
+    },
+    {
+     "field": "createdBy",
+     "column": "created_by",
+     "kind": "string"
+    },
+    {
+     "field": "createdAt",
+     "column": "created_at",
+     "kind": "date"
+    },
+    {
+     "field": "updatedAt",
+     "column": "updated_at",
+     "kind": "date"
+    }
+   ],
+   "indexes": []
+  },
+  {
+   "database": "movement_tracking",
+   "collection": "shipment_logs",
+   "schema": "leads",
+   "table": "shipment_logs",
+   "idKind": "objectId",
+   "managedBy": "sql",
+   "columns": [
+    {
+     "field": "companyId",
+     "column": "company_id",
+     "kind": "string"
+    },
+    {
+     "field": "shipmentId",
+     "column": "shipment_id",
+     "kind": "string"
+    },
+    {
+     "field": "action",
+     "column": "action",
+     "kind": "string"
+    },
+    {
+     "field": "fromStatus",
+     "column": "from_status",
+     "kind": "string"
+    },
+    {
+     "field": "toStatus",
+     "column": "to_status",
+     "kind": "string"
+    },
+    {
+     "field": "actorId",
+     "column": "actor_id",
+     "kind": "string"
+    },
+    {
+     "field": "note",
+     "column": "note",
+     "kind": "string"
+    },
+    {
+     "field": "details",
+     "column": "details",
+     "kind": "json"
+    },
+    {
+     "field": "at",
+     "column": "at",
+     "kind": "date"
+    },
+    {
+     "field": "createdAt",
+     "column": "created_at",
+     "kind": "date"
+    },
+    {
+     "field": "updatedAt",
+     "column": "updated_at",
+     "kind": "date"
+    }
+   ],
+   "indexes": []
+  },
+  {
+   "database": "movement_tracking",
+   "collection": "shipments",
+   "schema": "leads",
+   "table": "shipments",
+   "idKind": "objectId",
+   "managedBy": "sql",
+   "columns": [
+    {
+     "field": "companyId",
+     "column": "company_id",
+     "kind": "string"
+    },
+    {
+     "field": "shipmentNo",
+     "column": "shipment_no",
+     "kind": "string"
+    },
+    {
+     "field": "requestId",
+     "column": "request_id",
+     "kind": "string"
+    },
+    {
+     "field": "distributorId",
+     "column": "distributor_id",
+     "kind": "string"
+    },
+    {
+     "field": "status",
+     "column": "status",
+     "kind": "string"
+    },
+    {
+     "field": "assignedTo",
+     "column": "assigned_to",
+     "kind": "string"
+    },
+    {
+     "field": "transporter",
+     "column": "transporter",
+     "kind": "string"
+    },
+    {
+     "field": "vehicleNo",
+     "column": "vehicle_no",
+     "kind": "string"
+    },
+    {
+     "field": "driverName",
+     "column": "driver_name",
+     "kind": "string"
+    },
+    {
+     "field": "driverPhone",
+     "column": "driver_phone",
+     "kind": "string"
+    },
+    {
+     "field": "trackingNo",
+     "column": "tracking_no",
+     "kind": "string"
+    },
+    {
+     "field": "expectedDate",
+     "column": "expected_date",
+     "kind": "string"
+    },
+    {
+     "field": "dispatchNote",
+     "column": "dispatch_note",
+     "kind": "string"
+    },
+    {
+     "field": "dispatchedAt",
+     "column": "dispatched_at",
+     "kind": "date"
+    },
+    {
+     "field": "dispatchedBy",
+     "column": "dispatched_by",
+     "kind": "string"
+    },
+    {
+     "field": "deliveredAt",
+     "column": "delivered_at",
+     "kind": "date"
+    },
+    {
+     "field": "deliveredBy",
+     "column": "delivered_by",
+     "kind": "string"
+    },
+    {
+     "field": "receivedBy",
+     "column": "received_by",
+     "kind": "string"
+    },
+    {
+     "field": "deliveryNote",
+     "column": "delivery_note",
+     "kind": "string"
+    },
+    {
+     "field": "rejectedAt",
+     "column": "rejected_at",
+     "kind": "date"
+    },
+    {
+     "field": "rejectionReason",
+     "column": "rejection_reason",
+     "kind": "string"
+    },
+    {
+     "field": "cancelledAt",
+     "column": "cancelled_at",
+     "kind": "date"
+    },
+    {
+     "field": "cancelledBy",
+     "column": "cancelled_by",
+     "kind": "string"
+    },
+    {
+     "field": "cancelReason",
+     "column": "cancel_reason",
      "kind": "string"
     },
     {

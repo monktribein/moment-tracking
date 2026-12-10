@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { CheckCircle2, FileCheck2, Plus, RefreshCw, Search } from "lucide-react";
+import { CheckCircle2, FileCheck2, RefreshCw, Search } from "lucide-react";
 import { eco, type Row } from "../../eco/api";
 import { can } from "../../eco/access";
 import { inDate, inDateTime, inr, words } from "../../eco/format";
@@ -47,12 +47,11 @@ export default function PurchaseRequests() {
   return (
     <>
       <PageHeader
-        title="Purchase requests"
-        subtitle="Requests from the portal, the field app and the office. Approve once the payment is verified."
+        title="Order approvals"
+        subtitle="New orders from the portal, the field app and the office. Approve once the payment is verified; approved orders go to logistics for dispatch."
         actions={
           <>
             <Button icon={<RefreshCw size={16} />} onClick={() => list.reload(true)}>Refresh</Button>
-            {can(viewer, "purchases.create") && <Button variant="primary" icon={<Plus size={16} />} onClick={() => navigate("/purchase-requests/new")}>Create request for distributor</Button>}
           </>
         }
       />

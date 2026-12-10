@@ -11,7 +11,10 @@ export interface EcoUser {
   name: string;
   email: string;
   phone: string;
+  /** A built-in role code, or a custom role the Super Admin added (see roleName). */
   role: EcoRole;
+  /** The role's display name; missing from an older server. */
+  roleName?: string;
   permissions: string[];
   /** The modules the company may use (see modules.ts); missing from an older server = every module. */
   modules?: string[];
@@ -32,6 +35,7 @@ export type EcoRole =
   | "support_manager"
   | "field_support"
   | "hr"
+  | "logistics"
   | "distributor"
   | "customer"
   // Pharma edition
@@ -81,6 +85,16 @@ export const eco = {
   updateEmployee: (id: string, body: Row) => patch(`/employees/${enc(id)}`, body),
   setEmployeeActive: (id: string, active: boolean, reason?: string) => post(`/employees/${enc(id)}/${active ? "activate" : "deactivate"}`, reason ? { reason } : {}),
   resetEmployeePassword: (id: string) => post<{ temporaryPassword: string }>(`/employees/${enc(id)}/reset-password`),
+
+  // roles and the chain of command (Super Admin)
+  roles: () => get<{ roles: Row[]; catalogue: Record<string, string> }>("/roles"),
+  roleHierarchy: () => get<{ roles: Row[]; employees: Row[]; catalogue: Record<string, string> }>("/roles/hierarchy"),
+  createRole: (body: { name: string; description?: string; parentRoleId?: string | null; copyFromRoleId?: string }) => post("/roles", body),
+  updateRole: (id: string, body: { name?: string; description?: string; parentRoleId?: string | null }) => patch(`/roles/${enc(id)}`, body),
+  deleteRole: (id: string) => del(`/roles/${enc(id)}`),
+  setRolePermissions: (id: string, permissions: string[]) => put(`/roles/${enc(id)}/permissions`, { permissions }),
+  assignRole: (id: string, employeeIds: string[]) => post<{ roleId: string; assigned: number }>(`/roles/${enc(id)}/members`, { employeeIds }),
+  setReportingLine: (employeeId: string, managerId: string | null) => post("/roles/reporting-line", { employeeId, managerId }),
 
   // products
   products: (q: Query) => list("/products", q),
@@ -133,6 +147,16 @@ export const eco = {
     post(`/purchase-requests/${enc(id)}/${action}`, body, idempotencyKey ? { "Idempotency-Key": idempotencyKey } : undefined),
   paymentQueue: (q: Query) => list("/payments/verification-queue", q),
   proofUrl: (paymentId: string) => get<{ url: string; expiresAt: string }>(`/payments/${enc(paymentId)}/proof-url`),
+
+  // logistics
+  logisticsSummary: () => get<{ counts: Record<string, number>; trend: Row[] }>("/logistics/summary"),
+  logisticsStaff: () => get<Row[]>("/logistics/staff"),
+  logisticsAwaiting: () => get<Row[]>("/logistics/awaiting"),
+  shipments: (q: Query) => list("/logistics/shipments", q),
+  shipment: (id: string) => get(`/logistics/shipments/${enc(id)}`),
+  createShipment: (requestId: string, note?: string) => post("/logistics/shipments", { requestId, ...(note ? { note } : {}) }),
+  shipmentAction: (id: string, action: "dispatch" | "deliver" | "reject" | "redispatch" | "transfer" | "cancel", body: Row = {}) => post(`/logistics/shipments/${enc(id)}/${action}`, body),
+  updateDispatch: (id: string, body: Row) => patch(`/logistics/shipments/${enc(id)}/dispatch`, body),
 
   // service
   customers: (q: Query) => list("/customers", q),

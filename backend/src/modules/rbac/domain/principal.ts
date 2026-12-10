@@ -7,6 +7,8 @@ export interface Principal {
   kind: "user" | "admin";
   companyId: string;
   role: string;
+  /** The role's display name (a custom role has no built-in label). */
+  roleName?: string;
   roleId: string | null;
   name: string;
   email: string;

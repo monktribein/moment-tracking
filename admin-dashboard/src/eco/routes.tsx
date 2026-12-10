@@ -15,6 +15,7 @@ import {
   LayoutDashboard,
   ListChecks,
   MapPin,
+  Network,
   Package,
   PhoneCall,
   PieChart,
@@ -22,6 +23,8 @@ import {
   ScrollText,
   Store,
   Target,
+  Truck,
+  FileCheck2,
   Trophy,
   UserCog,
   Users,
@@ -41,6 +44,12 @@ const DistributorDetail = page(() => import("../pages/admin/DistributorDetail"),
 const PaymentQueue = page(() => import("../pages/admin/PaymentQueue"), "default");
 const OrdersSummary = page(() => import("../pages/admin/OrdersSummary"), "default");
 const AuditLogs = page(() => import("../pages/admin/AuditLogs"), "default");
+const RolesHierarchy = page(() => import("../pages/admin/RolesHierarchy"), "default");
+const PurchaseRequests = page(() => import("../pages/admin/PurchaseRequests"), "default");
+const PurchaseRequestDetail = page(() => import("../pages/admin/PurchaseRequestDetail"), "default");
+const logistics = () => import("../pages/logistics/Logistics");
+const LogisticsHome = page(logistics, "default");
+const ShipmentDetail = page(logistics, "ShipmentDetail");
 const Visits = page(() => import("../pages/sales/Visits"), "default");
 const VisitDetail = page(() => import("../pages/sales/VisitDetail"), "default");
 const SalesLeads = page(() => import("../pages/sales/SalesLeads"), "default");
@@ -90,7 +99,7 @@ export interface EcoRoute {
   nav?: { label: string; icon: ReactNode; section: string; end?: boolean };
 }
 
-const SECTION = { home: "Home", pharmaHome: "Home", field: "Field work", crm: "Doctors & trade", sales: "Sales", fieldAgent: "Field agent", orders: "Orders & payments", service: "Service", hr: "HR", admin: "Administration" };
+const SECTION = { logistics: "Logistics", home: "Home", pharmaHome: "Home", field: "Field work", crm: "Doctors & trade", sales: "Sales", fieldAgent: "Field agent", orders: "Orders & payments", service: "Service", hr: "HR", admin: "Administration" };
 
 /** Every Eco Sor page with who may open it. The sidebar and the route guards are both built from this. */
 export const ECO_ROUTES: EcoRoute[] = [
@@ -122,10 +131,15 @@ export const ECO_ROUTES: EcoRoute[] = [
   { path: "/sales/followups", element: <Followups />, modules: ["sales"], perms: ["followups.manage"], nav: { label: "Follow-ups", icon: <ListChecks size={18} />, section: SECTION.fieldAgent } },
   { path: "/sales/calls", element: <CallLogs />, modules: ["sales"], perms: ["calls.log"], nav: { label: "Call log", icon: <PhoneCall size={18} />, section: SECTION.fieldAgent } },
 
+  // New orders: the Super Admin approves them here; an approved order goes to logistics.
+  { path: "/purchase-requests", element: <PurchaseRequests />, modules: ["orders"], roles: ["admin"], perms: ["purchases.approve"], nav: { label: "Order approvals", icon: <FileCheck2 size={18} />, section: SECTION.orders } },
+  { path: "/purchase-requests/:id", element: <PurchaseRequestDetail />, modules: ["orders"], perms: ["purchases.view"] },
   { path: "/payments", element: <PaymentQueue />, modules: ["orders"], perms: ["payments.verify"], nav: { label: "Payment verification", icon: <CreditCard size={18} />, section: SECTION.orders } },
   { path: "/products", element: <Products />, modules: ["orders"], perms: ["products.manage"], nav: { label: "Products", icon: <Package size={18} />, section: SECTION.orders } },
   { path: "/orders/summary", element: <OrdersSummary />, modules: ["orders"], roles: ["sales_manager"], perms: ["purchases.view"], nav: { label: "Summary", icon: <PieChart size={18} />, section: SECTION.orders } },
   { path: "/reports/purchases", element: <Reports fixedKind="purchases" />, modules: ["orders"], roles: ["sales_manager"], perms: ["reports.view"], nav: { label: "Reports", icon: <BarChart3 size={18} />, section: SECTION.orders } },
+  { path: "/logistics", element: <LogisticsHome />, modules: ["orders"], perms: ["logistics.view"], nav: { label: "Logistics", icon: <Truck size={18} />, section: SECTION.logistics, end: true } },
+  { path: "/logistics/shipments/:id", element: <ShipmentDetail />, modules: ["orders"], perms: ["logistics.view"] },
 
   { path: "/complaints", element: <Complaints />, modules: ["service"], perms: ["complaints.assign"], nav: { label: "Complaints", icon: <Wrench size={18} />, section: SECTION.service } },
   { path: "/complaints/:id", element: <ComplaintDetail />, modules: ["service"], perms: ["complaints.view"] },
@@ -143,6 +157,7 @@ export const ECO_ROUTES: EcoRoute[] = [
   { path: "/reports/hr", element: <Reports fixedKind="hr" />, modules: ["hr"], roles: ["hr"], perms: ["reports.view"], nav: { label: "Reports", icon: <BarChart3 size={18} />, section: SECTION.hr } },
 
   { path: "/reports/:kind", element: <Reports />, perms: ["reports.view"] },
+  { path: "/roles", element: <RolesHierarchy />, roles: ["admin"], perms: ["roles.manage"], nav: { label: "Roles & hierarchy", icon: <Network size={18} />, section: SECTION.admin } },
   { path: "/audit-logs", element: <AuditLogs />, roles: ["admin"], nav: { label: "Audit log", icon: <ScrollText size={18} />, section: SECTION.admin } },
 ];
 

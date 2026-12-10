@@ -56,6 +56,7 @@ export class EcoAuthService {
       email: p.email,
       phone: p.phone,
       role: p.role,
+      roleName: p.roleName ?? p.role,
       permissions: p.permissions,
       modules: p.modules,
       industry: p.industry,

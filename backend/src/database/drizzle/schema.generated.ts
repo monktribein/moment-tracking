@@ -306,6 +306,9 @@ export const leadsComplaints = leadsSchema.table("complaints", {
   "closedAt": timestamp("closed_at", { withTimezone: true, mode: "date" }), // model: closedAt
   "createdAt": timestamp("created_at", { withTimezone: true, mode: "date" }), // model: createdAt
   "updatedAt": timestamp("updated_at", { withTimezone: true, mode: "date" }), // model: updatedAt
+  "feedbackRating": doublePrecision("feedback_rating"), // model: feedbackRating
+  "feedbackComment": text("feedback_comment"), // model: feedbackComment
+  "feedbackAt": timestamp("feedback_at", { withTimezone: true, mode: "date" }), // model: feedbackAt
   _nulls: text("_nulls").array(),
   _extra: jsonb("_extra"),
 });
@@ -645,6 +648,7 @@ export const leadsProducts = leadsSchema.table("products", {
   "createdBy": text("created_by"), // model: createdBy
   "createdAt": timestamp("created_at", { withTimezone: true, mode: "date" }), // model: createdAt
   "updatedAt": timestamp("updated_at", { withTimezone: true, mode: "date" }), // model: updatedAt
+  "price": doublePrecision("price"), // model: price
   _nulls: text("_nulls").array(),
   _extra: jsonb("_extra"),
 });
@@ -764,6 +768,7 @@ export const leadsRoles = leadsSchema.table("roles", {
   "description": text("description"), // model: description
   "isSystem": boolean("is_system"), // model: isSystem
   "isActive": boolean("is_active"), // model: isActive
+  "parentRoleId": text("parent_role_id"), // model: parentRoleId
   "createdAt": timestamp("created_at", { withTimezone: true, mode: "date" }), // model: createdAt
   "updatedAt": timestamp("updated_at", { withTimezone: true, mode: "date" }), // model: updatedAt
   _nulls: text("_nulls").array(),
@@ -1124,6 +1129,59 @@ export const leadsPharmaVisits = leadsSchema.table("pharma_visits", {
   "feedback": text("feedback"), // model: feedback
   "nextFollowupDate": text("next_followup_date"), // model: nextFollowupDate
   "clientRef": text("client_ref"), // model: clientRef
+  "createdBy": text("created_by"), // model: createdBy
+  "createdAt": timestamp("created_at", { withTimezone: true, mode: "date" }), // model: createdAt
+  "updatedAt": timestamp("updated_at", { withTimezone: true, mode: "date" }), // model: updatedAt
+  _nulls: text("_nulls").array(),
+  _extra: jsonb("_extra"),
+});
+
+
+/** leads.shipment_logs */
+export const leadsShipmentLogs = leadsSchema.table("shipment_logs", {
+  id: text("id").primaryKey(), // model: _id
+  "companyId": text("company_id"), // model: companyId
+  "shipmentId": text("shipment_id"), // model: shipmentId
+  "action": text("action"), // model: action
+  "fromStatus": text("from_status"), // model: fromStatus
+  "toStatus": text("to_status"), // model: toStatus
+  "actorId": text("actor_id"), // model: actorId
+  "note": text("note"), // model: note
+  "details": jsonb("details"), // model: details
+  "at": timestamp("at", { withTimezone: true, mode: "date" }), // model: at
+  "createdAt": timestamp("created_at", { withTimezone: true, mode: "date" }), // model: createdAt
+  "updatedAt": timestamp("updated_at", { withTimezone: true, mode: "date" }), // model: updatedAt
+  _nulls: text("_nulls").array(),
+  _extra: jsonb("_extra"),
+});
+
+/** leads.shipments */
+export const leadsShipments = leadsSchema.table("shipments", {
+  id: text("id").primaryKey(), // model: _id
+  "companyId": text("company_id"), // model: companyId
+  "shipmentNo": text("shipment_no"), // model: shipmentNo
+  "requestId": text("request_id"), // model: requestId
+  "distributorId": text("distributor_id"), // model: distributorId
+  "status": text("status"), // model: status
+  "assignedTo": text("assigned_to"), // model: assignedTo
+  "transporter": text("transporter"), // model: transporter
+  "vehicleNo": text("vehicle_no"), // model: vehicleNo
+  "driverName": text("driver_name"), // model: driverName
+  "driverPhone": text("driver_phone"), // model: driverPhone
+  "trackingNo": text("tracking_no"), // model: trackingNo
+  "expectedDate": text("expected_date"), // model: expectedDate
+  "dispatchNote": text("dispatch_note"), // model: dispatchNote
+  "dispatchedAt": timestamp("dispatched_at", { withTimezone: true, mode: "date" }), // model: dispatchedAt
+  "dispatchedBy": text("dispatched_by"), // model: dispatchedBy
+  "deliveredAt": timestamp("delivered_at", { withTimezone: true, mode: "date" }), // model: deliveredAt
+  "deliveredBy": text("delivered_by"), // model: deliveredBy
+  "receivedBy": text("received_by"), // model: receivedBy
+  "deliveryNote": text("delivery_note"), // model: deliveryNote
+  "rejectedAt": timestamp("rejected_at", { withTimezone: true, mode: "date" }), // model: rejectedAt
+  "rejectionReason": text("rejection_reason"), // model: rejectionReason
+  "cancelledAt": timestamp("cancelled_at", { withTimezone: true, mode: "date" }), // model: cancelledAt
+  "cancelledBy": text("cancelled_by"), // model: cancelledBy
+  "cancelReason": text("cancel_reason"), // model: cancelReason
   "createdBy": text("created_by"), // model: createdBy
   "createdAt": timestamp("created_at", { withTimezone: true, mode: "date" }), // model: createdAt
   "updatedAt": timestamp("updated_at", { withTimezone: true, mode: "date" }), // model: updatedAt

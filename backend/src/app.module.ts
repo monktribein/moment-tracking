@@ -26,6 +26,7 @@ import { DistributorsModule } from "./modules/distributors/distributors.module";
 import { SalesModule } from "./modules/sales/sales.module";
 import { PaymentsModule } from "./modules/payments/payments.module";
 import { PurchasesModule } from "./modules/purchases/purchases.module";
+import { LogisticsModule } from "./modules/logistics/logistics.module";
 import { CustomersComplaintsModule } from "./modules/customers-complaints/customers-complaints.module";
 import { ServiceModule } from "./modules/service/service.module";
 import { HrModule } from "./modules/hr/hr.module";
@@ -94,6 +95,7 @@ import { hybridRateLimitTracker, ipRateLimitTracker } from "./common/throttling/
     SalesModule,
     PaymentsModule,
     PurchasesModule,
+    LogisticsModule,
     CustomersComplaintsModule,
     ServiceModule,
     HrModule,

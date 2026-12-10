@@ -1,6 +1,6 @@
 import { Injectable, Logger, type OnApplicationBootstrap } from "@nestjs/common";
 import { type Db, SqlService } from "../../../database/sql/sql.service";
-import { ALL_PERMISSIONS, DEFAULT_GRANTS, GRANTS_VERSION, INDUSTRY_ROLES, PERMISSIONS, ROLE_DEFS } from "../domain/rbac.constants";
+import { ALL_PERMISSIONS, DEFAULT_GRANTS, DEFAULT_PARENT_ROLE, GRANTS_VERSION, INDUSTRY_ROLES, PERMISSIONS, ROLE_DEFS } from "../domain/rbac.constants";
 import type { Principal } from "../domain/principal";
 import { enabledModules, industryOf } from "../../platform/domain/company-modules";
 
@@ -102,8 +102,13 @@ export class RbacService implements OnApplicationBootstrap {
       await this.syncCatalogue(db);
       // Each industry has its own roles: a pharma company gets the field-force hierarchy (NSM ... MR), not tele-sales or engineers.
       const company = await db.one<{ industry: string | null }>(`SELECT industry FROM leads.companies WHERE id = $1`, [companyId]);
+      // In hierarchy order (admin first), so each new role's default parent already exists.
       for (const code of INDUSTRY_ROLES[industryOf(company?.industry)])
-        await db.exec(`INSERT INTO leads.roles (company_id, code, name, description) VALUES ($1, $2, $3, $4) ON CONFLICT (company_id, code) DO NOTHING`, [companyId, code, ROLE_DEFS[code].name, ROLE_DEFS[code].description]);
+        await db.exec(
+          `INSERT INTO leads.roles (company_id, code, name, description, parent_role_id)
+           VALUES ($1, $2, $3, $4, (SELECT id FROM leads.roles WHERE company_id = $1 AND code = $5)) ON CONFLICT (company_id, code) DO NOTHING`,
+          [companyId, code, ROLE_DEFS[code].name, ROLE_DEFS[code].description, DEFAULT_PARENT_ROLE[code] ?? null],
+        );
       const setting = await db.one<{ value: number }>(`SELECT value FROM leads.system_settings WHERE company_id = $1 AND key = 'rbac.grants_version'`, [companyId]);
       if ((Number(setting?.value) || 0) >= GRANTS_VERSION) return;
       await db.exec(
@@ -152,6 +157,7 @@ export class RbacService implements OnApplicationBootstrap {
       kind: "user",
       companyId: u.companyId,
       role: u.roleCode!,
+      roleName: u.roleName ?? undefined,
       roleId: u.roleId,
       name: u.customerId && u.roleCode === "customer" ? (u.name ?? "") : u.name,
       email: u.email ?? "",
@@ -186,6 +192,7 @@ export class RbacService implements OnApplicationBootstrap {
       kind: "admin",
       companyId: admin.companyId,
       role: "admin",
+      roleName: "Admin",
       roleId: role?.id ?? null,
       name: admin.name,
       email: admin.email,

@@ -37,6 +37,10 @@ export const IN_APP_EVENTS = [
   "leave_rejected",
   "admin_announcement",
   "attendance_reminder",
+  // Logistics: a shipment to handle (new or transferred), and the distributor hears it was dispatched or delivered.
+  "shipment_assigned",
+  "order_dispatched",
+  "order_delivered",
 ] as const;
 export type InAppEvent = (typeof IN_APP_EVENTS)[number];
 
