@@ -4,11 +4,12 @@ import { paginate, Where } from "../../../common/eco/pagination";
 import { type Db, SqlService } from "../../../database/sql/sql.service";
 import { AuditService } from "../../audit/application/audit.service";
 import { can, type Principal } from "../../rbac/domain/principal";
+import { NON_STAFF_ROLES } from "../../rbac/domain/rbac.constants";
 import { AccountService, NEW_ID } from "./account.service";
 import type { CreateEmployeeDto, EmployeeQueryDto, UpdateEmployeeDto } from "../presentation/employees.dto";
 
 const SELECT = `e.id, e.user_id, e.employee_code, e.name, e.mobile, e.email, e.address, e.photo_url, e.designation, e.department,
-  r.code AS role, e.manager_id, m.name AS manager_name, e.joining_date, e.fixed_salary, e.weekly_off, e.is_active, e.created_at, e.updated_at`;
+  r.code AS role, r.name AS role_name, e.manager_id, m.name AS manager_name, e.joining_date, e.fixed_salary, e.weekly_off, e.is_active, e.created_at, e.updated_at`;
 const FROM = `leads.employees e LEFT JOIN leads.roles r ON r.id = e.role_id LEFT JOIN leads.employees m ON m.id = e.manager_id`;
 
 @Injectable()
@@ -54,6 +55,7 @@ export class EmployeesService {
   }
 
   async create(actor: Principal, dto: CreateEmployeeDto) {
+    if (NON_STAFF_ROLES.includes(dto.roleCode)) throw new BadRequestException("Distributor and customer logins are created from their own records, not as employees");
     const mobile = this.accounts.mobile(dto.mobile);
     const password = dto.password ?? this.accounts.temporaryPassword();
     const result = await guarded(
@@ -85,6 +87,7 @@ export class EmployeesService {
           if (!before) throw new NotFoundException("Employee not found");
           // Roles and account status are the Super Admin's (admin) decision; HR edits the HR details.
           if ((dto.roleCode !== undefined || dto.isActive !== undefined) && actor.role !== "admin") throw new ForbiddenException("Only the Super Admin can change roles or activate/deactivate accounts");
+          if (dto.roleCode && NON_STAFF_ROLES.includes(dto.roleCode)) throw new BadRequestException("That role is not a staff role");
           if (dto.isActive === false && before.userId === actor.id) throw new ForbiddenException("You cannot deactivate your own account");
           if (dto.managerId) await this.assertManager(db, actor.companyId, dto.managerId, id);
           const mobile = dto.mobile ? this.accounts.mobile(dto.mobile) : undefined;

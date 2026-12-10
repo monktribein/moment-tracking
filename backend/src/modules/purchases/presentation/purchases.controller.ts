@@ -6,7 +6,7 @@ import { IdParam } from "../../../common/eco/params";
 import { PaymentsService } from "../../payments/application/payments.service";
 import { PaymentProofDto, RejectPaymentDto, VerifyPaymentDto } from "../../payments/presentation/payments.dto";
 import type { Principal } from "../../rbac/domain/principal";
-import { Actor, Permissions, RequireModule } from "../../rbac/presentation/decorators";
+import { Actor, Permissions, RequireModule, RequireRoles } from "../../rbac/presentation/decorators";
 import { EcoController } from "../../rbac/presentation/eco-controller.decorator";
 import { PurchasesService } from "../application/purchases.service";
 import { CreatePurchaseDto, OptionalReasonDto, ProcessDto, PurchaseQueryDto, ReasonDto, UpdateDraftDto } from "./purchases.dto";
@@ -89,8 +89,10 @@ export class PurchasesController {
     return ok(await this.purchases.resubmit(actor, id));
   }
 
+  /** New orders are approved (or rejected) by the Super Admin only; an approved order goes to logistics. */
   @Post(":id/approve")
   @HttpCode(200)
+  @RequireRoles("admin")
   @Permissions("purchases.approve")
   async approve(@Actor() actor: Principal, @Param() { id }: IdParam) {
     return ok(await this.purchases.approve(actor, id));
@@ -98,6 +100,7 @@ export class PurchasesController {
 
   @Post(":id/reject")
   @HttpCode(200)
+  @RequireRoles("admin")
   @Permissions("purchases.approve")
   async reject(@Actor() actor: Principal, @Param() { id }: IdParam, @Body() dto: ReasonDto) {
     return ok(await this.purchases.reject(actor, id, dto.reason));

@@ -848,4 +848,131 @@ describe("Eco Sor API (real Postgres)", () => {
       push.sender = null;
     }
   });
+
+  // ------------------------------------------------------------ roles & hierarchy
+  it("roles & hierarchy: default role tree, custom roles, assigning people and reporting lines", async () => {
+    const h = data(await api("get", "/roles/hierarchy", "admin"));
+    const byCode = (code: string) => h.roles.find((r: any) => r.code === code);
+    expect(byCode("admin").parentRoleId).toBeNull();
+    expect(byCode("field_sales").parentRoleId).toBe(byCode("sales_manager").id);
+    expect(byCode("sales_manager").parentRoleId).toBe(byCode("admin").id);
+    expect(byCode("distributor").staff).toBe(false);
+    // Only the admin manages the hierarchy.
+    expect((await api("get", "/roles/hierarchy", "hr")).status).toBe(403);
+    expect((await api("post", "/roles", "sm").send({ name: "Nope" })).status).toBe(403);
+
+    // A custom role between Sales Manager and Field Sales, starting with Field Sales' permissions.
+    const lead = data(await api("post", "/roles", "admin").send({ name: "Team Lead", parentRoleId: byCode("sales_manager").id, copyFromRoleId: byCode("field_sales").id }));
+    expect(lead.code).toBe("team_lead");
+    expect(lead.permissions).toContain("visits.checkin");
+    expect((await api("post", "/roles", "admin").send({ name: "team lead" })).status).toBe(400);
+    expect((await api("post", "/roles", "admin").send({ name: "Bad Parent", parentRoleId: byCode("distributor").id })).status).toBe(400);
+    data(await api("patch", `/roles/${byCode("field_sales").id}`, "admin").send({ parentRoleId: lead.id }));
+    // No loops, and Admin stays on top.
+    expect((await api("patch", `/roles/${lead.id}`, "admin").send({ parentRoleId: byCode("field_sales").id })).status).toBe(400);
+    expect((await api("patch", `/roles/${byCode("admin").id}`, "admin").send({ parentRoleId: lead.id })).status).toBe(400);
+
+    // People: assign the new role; the person signs in with it.
+    const tl = data(await api("post", "/employees", "admin").send({ name: "Neha Kapoor", mobile: "9000000201", roleCode: "field_sales" }));
+    const rep = data(await api("post", "/employees", "admin").send({ name: "Ravi Kumar", mobile: "9000000202", roleCode: "field_sales" }));
+    expect(data(await api("post", `/roles/${lead.id}/members`, "admin").send({ employeeIds: [tl.employee.id] })).assigned).toBe(1);
+    const session = await login("9000000201", tl.temporaryPassword);
+    expect(session.user).toMatchObject({ role: "team_lead", roleName: "Team Lead" });
+    expect(session.user.permissions).toContain("visits.checkin");
+
+    // Reporting lines follow the role tree: a peer or someone below cannot be the manager.
+    expect((await api("post", "/roles/reporting-line", "admin").send({ employeeId: tl.employee.id, managerId: rep.employee.id })).status).toBe(400);
+    data(await api("post", "/roles/reporting-line", "admin").send({ employeeId: rep.employee.id, managerId: tl.employee.id }));
+    data(await api("post", "/roles/reporting-line", "admin").send({ employeeId: tl.employee.id, managerId: ids.sm }));
+    expect((await api("post", "/roles/reporting-line", "admin").send({ employeeId: rep.employee.id, managerId: rep.employee.id })).status).toBe(400);
+    const after = data(await api("get", "/roles/hierarchy", "admin"));
+    expect(after.employees.find((e: any) => e.id === rep.employee.id).managerId).toBe(tl.employee.id);
+    expect(after.roles.find((r: any) => r.id === lead.id).memberCount).toBe(1);
+    data(await api("post", "/roles/reporting-line", "admin").send({ employeeId: rep.employee.id, managerId: null }));
+
+    // Employees can be created straight into a custom role, never into a portal role.
+    const direct = data(await api("post", "/employees", "admin").send({ name: "Direct Lead", mobile: "9000000203", roleCode: "team_lead" }));
+    expect(direct.employee.role).toBe("team_lead");
+    expect((await api("post", "/employees", "admin").send({ name: "Not Staff", mobile: "9000000204", roleCode: "distributor" })).status).toBe(400);
+
+    // Deleting: built-in roles and roles still held are refused; sub-roles move up when it goes.
+    expect((await api("delete", `/roles/${byCode("hr").id}`, "admin")).status).toBe(400);
+    expect((await api("delete", `/roles/${lead.id}`, "admin")).status).toBe(400);
+    data(await api("post", `/roles/${byCode("field_sales").id}/members`, "admin").send({ employeeIds: [tl.employee.id, direct.employee.id] }));
+    data(await api("delete", `/roles/${lead.id}`, "admin"));
+    const final = data(await api("get", "/roles/hierarchy", "admin"));
+    expect(final.roles.find((r: any) => r.code === "field_sales").parentRoleId).toBe(byCode("sales_manager").id);
+    expect(final.roles.some((r: any) => r.code === "team_lead")).toBe(false);
+  });
+
+  // ---------------------------------------------------------------- logistics
+  it("logistics: only the Super Admin approves; the approved order becomes a shipment the team dispatches, transfers, rejects, sends again and delivers", async () => {
+    for (const [key, name, mobile] of [["lg1", "Arjun Mehta", "9000000301"], ["lg2", "Sneha Rao", "9000000302"]]) {
+      const out = data(await api("post", "/employees", "admin").send({ name, mobile, roleCode: "logistics" }));
+      ids[key] = out.employee.id;
+      tokens[key] = (await login(mobile, out.temporaryPassword)).token;
+    }
+    const me = data(await api("get", "/auth/me", "lg1"));
+    expect(me).toMatchObject({ role: "logistics", roleName: "Logistics" });
+    expect(me.permissions).toEqual(expect.arrayContaining(["logistics.view", "logistics.manage"]));
+
+    const order = data(await api("post", "/purchase-requests", "dist2").send({ items: [{ productId: ids.inv, quantity: 4 }] })).request;
+    data(await proof(api("post", `/purchase-requests/${order.id}/payment-proof`, "dist2"), "LOGI 5555 666677", 4000), 201);
+    data(await api("post", `/purchase-requests/${order.id}/submit`, "dist2"));
+    data(await api("post", `/purchase-requests/${order.id}/verify-payment`, "admin"));
+    expect((await api("post", `/purchase-requests/${order.id}/approve`, "lg1")).status).toBe(403);
+    const approved = data(await api("post", `/purchase-requests/${order.id}/approve`, "admin"));
+    expect(approved.shipment).toMatchObject({ status: "pending" });
+    const sid = approved.shipment.id;
+    const told = await db.query(`SELECT count(*)::int AS n FROM leads.notifications n JOIN leads.employees e ON e.user_id = n.user_id WHERE n.event = 'shipment_assigned' AND e.id = ANY($1)`, [[ids.lg1, ids.lg2]]);
+    expect(told.rows[0].n).toBeGreaterThanOrEqual(2);
+
+    // Only logistics (and the admin) see the queue.
+    expect((await api("get", "/logistics/summary", "fs")).status).toBe(403);
+    expect(data(await api("get", "/logistics/summary", "lg1")).counts.pending).toBeGreaterThanOrEqual(1);
+    expect(data(await api("get", `/logistics/shipments?status=pending&search=${approved.requestNo}`, "lg1")).map((x: any) => x.id)).toEqual([sid]);
+
+    // The state machine: nothing is delivered before it is dispatched, and dispatch needs transport details.
+    expect((await api("post", `/logistics/shipments/${sid}/deliver`, "lg1").send({ receivedBy: "X" })).status).toBe(409);
+    expect((await api("post", `/logistics/shipments/${sid}/dispatch`, "lg1").send({})).status).toBe(400);
+    const sent = data(await api("post", `/logistics/shipments/${sid}/dispatch`, "lg1").send({ transporter: "VRL", vehicleNo: "mh12ab1234", trackingNo: "LR-778899", driverPhone: "9876543210" }));
+    expect(sent).toMatchObject({ status: "dispatched", vehicleNo: "MH12AB1234", assignedTo: ids.lg1 });
+    const dispatchedNote = await db.query(`SELECT count(*)::int AS n FROM leads.notifications WHERE event = 'order_dispatched'`);
+    expect(dispatchedNote.rows[0].n).toBeGreaterThanOrEqual(1);
+
+    // Transfer to a colleague; never to someone outside logistics.
+    expect((await api("post", `/logistics/shipments/${sid}/transfer`, "lg1").send({ employeeId: ids.fs })).status).toBe(400);
+    expect(data(await api("post", `/logistics/shipments/${sid}/transfer`, "lg1").send({ employeeId: ids.lg2, note: "Shift over" })).assignedTo).toBe(ids.lg2);
+
+    // Rejected at the door, sent again, delivered.
+    expect((await api("post", `/logistics/shipments/${sid}/reject`, "lg2").send({})).status).toBe(400);
+    data(await api("post", `/logistics/shipments/${sid}/reject`, "lg2").send({ reason: "Shop closed" }));
+    data(await api("post", `/logistics/shipments/${sid}/redispatch`, "lg2").send({}));
+    data(await api("post", `/logistics/shipments/${sid}/dispatch`, "lg2").send({ vehicleNo: "MH12CD5678" }));
+    const done = data(await api("post", `/logistics/shipments/${sid}/deliver`, "lg2").send({ receivedBy: "Ramesh (owner)" }));
+    expect(done.status).toBe("delivered");
+    expect(done.logs.map((l: any) => l.action)).toEqual(["created", "dispatched", "transferred", "rejected", "redispatch", "dispatched", "delivered"]);
+    expect((await api("post", `/logistics/shipments/${sid}/cancel`, "lg2").send({ reason: "late" })).status).toBe(409);
+    // The distributor sees where the order is.
+    expect(data(await api("get", `/purchase-requests/${order.id}`, "dist2")).shipment).toMatchObject({ status: "delivered", receivedBy: "Ramesh (owner)" });
+  });
+
+  it("logistics: a cancelled shipment can be sent to logistics again by the Super Admin only", async () => {
+    const order = data(await api("post", "/purchase-requests", "dist2").send({ items: [{ productId: ids.bat, quantity: 2 }] })).request;
+    data(await proof(api("post", `/purchase-requests/${order.id}/payment-proof`, "dist2"), "LOGI 9999 000011", 2000), 201);
+    data(await api("post", `/purchase-requests/${order.id}/submit`, "dist2"));
+    data(await api("post", `/purchase-requests/${order.id}/verify-payment`, "admin"));
+    const sid = data(await api("post", `/purchase-requests/${order.id}/approve`, "admin")).shipment.id;
+    expect((await api("post", `/logistics/shipments/${sid}/cancel`, "lg1").send({})).status).toBe(400);
+    expect(data(await api("post", `/logistics/shipments/${sid}/cancel`, "lg1").send({ reason: "Distributor asked to hold" })).status).toBe("cancelled");
+    expect(data(await api("get", "/logistics/awaiting", "admin")).map((r: any) => r.id)).toContain(order.id);
+    expect((await api("post", "/logistics/shipments", "lg1").send({ requestId: order.id })).status).toBe(403);
+    const again = data(await api("post", "/logistics/shipments", "admin").send({ requestId: order.id }));
+    expect(again).toMatchObject({ status: "pending", requestId: order.id });
+    expect(again.id).not.toBe(sid);
+    expect((await api("post", "/logistics/shipments", "admin").send({ requestId: order.id })).status).toBe(409);
+    const summary = data(await api("get", "/logistics/summary", "admin")).counts;
+    expect(summary.cancelled).toBeGreaterThanOrEqual(1);
+    expect(summary.delivered).toBeGreaterThanOrEqual(1);
+  });
 });

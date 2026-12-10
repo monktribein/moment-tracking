@@ -131,7 +131,7 @@ export default function App() {
     const viewer = viewerFromEco(user);
     const home = landingFor(viewer);
     return (
-      <Layout notifications company={user.company} nav={ecoNav(viewer, [{ to: "/my-account", label: "My account", icon: ACCOUNT_ICON, section: "Account" }])} userName={user.name} userLine={`${ROLE_NAMES[user.role]}${user.company ? ` · ${user.company.name}` : ""}`}>
+      <Layout notifications company={user.company} nav={ecoNav(viewer, [{ to: "/my-account", label: "My account", icon: ACCOUNT_ICON, section: "Account" }])} userName={user.name} userLine={`${ROLE_NAMES[user.role] ?? user.roleName ?? user.role}${user.company ? ` · ${user.company.name}` : ""}`}>
         <Routes>
           {ecoRoutes(viewer)}
           <Route path="/my-account" element={<EcoAccount user={user} />} />

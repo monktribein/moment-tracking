@@ -32,7 +32,7 @@ export default function EcoAccount({ user }: { user: EcoUser }) {
       <div className="two-col">
         <div className="card">
           <div className="card-head"><h2>Profile</h2></div>
-          <KV items={[["Name", user.name], ["Role", ROLE_NAMES[user.role]], ["Mobile", user.phone], ["Email", user.email], ["Company", user.company?.name]]} />
+          <KV items={[["Name", user.name], ["Role", ROLE_NAMES[user.role] ?? user.roleName ?? user.role], ["Mobile", user.phone], ["Email", user.email], ["Company", user.company?.name]]} />
         </div>
         <form className="card form" onSubmit={submit}>
           <div className="card-head"><h2>Change password</h2></div>

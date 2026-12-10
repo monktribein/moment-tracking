@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import { CheckCircle2, FileCheck2, PackageCheck, Pencil, XCircle } from "lucide-react";
 import { eco, type Row } from "./api";
 import { can, type Viewer } from "./access";
@@ -32,7 +33,7 @@ export function RequestDetail({ id, viewer, portal }: { id: string; viewer: View
   const payable = ["submitted", "under_review"].includes(x.status) && p?.status === "pending";
 
   const approve = async () => {
-    if (!(await confirm({ title: `Approve ${x.requestNo}?`, message: "The payment is verified. Approved requests can no longer be edited.", confirmLabel: "Approve" }))) return;
+    if (!(await confirm({ title: `Approve ${x.requestNo}?`, message: "The payment is verified. Approved requests can no longer be edited, and the order goes to logistics for dispatch.", confirmLabel: "Approve" }))) return;
     if (await run(() => eco.requestAction(id, "approve"), "Request approved")) refresh();
   };
 
@@ -62,12 +63,12 @@ export function RequestDetail({ id, viewer, portal }: { id: string; viewer: View
               <Button variant="danger" icon={<XCircle size={15} />} onClick={() => setDialog("rejectPayment")}>Reject payment</Button>
             </>
           )}
-          {can(viewer, "purchases.approve") && x.status === "under_review" && (
+          {viewer.role === "admin" && can(viewer, "purchases.approve") && x.status === "under_review" && (
             <Button variant="primary" icon={<FileCheck2 size={15} />} busy={busy} disabled={x.paymentStatus !== "verified"} title={x.paymentStatus !== "verified" ? "Verify the payment first" : undefined} onClick={approve}>
               Approve
             </Button>
           )}
-          {can(viewer, "purchases.approve") && ["submitted", "under_review", "correction_required"].includes(x.status) && <Button variant="danger" onClick={() => setDialog("reject")}>Reject request</Button>}
+          {viewer.role === "admin" && can(viewer, "purchases.approve") && ["submitted", "under_review", "correction_required"].includes(x.status) && <Button variant="danger" onClick={() => setDialog("reject")}>Reject request</Button>}
           {can(viewer, "purchases.process") && x.status === "approved" && <Button className="btn-accent" icon={<PackageCheck size={15} />} onClick={() => setDialog("process")}>Mark processed</Button>}
           {["draft", "submitted", "under_review", "correction_required"].includes(x.status) && isOwner && <Button variant="ghost" onClick={() => setDialog("cancel")}>Cancel request</Button>}
         </div>
@@ -88,6 +89,28 @@ export function RequestDetail({ id, viewer, portal }: { id: string; viewer: View
           </div>
           {x.remarks && <p className="muted">Remarks: {x.remarks}</p>}
           {x.externalInvoiceRef && <p>Invoice reference: <b className="mono">{x.externalInvoiceRef}</b></p>}
+          {x.shipment && (
+            <div className="ship-box">
+              <div className="card-head">
+                <h2>Delivery</h2>
+                <StatusBadge status={x.shipment.status} label={x.shipment.status === "pending" ? "Pending dispatch" : undefined} />
+              </div>
+              <KV
+                items={[
+                  ["Shipment", <span className="mono">{x.shipment.shipmentNo}</span>],
+                  ["Transporter", x.shipment.transporter],
+                  ["Vehicle", x.shipment.vehicleNo],
+                  ["LR / AWB", x.shipment.trackingNo],
+                  ["Expected", x.shipment.expectedDate ? inDate(x.shipment.expectedDate) : null],
+                  ["Dispatched", x.shipment.dispatchedAt ? inDateTime(x.shipment.dispatchedAt) : null],
+                  ["Delivered", x.shipment.deliveredAt ? `${inDateTime(x.shipment.deliveredAt)}${x.shipment.receivedBy ? ` · received by ${x.shipment.receivedBy}` : ""}` : null],
+                  ...(x.shipment.status === "rejected" ? ([["Rejected", x.shipment.rejectionReason]] as [string, string][]) : []),
+                  ...(x.shipment.status === "cancelled" ? ([["Cancelled", x.shipment.cancelReason]] as [string, string][]) : []),
+                ]}
+              />
+              {can(viewer, "logistics.view") && <Link to={`/logistics/shipments/${x.shipment.id}`}>Open in logistics</Link>}
+            </div>
+          )}
         </div>
         <div className="card">
           <div className="card-head">

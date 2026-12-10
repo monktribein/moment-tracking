@@ -11,6 +11,8 @@ import { Kpi, Panel } from "../../eco/widgets";
 import { Badge, Button, ErrorBox, Field, Modal, PageHeader } from "../../components/ui";
 import { useAsync, useDebounced } from "../../hooks";
 
+type RoleOption = { code: string; name: string };
+
 const WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"];
 
 /**
@@ -33,6 +35,13 @@ export default function Employees() {
   const list = usePaged((page) => eco.employees({ page, limit: 20, search: term, role, active, sort: "name", order: "asc" }), [term, role, active]);
   const allStaff = useAsync(() => eco.employees({ limit: 100, sort: "name", order: "asc" }), []);
   const managers = useMemo(() => (allStaff.data?.items ?? []).filter((e) => e.isActive), [allStaff.data]);
+  // The company's staff roles, custom ones included (built-in list until they load).
+  const roleList = useAsync(() => eco.roles(), []);
+  const roles = useMemo<RoleOption[]>(() => {
+    const fromApi = (roleList.data?.roles ?? []).filter((r) => r.isActive && !["distributor", "customer"].includes(r.code)).map((r) => ({ code: String(r.code), name: String(r.name) }));
+    return fromApi.length ? fromApi : EMPLOYEE_ROLES_BY_INDUSTRY[viewer.industry].map((code) => ({ code, name: ROLE_NAMES[code] }));
+  }, [roleList.data, viewer.industry]);
+  const roleName = (code: unknown) => roles.find((r) => r.code === code)?.name ?? ROLE_NAMES[code as keyof typeof ROLE_NAMES] ?? String(code ?? "");
 
   const stats = useMemo(() => {
     const rows = allStaff.data?.items ?? [];
@@ -55,7 +64,7 @@ export default function Employees() {
       byDept.set(deptKey, (byDept.get(deptKey) ?? 0) + 1);
     }
     const roleBars = Array.from(byRole.entries())
-      .map(([k, value]) => ({ key: k, label: ROLE_NAMES[k as keyof typeof ROLE_NAMES] ?? k, value }))
+      .map(([k, value]) => ({ key: k, label: roleName(k), value }))
       .sort((a, b) => b.value - a.value)
       .slice(0, 7);
     const deptBars = Array.from(byDept.entries())
@@ -63,7 +72,7 @@ export default function Employees() {
       .sort((a, b) => b.value - a.value)
       .slice(0, 7);
     return { total, activeCount, inactiveCount, payrollBase, roleCount: byRole.size, roleBars, deptBars };
-  }, [allStaff.data]);
+  }, [allStaff.data, roles]);
 
   const closeEditor = () => {
     setEditing(null);
@@ -117,9 +126,9 @@ export default function Employees() {
             </div>
             <select value={role} onChange={(e) => (setRole(e.target.value), list.setPage(1))} aria-label="Role">
               <option value="">All roles</option>
-              {EMPLOYEE_ROLES_BY_INDUSTRY[viewer.industry].map((r) => (
-                <option key={r} value={r}>
-                  {ROLE_NAMES[r]}
+              {roles.map((r) => (
+                <option key={r.code} value={r.code}>
+                  {r.name}
                 </option>
               ))}
             </select>
@@ -136,7 +145,7 @@ export default function Employees() {
           emptyHint={isAdmin && !term ? "Add your first team member with Add employee." : undefined}
           columns={[
             { key: "name", label: "Employee", render: (r) => (<><div className="cell-title">{r.name}</div><div className="cell-sub">{r.employeeCode} · {r.mobile}</div></>) },
-            { key: "role", label: "Role", render: (r) => <Badge tone="blue">{ROLE_NAMES[r.role as keyof typeof ROLE_NAMES] ?? r.role}</Badge> },
+            { key: "role", label: "Role", render: (r) => <Badge tone="blue">{r.roleName || roleName(r.role)}</Badge> },
             { key: "designation", label: "Designation", render: (r) => (<><div>{r.designation || "—"}</div><div className="cell-sub">{r.department}</div></>) },
             { key: "managerName", label: "Manager", render: (r) => r.managerName || "—" },
             { key: "joiningDate", label: "Joined", render: (r) => inDate(r.joiningDate) },
@@ -173,6 +182,7 @@ export default function Employees() {
         <EmployeeForm
           employee={editing === "new" ? null : editing}
           managers={managers.filter((m) => editing === "new" || m.id !== editing.id)}
+          roles={roles}
           canChangeRole={isAdmin}
           onClose={closeEditor}
           onSaved={(result) => {
@@ -206,23 +216,23 @@ export default function Employees() {
 function EmployeeForm({
   employee,
   managers,
+  roles,
   canChangeRole,
   onClose,
   onSaved,
 }: {
   employee: Row | null;
   managers: Row[];
+  roles: RoleOption[];
   canChangeRole: boolean;
   onClose: () => void;
   onSaved: (result: { employee: Row; temporaryPassword?: string }) => void;
 }) {
-  // A pharma company has the field-force roles (NSM ... MR); a marketing one the sales and service roles.
-  const roles = EMPLOYEE_ROLES_BY_INDUSTRY[useViewer().industry];
   const [f, setF] = useState({
     name: employee?.name ?? "",
     mobile: employee?.mobile ?? "",
     email: employee?.email ?? "",
-    roleCode: employee?.role ?? (roles.includes("mr") ? "mr" : "sales_manager"),
+    roleCode: employee?.role ?? (roles.some((r) => r.code === "mr") ? "mr" : roles.some((r) => r.code === "sales_manager") ? "sales_manager" : (roles[0]?.code ?? "")),
     managerId: employee?.managerId ?? "",
     designation: employee?.designation ?? "",
     department: employee?.department ?? "",
@@ -286,8 +296,8 @@ function EmployeeForm({
             {(id) => (
               <select id={id} value={f.roleCode} disabled={!canChangeRole} onChange={(e) => set("roleCode", e.target.value)}>
                 {roles.map((r) => (
-                  <option key={r} value={r}>
-                    {ROLE_NAMES[r]}
+                  <option key={r.code} value={r.code}>
+                    {r.name}
                   </option>
                 ))}
               </select>
@@ -299,7 +309,7 @@ function EmployeeForm({
                 <option value="">— Nobody —</option>
                 {managers.map((m) => (
                   <option key={m.id} value={m.id}>
-                    {m.name} ({ROLE_NAMES[m.role as keyof typeof ROLE_NAMES] ?? m.role})
+                    {m.name} ({m.roleName || (roles.find((r) => r.code === m.role)?.name ?? m.role)})
                   </option>
                 ))}
               </select>
