@@ -25,7 +25,7 @@ function last14(trend: Row[]) {
   const now = new Date();
   for (let i = 13; i >= 0; i--) {
     const d = new Date(now.getTime() - i * 86_400_000).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
-    out.push({ label: d.slice(8) + "/" + d.slice(5, 7), dispatched: by.get(d) ?? 0 });
+    out.push({ day: d, dispatched: by.get(d) ?? 0 });
   }
   return out;
 }

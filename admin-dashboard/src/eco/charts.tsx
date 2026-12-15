@@ -8,6 +8,12 @@ const monthShort = (ym: string) => {
   return { m: new Date(y, m - 1, 1).toLocaleDateString("en-IN", { month: "short" }), y: String(y) };
 };
 
+/** Axis text for a daily point ("2026-12-15"): the day over the month. */
+const dayShort = (ymd: string) => {
+  const [y, m, d] = ymd.split("-").map(Number);
+  return { m: String(d), y: new Date(y, m - 1, d).toLocaleDateString("en-IN", { month: "short" }) };
+};
+
 const niceMax = (v: number) => {
   if (v <= 5) return 5;
   const p = 10 ** Math.floor(Math.log10(v));
@@ -15,8 +21,9 @@ const niceMax = (v: number) => {
 };
 
 /**
- * Monthly trend like the Eco Sor mock-ups: blue bars for one series, an orange line with dots for
+ * Trend like the Eco Sor mock-ups: blue bars for one series, an orange line with dots for
  * the other. Data is `[{ month: "2026-11", ... }]`; empty months show as zero.
+ * Daily data uses `{ day: "2026-12-15", ... }` instead of `month`.
  */
 export function TrendChart({ data, bar, line, height = 230 }: { data: Record<string, unknown>[]; bar: { key: string; label: string }; line?: { key: string; label: string }; height?: number }) {
   const [hover, setHover] = useState<number | null>(null);
@@ -41,7 +48,7 @@ export function TrendChart({ data, bar, line, height = 230 }: { data: Record<str
         <span><i style={{ background: ECO_COLORS.blueBright }} /> {bar.label}</span>
         {line && <span><i className="dot" style={{ background: ECO_COLORS.orange }} /> {line.label}</span>}
       </div>
-      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`${bar.label}${line ? ` and ${line.label}` : ""} by month`} onPointerLeave={() => setHover(null)}>
+      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`${bar.label}${line ? ` and ${line.label}` : ""} by ${data[0]?.day ? "day" : "month"}`} onPointerLeave={() => setHover(null)}>
         {ticks.map((t) => (
           <g key={t}>
             <line x1={left} x2={W - 8} y1={y(t)} y2={y(t)} stroke="#e8ecf4" />
@@ -60,7 +67,7 @@ export function TrendChart({ data, bar, line, height = 230 }: { data: Record<str
         {line && <polyline points={points} fill="none" stroke={ECO_COLORS.orange} strokeWidth={2.5} strokeLinejoin="round" />}
         {line && values.map(([, l], i) => <circle key={i} cx={left + step * i + step / 2} cy={y(l)} r={4.5} fill={ECO_COLORS.orange} stroke="#fff" strokeWidth={1.5} />)}
         {data.map((d, i) => {
-          const { m, y: yr } = monthShort(String(d.month));
+          const { m, y: yr } = d.day ? dayShort(String(d.day)) : monthShort(String(d.month));
           return (
             <text key={i} x={left + step * i + step / 2} y={H - 22} textAnchor="middle" className="eco-axis">
               <tspan x={left + step * i + step / 2}>{m}</tspan>
