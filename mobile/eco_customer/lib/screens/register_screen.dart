@@ -78,7 +78,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
             const SizedBox(height: 12),
             TextFormField(controller: _mobile, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Mobile number *', prefixText: '+91 ', helperText: 'A code is sent to this number on WhatsApp'), validator: validateMobile),
             const SizedBox(height: 12),
-            TextFormField(controller: _password, obscureText: true, decoration: const InputDecoration(labelText: 'Password * (4 to 6 digits)'), validator: (v) { final n = (v ?? '').length; return n < 4 || n > 6 ? '4 to 6 digits or letters' : null; }),
+            TextFormField(controller: _password, obscureText: true, decoration: const InputDecoration(labelText: 'Password * (4 to 6 characters)'), validator: (v) { final n = (v ?? '').length; return n < 4 || n > 6 ? '4 to 6 characters' : null; }),
             const SizedBox(height: 12),
             TextFormField(
               controller: _email,

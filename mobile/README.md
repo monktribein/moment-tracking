@@ -97,7 +97,7 @@ cd ../eco_customer     && flutter pub get
 
 | Name | Needed | Example | Used for |
 | --- | --- | --- | --- |
-| `API_URL` | Yes, except on the Android emulator | `https://api.example.com/api` | Backend base URL ending in `/api`. Default: `http://10.0.2.2:5100/api` (a backend on this computer, seen from the Android emulator) |
+| `API_URL` | No, only to use another backend | `https://api.example.com/api` | Backend base URL ending in `/api`. Default: `https://moment-tracking.onrender.com/api` (the live backend). For a backend on your computer seen from the Android emulator: `http://10.0.2.2:5100/api` |
 | `SUPPORT_PHONE` | Customer app | `919876543210` | "Call support" (digits with country code) |
 | `SUPPORT_WHATSAPP` | Customer app, optional | `919876543210` | "WhatsApp chat"; falls back to `SUPPORT_PHONE` |
 | `COMPANY_ID` | Customer app, only when the platform hosts several companies | the company's id | Which company a self-registering customer belongs to |
