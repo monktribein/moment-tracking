@@ -89,7 +89,7 @@ export const eco = {
   // roles and the chain of command (Super Admin)
   roles: () => get<{ roles: Row[]; catalogue: Record<string, string> }>("/roles"),
   roleHierarchy: () => get<{ roles: Row[]; employees: Row[]; catalogue: Record<string, string> }>("/roles/hierarchy"),
-  createRole: (body: { name: string; description?: string; parentRoleId?: string | null; copyFromRoleId?: string }) => post("/roles", body),
+  createRole: (body: { name: string; description?: string; parentRoleId?: string | null; copyFromRoleId?: string; permissions?: string[] }) => post("/roles", body),
   updateRole: (id: string, body: { name?: string; description?: string; parentRoleId?: string | null }) => patch(`/roles/${enc(id)}`, body),
   deleteRole: (id: string) => del(`/roles/${enc(id)}`),
   setRolePermissions: (id: string, permissions: string[]) => put(`/roles/${enc(id)}/permissions`, { permissions }),
@@ -136,6 +136,9 @@ export const eco = {
   salesTargets: (q: Query) => get<Row>("/sales/targets", q),
   saveSalesTarget: (body: Row) => post("/sales/targets", body),
 
+  weeklyPerformance: (to?: string) => get<WeeklyPerformance>("/performance/weekly", { to }),
+  savePerformanceTarget: (body: Row) => post("/performance/targets", body),
+
   // purchases and payments
   requests: (q: Query) => list("/purchase-requests", q),
   request: (id: string) => get(`/purchase-requests/${enc(id)}`),
@@ -162,6 +165,16 @@ export const eco = {
   customers: (q: Query) => list("/customers", q),
   complaints: (q: Query) => list("/complaints", q),
   complaint: (id: string) => get(`/complaints/${enc(id)}`),
+  /** A distributor or dealer raises a complaint for their customer. */
+  createCustomerComplaint: (body: Row, idempotencyKey: string) => post("/complaints/for-customer", body, { "Idempotency-Key": idempotencyKey }),
+  requestRating: (id: string) => post(`/complaints/${enc(id)}/request-rating`),
+  sendComplaintOtp: (id: string) => post(`/complaints/${enc(id)}/send-otp`),
+  verifyComplaintOtp: (id: string, otp: string) => post(`/complaints/${enc(id)}/verify-otp`, { otp }),
+  closeComplaint: (id: string) => post(`/complaints/${enc(id)}/close`),
+  // The public page behind the rating link (no sign-in).
+  ratingPage: (token: string) => apiRequest<Row>(`${V}/complaint-ratings/${enc(token)}`, { auth: false }),
+  submitRating: (token: string, rating: number, comment: string) => apiRequest<Row>(`${V}/complaint-ratings/${enc(token)}`, { method: "POST", body: { rating, ...(comment ? { comment } : {}) }, auth: false }),
+  resendRatingOtp: (token: string) => apiRequest<Row>(`${V}/complaint-ratings/${enc(token)}/resend-otp`, { method: "POST", body: {}, auth: false }),
   complaintAction: (id: string, action: "assign" | "reassign" | "reopen", body: Row) => post(`/complaints/${enc(id)}/${action}`, body),
 
   // HR
@@ -189,7 +202,36 @@ export const eco = {
   report: (kind: string, q: Query) => list(`/reports/${kind}`, q),
   reportCsv: (kind: string, q: Query) => apiDownload(`${V}/reports/${kind}`, { ...q, format: "csv" }, `${kind}-${q.section ?? "report"}-${new Date().toISOString().slice(0, 10)}.csv`),
   auditLogs: (q: Query) => list("/audit-logs", q),
+  uploadPhoto: (file: File) => upload<{ key: string }>("/uploads", { scope: "photo" }, file),
   fileUrl: (key: string) => get<{ url: string; expiresAt: string }>("/uploads/url", { key }),
   registerPushDevice: (token: string) => post("/notifications/device", { token, platform: "web", app: "web" }),
   put,
 };
+
+export type PerformanceMetric = "units" | "amount" | "visits" | "leads" | "calls" | "jobs" | "attendance";
+
+/** One employee's 7 days: `pct` is the average of `results` (each capped at 100), null without a target. */
+export interface PerformanceRow {
+  employeeId: string;
+  employeeName: string;
+  employeeCode: string;
+  role: string;
+  roleName: string;
+  hasTarget: boolean;
+  pct: number | null;
+  low: boolean;
+  results: { metric: PerformanceMetric; target: number; actual: number; pct: number }[];
+  process: { daysPresent: number; leaveDays: number; workingMinutes: number; visitsPlanned: number; visitsDone: number; calls: number; followupsDue: number; followupsDone: number };
+  output: { orders: number; units: number; amount: number; leads: number; jobs: number };
+  metrics: PerformanceMetric[];
+  monthlyTarget: Partial<Record<PerformanceMetric, number>>;
+}
+
+export interface WeeklyPerformance {
+  from: string;
+  to: string;
+  threshold: number;
+  lowCount: number;
+  noTargetCount: number;
+  rows: PerformanceRow[];
+}

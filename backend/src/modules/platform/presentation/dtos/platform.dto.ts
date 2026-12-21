@@ -35,7 +35,7 @@ export class CreateCompanyDto {
   @ValidateIf((o) => !o.existingAdminId) @Transform(trim) @IsString() @MinLength(2) @MaxLength(120) adminName?: string;
   @ValidateIf((o) => !o.existingAdminId) @Transform(trim) @IsEmail() @MaxLength(160) adminEmail?: string;
   /** Leave out to have a strong temporary password generated (returned once). */
-  @IsOptional() @IsString() @MinLength(10) @MaxLength(128) adminPassword?: string;
+  @IsOptional() @IsString() @MinLength(6) @MaxLength(128) adminPassword?: string;
 
   /**
    * What the company does: "marketing" (default) or "pharma". It decides which modules,
@@ -95,7 +95,7 @@ export class CompanyQueryDto {
 export class CreateCompanyAdminDto {
   @Transform(trim) @IsString() @MinLength(2) @MaxLength(120) name!: string;
   @Transform(trim) @IsEmail() @MaxLength(160) email!: string;
-  @IsOptional() @IsString() @MinLength(10) @MaxLength(128) password?: string;
+  @IsOptional() @IsString() @MinLength(6) @MaxLength(128) password?: string;
 }
 
 /** Gives an existing Super Admin (of another company) this company too. */
@@ -112,5 +112,5 @@ export class UpdateCompanyAdminDto {
 
 export class ResetCompanyAdminPasswordDto {
   /** Leave out to have a strong temporary password generated (returned once). */
-  @IsOptional() @IsString() @MinLength(10) @MaxLength(128) password?: string;
+  @IsOptional() @IsString() @MinLength(6) @MaxLength(128) password?: string;
 }

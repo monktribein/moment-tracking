@@ -408,7 +408,7 @@ function CredentialsModal({ credentials: c, onClose }: { credentials: Credential
 
 function PasswordField({ value, onChange, error }: { value: string; onChange: (v: string) => void; error?: string }) {
   return (
-    <Field label="Password" required error={error} hint="At least 10 characters. They can change it under My account.">
+    <Field label="Password" required error={error} hint="At least 6 characters. They can change it under My account.">
       {(id) => (
         <div className="input-with-button">
           <input id={id} className="mono" value={value} onChange={(e) => onChange(e.target.value)} autoComplete="new-password" />
@@ -472,7 +472,7 @@ function CreateCompany({
     } else {
       if (f.adminName.trim().length < 2) next.adminName = "Enter the Super Admin's name.";
       if (!isEmail(f.adminEmail)) next.adminEmail = "Enter the email they will sign in with.";
-      if (f.adminPassword.length < 10) next.adminPassword = "At least 10 characters.";
+      if (f.adminPassword.length < 6) next.adminPassword = "At least 6 characters.";
     }
     setErrors(next);
     if (Object.keys(next).length) return;
@@ -1127,7 +1127,7 @@ function AddAdmin({
     }
     if (name.trim().length < 2) return setError("Enter their name.");
     if (!isEmail(email)) return setError("Enter the email they will sign in with.");
-    if (password.length < 10) return setError("The password needs at least 10 characters.");
+    if (password.length < 6) return setError("The password needs at least 6 characters.");
     setBusy(true);
     try {
       const result = await platformApi.addAdmin(company.id, { name: name.trim(), email: email.trim(), password });
@@ -1212,7 +1212,7 @@ function ResetAdminPassword({
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (password.length < 10) return setError("At least 10 characters.");
+    if (password.length < 6) return setError("At least 6 characters.");
     setBusy(true);
     setError("");
     try {

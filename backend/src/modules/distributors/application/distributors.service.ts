@@ -11,7 +11,7 @@ import { canActFor, mapHeaders, scopeDistributors, validateImportRow, type Impor
 import type { AssignExecutiveDto, CreateDistributorDto, DistributorQueryDto, UpdateDistributorDto } from "../presentation/distributors.dto";
 
 const COLS = `d.id, d.distributor_code, d.firm_name, d.contact_person, d.mobile, d.alt_mobile, d.email, d.gstin, d.address, d.city, d.state, d.pin,
-  d.assigned_executive_id, ex.name AS executive_name, d.remarks, d.remarks AS terms_and_conditions, d.is_active, d.portal_access, d.user_id, d.created_at, d.updated_at`;
+  d.assigned_executive_id, ex.name AS executive_name, d.remarks, d.remarks AS terms_and_conditions, d.is_active, d.portal_access, d.user_id, coalesce(d.partner_type, 'distributor') AS partner_type, d.created_at, d.updated_at`;
 const FROM = `leads.distributors d LEFT JOIN leads.employees ex ON ex.id = d.assigned_executive_id`;
 export const MAX_IMPORT_BYTES = 1024 * 1024;
 const MAX_IMPORT_ROWS = 2000;
@@ -35,7 +35,7 @@ export class DistributorsService {
   async list(actor: Principal, query: DistributorQueryDto) {
     const where = new Where();
     scopeDistributors(actor, where);
-    where.eq("d.state = ?", query.state).eq("d.city = ?", query.city).eq("d.assigned_executive_id = ?", query.executiveId);
+    where.eq("coalesce(d.partner_type, 'distributor') = ?", query.partnerType).eq("d.state = ?", query.state).eq("d.city = ?", query.city).eq("d.assigned_executive_id = ?", query.executiveId);
     if (query.active !== undefined) where.eq("d.is_active = ?", query.active);
     if (query.portal !== undefined) where.eq("d.portal_access = ?", query.portal);
     where.search(["d.firm_name", "d.contact_person", "d.mobile", "d.distributor_code", "d.city"], query.search);
@@ -107,9 +107,9 @@ export class DistributorsService {
           if (dto.assignedExecutiveId) await this.assertExecutive(db, actor.companyId, dto.assignedExecutiveId);
           const code = dto.distributorCode ?? (await db.one<{ n: string }>(`SELECT leads.next_doc_no($1, 'DST') AS n`, [actor.companyId]))!.n;
           const row = await db.one<{ id: string }>(
-            `INSERT INTO leads.distributors (id, company_id, distributor_code, firm_name, contact_person, mobile, alt_mobile, email, gstin, address, city, state, pin, assigned_executive_id, remarks, created_by)
-             VALUES (${NEW_ID}, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) RETURNING id`,
-            [actor.companyId, code, dto.firmName, dto.contactPerson, mobile, dto.altMobile ?? null, dto.email ?? null, dto.gstin ?? null, dto.address ?? null, dto.city ?? null, dto.state ?? null, dto.pin ?? null, dto.assignedExecutiveId ?? null, dto.termsAndConditions ?? dto.remarks ?? null, actor.id],
+            `INSERT INTO leads.distributors (id, company_id, distributor_code, firm_name, contact_person, mobile, alt_mobile, email, gstin, address, city, state, pin, assigned_executive_id, remarks, created_by, partner_type)
+             VALUES (${NEW_ID}, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16) RETURNING id`,
+            [actor.companyId, code, dto.firmName, dto.contactPerson, mobile, dto.altMobile ?? null, dto.email ?? null, dto.gstin ?? null, dto.address ?? null, dto.city ?? null, dto.state ?? null, dto.pin ?? null, dto.assignedExecutiveId ?? null, dto.termsAndConditions ?? dto.remarks ?? null, actor.id, dto.partnerType ?? "distributor"],
           );
           if (dto.assignedExecutiveId) await db.exec(`INSERT INTO leads.distributor_assignments (company_id, distributor_id, employee_id, assigned_by, reason) VALUES ($1, $2, $3, $4, 'Initial assignment')`, [actor.companyId, row!.id, dto.assignedExecutiveId, actor.id]);
           const created = await this.get(actor, row!.id, db);
@@ -129,8 +129,8 @@ export class DistributorsService {
         await db.exec(
           `UPDATE leads.distributors SET firm_name = coalesce($3, firm_name), contact_person = coalesce($4, contact_person), mobile = coalesce($5, mobile), alt_mobile = coalesce($6, alt_mobile),
              email = coalesce($7, email), gstin = coalesce($8, gstin), address = coalesce($9, address), city = coalesce($10, city), state = coalesce($11, state), pin = coalesce($12, pin),
-             remarks = coalesce($13, remarks), is_active = coalesce($14, is_active) WHERE id = $1 AND company_id = $2`,
-          [id, actor.companyId, dto.firmName ?? null, dto.contactPerson ?? null, mobile, dto.altMobile ?? null, dto.email ?? null, dto.gstin ?? null, dto.address ?? null, dto.city ?? null, dto.state ?? null, dto.pin ?? null, dto.termsAndConditions ?? dto.remarks ?? null, dto.isActive ?? null],
+             remarks = coalesce($13, remarks), is_active = coalesce($14, is_active), partner_type = coalesce($15, partner_type) WHERE id = $1 AND company_id = $2`,
+          [id, actor.companyId, dto.firmName ?? null, dto.contactPerson ?? null, mobile, dto.altMobile ?? null, dto.email ?? null, dto.gstin ?? null, dto.address ?? null, dto.city ?? null, dto.state ?? null, dto.pin ?? null, dto.termsAndConditions ?? dto.remarks ?? null, dto.isActive ?? null, dto.partnerType ?? null],
         );
         // A deactivated distributor cannot sign in to the portal.
         if (dto.isActive === false && before.userId) await this.accounts.setLoginActive(db, before.userId, false);

@@ -19,7 +19,7 @@ import request from "supertest";
 const BACKEND = path.resolve(__dirname, "..");
 const OWNER = { email: "push-owner@example.test", password: "Owner-Pass-1234", name: "Push Owner" };
 const ADMIN = { email: "push-admin@example.test", password: "Admin-Pass-1234", name: "Push Admin" };
-const A1 = { name: "Agent One", phone: "9876511001", password: "Agent-Pass-1", state: "Uttar Pradesh", district: "Mathura" };
+const A1 = { name: "Agent One", phone: "9876511001", password: "1234", state: "Uttar Pradesh", district: "Mathura" };
 const A2 = { ...A1, name: "Agent Two", phone: "9876511002" };
 const tok = (label: string) => `${label}:APA91b${"x".repeat(40)}`;
 const T1 = tok("a1-phone");

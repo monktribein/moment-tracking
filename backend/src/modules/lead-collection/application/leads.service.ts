@@ -19,12 +19,14 @@ import {
 } from "../domain/lead-collection.constants";
 import type {
   AuthenticatedLeadUser,
+  LeadCompletion,
   LeadDocument,
   LeadRecord,
   LeadUserDocument,
   LeadUserRecord,
 } from "../domain/lead-collection.types";
 import type {
+  CompleteLeadDto,
   LeadDecisionDto,
   LeadQueryDto,
   SaveLeadDto,
@@ -536,12 +538,17 @@ export class LeadsService {
       throw new ForbiddenException(
         "This lead has already been reviewed and can no longer be edited",
       );
+    if (scope?.role === "field_agent" && existing.completion)
+      throw new ForbiddenException("This lead is completed and can no longer be edited");
 
     const update = this.toDocument(
       dto,
-      scope?.state && scope?.district
-        ? { state: scope.state, district: scope.district }
-        : undefined,
+      // A field agent may be assigned a lead of another district: their update must not move it.
+      scope?.role === "field_agent" && existing.location?.state && existing.location?.district
+        ? { state: existing.location.state, district: existing.location.district }
+        : scope?.state && scope?.district
+          ? { state: scope.state, district: scope.district }
+          : undefined,
       existing,
     );
     const unset = update.geo === undefined ? { geo: "" } : undefined;
@@ -592,6 +599,63 @@ export class LeadsService {
       .lean<LeadRecord>();
     if (!row) throw new NotFoundException("Lead not found");
     await this.notifyAssigned(companyId, row, existing.assignedAgentId, actor?.name);
+    return row;
+  }
+
+  /**
+   * A field agent finishes a lead they added or were assigned. They must have
+   * updated it first; the position and photos are kept as the proof of the visit.
+   */
+  async complete(
+    companyId: string,
+    id: string,
+    dto: CompleteLeadDto,
+    scope: AgentLeadScope,
+    agent: AuthenticatedLeadUser,
+  ): Promise<LeadRecord> {
+    if (agent.role !== "field_agent")
+      throw new ForbiddenException("Only field agents can complete a lead");
+    const existing = await this.findOne(companyId, id, scope);
+    // findOne also opens unassigned leads of the agent's district; those are not theirs to finish.
+    const mine = [existing.capturedBy, existing.assignedAgentId].some((x) => String(x ?? "") === agent.id);
+    if (!mine) throw new ForbiddenException("This lead is not assigned to you");
+    if (existing.completion) throw new BadRequestException("This lead is already completed");
+    if (existing.status !== "pending")
+      throw new ForbiddenException("This lead has already been reviewed");
+    if (String(existing.fieldVerifiedById ?? "") !== agent.id)
+      throw new BadRequestException("Update the lead before completing it");
+
+    const completion: LeadCompletion = {
+      completedAt: new Date().toISOString(),
+      byId: agent.id,
+      byName: agent.name,
+      byCode: agent.employeeCode ?? "",
+      location: { lat: dto.location.lat, lng: dto.location.lng, accuracy: dto.location.accuracy ?? null },
+      images: dto.images,
+      note: dto.note?.trim() ?? "",
+    };
+    // Still open in the same statement, so a double tap cannot replace the first proof.
+    const row = await this.leads
+      .findOneAndUpdate(
+        { ...this.one(companyId, id), status: "pending", completion: null },
+        { $set: { completion, lastUpdatedByName: agent.name, lastUpdatedByRole: agent.role } },
+        { new: true },
+      )
+      .lean<LeadRecord>();
+    if (!row) throw new BadRequestException("This lead is already completed");
+
+    // Whoever gave the lead hears about it (admin-console leads have no user to tell).
+    const giver = String(row.capturedBy ?? "");
+    if (this.notifications && giver && giver !== agent.id)
+      await this.notifications.notify({
+        companyId,
+        userId: giver,
+        event: "lead_completed",
+        title: "Lead completed",
+        body: `${row.name} · by ${agent.name}`,
+        entity: "lead",
+        entityId: id,
+      });
     return row;
   }
 

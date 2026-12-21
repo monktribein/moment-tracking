@@ -119,6 +119,7 @@ export class RolesAdminController {
 
   /** Replaces a role's permissions. The admin role always keeps everything. */
   @Put(":id/permissions")
+  @RequireRoles("admin")
   @Permissions("roles.manage")
   @HttpCode(200)
   async setPermissions(@Actor() actor: Principal, @Param() { id }: RoleIdParam, @Body() dto: SetPermissionsDto) {

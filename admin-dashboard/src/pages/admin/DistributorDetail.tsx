@@ -83,6 +83,7 @@ export default function DistributorDetail() {
           {tab === "profile" ? (
             <KV
               items={[
+                ["Type", x.partnerType === "dealer" ? "Dealer" : "Distributor"],
                 ["Contact person", x.contactPerson],
                 ["Mobile", x.mobile],
                 ["Alternate mobile", x.altMobile],

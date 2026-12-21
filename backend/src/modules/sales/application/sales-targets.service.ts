@@ -10,13 +10,17 @@ export interface EmployeeTargetEntry {
   targetAmount: number;
   targetVisits: number;
   targetLeads: number;
+  /** Set on the Weekly performance page only. */
+  targetCalls?: number;
+  targetJobs?: number;
+  targetAttendance?: number;
   notes?: string | null;
   updatedBy?: string;
   updatedAt?: string;
 }
 
-const SETTING_PREFIX = "sales.targets.";
-const settingKey = (month: string): string => `${SETTING_PREFIX}${month.replace("-", "_")}`;
+export const TARGET_SETTING_PREFIX = "sales.targets.";
+export const targetSettingKey = (month: string): string => `${TARGET_SETTING_PREFIX}${month.replace("-", "_")}`;
 const pct = (actual: number, target: number): number => (target > 0 ? Math.round((actual / target) * 100) : actual > 0 ? 100 : 0);
 
 /** Monthly sales & order targets vs actuals for sales team members and managers. */
@@ -44,7 +48,7 @@ export class SalesTargetsService {
       ),
       this.sql.one<{ value: Record<string, EmployeeTargetEntry> | null }>(
         `SELECT value FROM leads.system_settings WHERE company_id = $1 AND key = $2`,
-        [actor.companyId, settingKey(month)],
+        [actor.companyId, targetSettingKey(month)],
       ),
       this.sql.all<{ ownerId: string; ordersCount: number; actualUnits: number; actualAmount: number }>(
         `SELECT coalesce(d.assigned_executive_id, ce.id) AS owner_id,
@@ -164,45 +168,64 @@ export class SalesTargetsService {
   }
 
   async upsert(actor: Principal, dto: UpsertTargetDto) {
-    const key = settingKey(dto.month);
-    return this.sql.tx(async (db) => {
-      const emp = await db.one<{ id: string; name: string; role: string }>(
-        `SELECT e.id, e.name, r.code AS role
-           FROM leads.employees e
-           JOIN leads.roles r ON r.id = e.role_id
-          WHERE e.id = $1 AND e.company_id = $2 AND e.is_active`,
-        [dto.employeeId, actor.companyId],
-      );
-      if (!emp) throw new BadRequestException("Employee not found or inactive");
-      if (!["sales_manager", "tele_sales", "field_sales"].includes(emp.role)) {
-        throw new BadRequestException("Targets can only be set for sales team members");
-      }
+    const emp = await this.sql.one<{ id: string; name: string; role: string }>(
+      `SELECT e.id, e.name, r.code AS role
+         FROM leads.employees e
+         JOIN leads.roles r ON r.id = e.role_id
+        WHERE e.id = $1 AND e.company_id = $2 AND e.is_active`,
+      [dto.employeeId, actor.companyId],
+    );
+    if (!emp) throw new BadRequestException("Employee not found or inactive");
+    if (!["sales_manager", "tele_sales", "field_sales"].includes(emp.role)) {
+      throw new BadRequestException("Targets can only be set for sales team members");
+    }
+    return this.saveEntry(actor, dto.month, emp, {
+      targetUnits: dto.targetUnits,
+      targetAmount: dto.targetAmount,
+      targetVisits: dto.targetVisits,
+      targetLeads: dto.targetLeads,
+      notes: dto.notes?.trim() || null,
+    });
+  }
 
+  /** Stores one person's monthly target; fields left out of `patch` keep their saved value. */
+  async saveEntry(actor: Principal, month: string, person: { id: string; name: string }, patch: Partial<EmployeeTargetEntry>) {
+    const key = targetSettingKey(month);
+    return this.sql.tx(async (db) => {
       const existing = await db.one<{ value: Record<string, EmployeeTargetEntry> | null }>(
         `SELECT value FROM leads.system_settings WHERE company_id = $1 AND key = $2 FOR UPDATE`,
         [actor.companyId, key],
       );
-      const before = existing?.value?.[dto.employeeId] ?? null;
+      const before = existing?.value?.[person.id] ?? null;
+      // A new month starts from the person's last target, so saving one page's fields does not drop the other's.
+      const last = before
+        ? null
+        : await db.one<{ entry: EmployeeTargetEntry }>(
+            `SELECT value -> $3 AS entry FROM leads.system_settings
+              WHERE company_id = $1 AND starts_with(key, $4) AND key < $2 AND value -> $3 IS NOT NULL ORDER BY key DESC LIMIT 1`,
+            [actor.companyId, key, person.id, TARGET_SETTING_PREFIX],
+          );
       const nextEntry: EmployeeTargetEntry = {
-        targetUnits: dto.targetUnits,
-        targetAmount: dto.targetAmount,
-        targetVisits: dto.targetVisits,
-        targetLeads: dto.targetLeads,
-        notes: dto.notes?.trim() || null,
+        targetUnits: 0,
+        targetAmount: 0,
+        targetVisits: 0,
+        targetLeads: 0,
+        ...(before ?? { ...last?.entry, notes: null }),
+        ...patch,
         updatedBy: actor.name,
         updatedAt: new Date().toISOString(),
       };
-      const merged = { ...(existing?.value ?? {}), [dto.employeeId]: nextEntry };
+      const merged = { ...(existing?.value ?? {}), [person.id]: nextEntry };
 
       await db.exec(
         `INSERT INTO leads.system_settings (company_id, key, value, description, updated_by)
          VALUES ($1, $2, $3::jsonb, $4, $5)
          ON CONFLICT (company_id, key)
          DO UPDATE SET value = $3::jsonb, updated_by = $5, updated_at = now()`,
-        [actor.companyId, key, JSON.stringify(merged), `Monthly sales targets for ${dto.month}`, actor.id],
+        [actor.companyId, key, JSON.stringify(merged), `Monthly sales targets for ${month}`, actor.id],
       );
-      await this.audit.log(actor, "target.saved", "sales_target", `${dto.month}:${dto.employeeId}`, before, nextEntry, dto.notes ?? null, db);
-      return { month: dto.month, employeeId: dto.employeeId, employeeName: emp.name, ...nextEntry };
+      await this.audit.log(actor, "target.saved", "sales_target", `${month}:${person.id}`, before, nextEntry, patch.notes ?? null, db);
+      return { month, employeeId: person.id, employeeName: person.name, ...nextEntry };
     });
   }
 }

@@ -63,6 +63,9 @@ export const ROLE_NAMES: Record<EcoRole, string> = {
   mr: "Medical Representative",
 };
 
+/** True for a role the Super Admin added: its permissions decide what it opens, not its name. */
+export const isCustomRole = (code: string): boolean => !(code in ROLE_NAMES);
+
 /** Roles a Super Admin creates as employee accounts, per industry (distributors get a portal login from their record). */
 export const EMPLOYEE_ROLES_BY_INDUSTRY: Record<Industry, EcoRole[]> = {
   marketing: ["admin", "sales_manager", "tele_sales", "field_sales", "support_manager", "field_support", "hr", "logistics"],

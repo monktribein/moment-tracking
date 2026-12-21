@@ -35,12 +35,16 @@ async function post(url: string, init: RequestInit, timeoutMs: number): Promise<
   return { status: response.status, body };
 }
 
-/** Development provider: writes the message (without the OTP) to the log and reports success. */
+/** Development provider: writes the message to the log and reports success. The OTP is hidden unless WHATSAPP_LOG_OTP=true (never in production). */
 export class LogProvider implements WhatsAppProvider {
   readonly name = "log";
   private readonly logger = new Logger("WhatsApp[log]");
   async send(m: OutboundMessage): Promise<SendResult> {
-    this.logger.log(`to=${m.to} template=${m.template} params=${JSON.stringify(m.params)}${m.otp ? " otp=[hidden]" : ""}`);
+    const showOtp = process.env.WHATSAPP_LOG_OTP === "true" && process.env.NODE_ENV !== "production";
+    const line = `to=${m.to} template=${m.template} params=${JSON.stringify(m.params)}${m.otp ? ` otp=${showOtp ? m.otp : "[hidden]"}` : ""}`;
+    // Local runs print warnings only: someone trying the OTP steps has to see the line.
+    if (showOtp) this.logger.warn(line);
+    else this.logger.log(line);
     return { ok: true, providerMsgId: `log-${Date.now().toString(36)}` };
   }
 }
@@ -126,7 +130,27 @@ export class GupshupProvider implements WhatsAppProvider {
   }
 }
 
-/** Picks the provider from WHATSAPP_PROVIDER (log | meta | interakt | gupshup). Credentials come from env only. */
+/**
+ * AK Nexus: NOT CONNECTED YET. Everything around it is ready (templates, log, retries, OTP); only this
+ * one request is missing, because it needs the provider's API document. To connect it, replace the
+ * return below with their "send template" call:
+ *
+ *   const r = await post(this.env.apiUrl, { method: "POST", headers: ..., body: ... }, this.env.timeoutMs);
+ *   return r.status >= 200 && r.status < 300 ? { ok: true, providerMsgId: ... } : { ok: false, error: ... };
+ *
+ * (in a try/catch returning failure(error), like the others). To send: m.to (919876543210),
+ * m.template, m.language, and as the template's variables m.otp ? [m.otp] : m.params.
+ * Until then every message is recorded as failed, never as sent.
+ */
+export class AknexusProvider implements WhatsAppProvider {
+  readonly name = "aknexus";
+  constructor(private readonly env: WhatsAppEnv) {}
+  async send(m: OutboundMessage): Promise<SendResult> {
+    return { ok: false, error: `AK Nexus is not connected yet (template ${m.template}${this.env.apiKey ? "" : ", WHATSAPP_API_KEY is empty"}): add its API call in whatsapp-providers.ts` };
+  }
+}
+
+/** Picks the provider from WHATSAPP_PROVIDER (log | meta | interakt | gupshup | aknexus). Credentials come from env only. */
 export function createProvider(env: WhatsAppEnv): WhatsAppProvider {
   switch (env.provider) {
     case "meta":
@@ -135,6 +159,8 @@ export function createProvider(env: WhatsAppEnv): WhatsAppProvider {
       return new InteraktProvider(env);
     case "gupshup":
       return new GupshupProvider(env);
+    case "aknexus":
+      return new AknexusProvider(env);
     default:
       return new LogProvider();
   }

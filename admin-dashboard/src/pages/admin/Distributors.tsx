@@ -8,7 +8,9 @@ import { DataTable, StatusBadge, useAction, usePaged } from "../../eco/ui";
 import { useViewer } from "../../eco/viewer";
 import { Kpi, Panel } from "../../eco/widgets";
 import { Badge, Button, ErrorBox, Field, Modal, PageHeader } from "../../components/ui";
+import { PincodeField } from "../../components/PincodeField";
 import { useAsync, useDebounced } from "../../hooks";
+import { fillAddress } from "../../pincode";
 import { GenerateLeadModal } from "../sales/SalesLeads";
 
 const EXEC_COLORS = [ECO_COLORS.blueBright, ECO_COLORS.green, ECO_COLORS.orange, ECO_COLORS.violet, ECO_COLORS.teal, ECO_COLORS.amber, ECO_COLORS.gray];
@@ -21,6 +23,7 @@ export default function Distributors() {
   const [search, setSearch] = useState("");
   const [active, setActive] = useState("");
   const [portal, setPortal] = useState("");
+  const [partnerType, setPartnerType] = useState("");
   const [state, setState] = useState("");
   const [executiveId, setExecutiveId] = useState("");
   const term = useDebounced(search.trim());
@@ -28,7 +31,7 @@ export default function Distributors() {
   const [importing, setImporting] = useState(false);
   const [generatingLead, setGeneratingLead] = useState<Row | null>(null);
   const canCreateLead = can(viewer, "leads.create");
-  const list = usePaged((page) => eco.distributors({ page, limit: 20, search: term, active, portal, state, executiveId, sort: "firmName", order: "asc" }), [term, active, portal, state, executiveId]);
+  const list = usePaged((page) => eco.distributors({ page, limit: 20, search: term, active, portal, partnerType, state, executiveId, sort: "firmName", order: "asc" }), [term, active, portal, partnerType, state, executiveId]);
   const executives = useSalesExecutives(manage);
   const summary = (list.data?.summary as Row | undefined) ?? null;
   const total = Number(summary?.total ?? list.data?.meta?.total ?? 0);
@@ -49,7 +52,7 @@ export default function Distributors() {
     <>
       <PageHeader
         title="Distributors"
-        subtitle="Distributor master: contact details, assigned executive and portal access."
+        subtitle="Distributors and dealers: contact details, assigned executive and portal access."
         actions={
           manage && (
             <>
@@ -131,6 +134,11 @@ export default function Distributors() {
                 ))}
               </select>
             )}
+            <select value={partnerType} onChange={(e) => (setPartnerType(e.target.value), list.setPage(1))} aria-label="Type">
+              <option value="">Distributors and dealers</option>
+              <option value="distributor">Distributors</option>
+              <option value="dealer">Dealers</option>
+            </select>
             <select value={active} onChange={(e) => (setActive(e.target.value), list.setPage(1))} aria-label="Status">
               <option value="">Active and inactive</option>
               <option value="true">Active</option>
@@ -148,7 +156,7 @@ export default function Distributors() {
           empty="No distributors"
           onRow={(r) => navigate(`/distributors/${r.id}`)}
           columns={[
-            { key: "firmName", label: "Firm", render: (r) => (<><div className="cell-title">{r.firmName}</div><div className="cell-sub">{r.distributorCode}</div></>) },
+            { key: "firmName", label: "Firm", render: (r) => (<><div className="cell-title">{r.firmName} {r.partnerType === "dealer" && <Badge tone="blue">Dealer</Badge>}</div><div className="cell-sub">{r.distributorCode}</div></>) },
             { key: "contact", label: "Contact", render: (r) => (<><div>{r.contactPerson}</div><div className="cell-sub">{r.mobile}</div></>) },
             { key: "city", label: "City", render: (r) => [r.city, r.state].filter(Boolean).join(", ") || "—" },
             { key: "executiveName", label: "Executive", render: (r) => r.executiveName || <Badge>Unassigned</Badge> },
@@ -199,6 +207,7 @@ export function DistributorForm({ distributor, executives, onClose, onSaved }: {
     Object.fromEntries(fields.map((k) => [k, k === "termsAndConditions" ? (distributor?.termsAndConditions ?? distributor?.remarks ?? "") : (distributor?.[k] ?? "")])),
   );
   const [executive, setExecutive] = useState("");
+  const [partnerType, setPartnerType] = useState<string>(distributor?.partnerType ?? "distributor");
   const [error, setError] = useState("");
   const { busy, run } = useAction();
   const set = (k: string, v: string) => setF((x) => ({ ...x, [k]: v }));
@@ -209,6 +218,7 @@ export function DistributorForm({ distributor, executives, onClose, onSaved }: {
     if (f.gstin && !/^[0-9A-Z]{15}$/i.test(f.gstin)) return setError("GSTIN must be 15 letters/digits.");
     if (f.pin && !/^\d{6}$/.test(f.pin)) return setError("PIN must be 6 digits.");
     const body: Row = Object.fromEntries(Object.entries(f).filter(([, v]) => v.trim()).map(([k, v]) => [k, v.trim()]));
+    body.partnerType = partnerType;
     if (!distributor && executive) body.assignedExecutiveId = executive;
     await run(async () => onSaved(distributor ? await eco.updateDistributor(distributor.id, body) : await eco.createDistributor(body)), "Distributor saved");
   };
@@ -228,15 +238,27 @@ export function DistributorForm({ distributor, executives, onClose, onSaved }: {
     >
       <form id="distributor-form" className="form" onSubmit={submit}>
         <div className="grid-2">
+          <Field label="Type" hint="Both get the same portal: orders and customer complaints.">
+            {(id) => (
+              <select id={id} value={partnerType} onChange={(e) => setPartnerType(e.target.value)}>
+                <option value="distributor">Distributor</option>
+                <option value="dealer">Dealer</option>
+              </select>
+            )}
+          </Field>
           {input("firmName", "Firm name", true, { maxLength: 160 })}
           {input("contactPerson", "Contact person", true, { maxLength: 120 })}
           {input("mobile", "Mobile", true, { inputMode: "numeric" })}
           {input("altMobile", "Alternate mobile", false, { inputMode: "numeric" })}
           {input("email", "Email", false, { type: "email" })}
           {input("gstin", "GSTIN", false, { maxLength: 15, style: { textTransform: "uppercase" } })}
-          {input("city", "City")}
-          {input("state", "State")}
-          {input("pin", "PIN", false, { inputMode: "numeric", maxLength: 6 })}
+          <PincodeField
+            value={f.pin}
+            onChange={(v) => set("pin", v)}
+            onPlace={(p, before) => setF((x) => ({ ...x, city: p.district, state: p.state, address: fillAddress(x.address, before?.area ?? "", p.area) }))}
+          />
+          {input("city", "City", false, { maxLength: 80 })}
+          {input("state", "State", false, { maxLength: 80 })}
           {!distributor && (
             <Field label="Assigned executive">
               {(id) => (

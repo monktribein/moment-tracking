@@ -38,7 +38,7 @@ export class WarrantyReviewDto {
   @Trim() @IsOptional() @IsString() @MaxLength(500) note?: string;
 }
 
-/** The customer's review of their closed complaint: 1-5 stars and a few lines. */
+/** The customer's rating of the finished service: 1-5 stars and, if they like, a few lines. */
 export class ComplaintFeedbackDto {
   @IsInt() @Min(1) @Max(5) rating!: number;
   @Trim() @IsOptional() @IsString() @MaxLength(1000) comment?: string;
@@ -54,6 +54,30 @@ export class CreateComplaintDto {
   @Trim() @IsOptional() @IsString() @MaxLength(300) serviceAddress?: string;
   /** Defaults to the customer's mobile. */
   @Trim() @IsOptional() @IsString() @MaxLength(40) contact?: string;
+}
+
+/** A distributor or dealer raises a complaint for their customer. */
+export class CreateCustomerComplaintDto {
+  @Trim() @IsString() @IsNotEmpty() @MaxLength(120) customerName!: string;
+  /** The rating request and the closing OTP go to this WhatsApp number. */
+  @Trim() @IsString() @IsNotEmpty() @MaxLength(20) customerMobile!: string;
+  @IsIn(["inverter", "battery"]) productCategory!: "inverter" | "battery";
+  @Trim() @IsString() @IsNotEmpty() @MaxLength(80) model!: string;
+  @Trim() @IsString() @IsNotEmpty() @MaxLength(80) serialNo!: string;
+  @IsOptional() @IsDay() purchaseDate?: string;
+  @IsIn([...COMPLAINT_CATEGORIES]) category!: string;
+  @Trim() @IsString() @IsNotEmpty() @MaxLength(2000) description!: string;
+  @IsOptional() @IsArray() @ArrayMaxSize(5) @IsString({ each: true }) @MaxLength(300, { each: true }) photos?: string[];
+  @Trim() @IsString() @IsNotEmpty() @MaxLength(300) serviceAddress!: string;
+  @Trim() @IsOptional() @IsString() @MaxLength(80) city?: string;
+  @Trim() @IsOptional() @IsString() @MaxLength(80) state?: string;
+  @Trim() @IsOptional() @Matches(/^\d{6}$/, { message: "pin must be 6 digits" }) pin?: string;
+  @Trim() @IsOptional() @IsString() @MaxLength(40) contact?: string;
+}
+
+/** The signed part of the rating link: <complaint id>.<signature>. */
+export class RatingTokenParam {
+  @Matches(/^[A-Za-z0-9]{8,40}\.[A-Za-z0-9_-]{32}$/, { message: "This rating link is not valid" }) token!: string;
 }
 
 export class CustomerQueryDto extends PageQueryDto {}

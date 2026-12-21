@@ -1,10 +1,12 @@
 import { useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { ArrowLeft, BarChart3, CheckCircle2, Clock, Headset, MapPin, Package, PieChart, RefreshCw, RotateCcw, Search, Star, UserCheck, UserRoundCog, Users, Wrench } from "lucide-react";
+import { ArrowLeft, BarChart3, CheckCircle2, Clock, Headset, MapPin, Package, PieChart, RefreshCw, RotateCcw, Search, UserCheck, UserRoundCog, Users, Wrench } from "lucide-react";
 import { eco, type Row } from "../../eco/api";
 import { can } from "../../eco/access";
 import { CategoryBars, Donut, ECO_COLORS, TrendChart, changePct } from "../../eco/charts";
+import { ClosurePanel } from "../../eco/ComplaintClosure";
 import { inDate, inDateTime, todayIn, words } from "../../eco/format";
+import { Stars } from "../../eco/Stars";
 import { DataTable, KV, ReasonModal, StatusBadge, Timeline, useAction, usePaged } from "../../eco/ui";
 import { useViewer } from "../../eco/viewer";
 import { Kpi, Panel, sumOf } from "../../eco/widgets";
@@ -44,7 +46,7 @@ export function Complaints() {
 
   return (
     <>
-      <PageHeader title="Complaints" subtitle="Raised by customers from the app. Assign an engineer; the job closes only with the customer's OTP." />
+      <PageHeader title="Complaints" subtitle="Raised by customers, distributors and dealers. Assign an engineer; a complaint closes with the customer's rating and OTP (after the rating, by itself in 2 days if no OTP is given)." />
       {x && (
         <>
           <div className="kpi-grid kpi-grid-4">
@@ -104,7 +106,7 @@ export function Complaints() {
           onRow={(r) => navigate(`/complaints/${r.id}`)}
           columns={[
             { key: "complaintNo", label: "Complaint", render: (r) => (<><div className="cell-title mono">{r.complaintNo}</div><div className="cell-sub">{inDateTime(r.createdAt)}</div></>) },
-            { key: "customerName", label: "Customer" },
+            { key: "customerName", label: "Customer", render: (r) => (<><div>{r.customerName}</div>{r.distributorName && <div className="cell-sub">via {words(r.distributorType)} {r.distributorName}</div>}</>) },
             { key: "product", label: "Product", render: (r) => (<><div>{r.model}</div><div className="cell-sub mono">{r.serialNo}</div></>) },
             { key: "category", label: "Issue", render: (r) => words(r.category) },
             { key: "engineerName", label: "Engineer", render: (r) => r.engineerName || "—" },
@@ -295,6 +297,7 @@ export function ComplaintDetail() {
           </>
         }
       />
+      {can(viewer, "complaints.assign", "complaints.close") && <ClosurePanel complaint={x} onChange={(n) => c.setData(n)} />}
       <div className="two-col">
         <div className="card">
           <div className="card-head"><h2>Customer and product</h2></div>
@@ -302,6 +305,7 @@ export function ComplaintDetail() {
             items={[
               ["Customer", x.customerName],
               ["Mobile", <a href={`tel:${x.customerMobile}`}>{x.customerMobile}</a>],
+              ["Raised by", x.distributorName ? `${words(x.distributorType)} ${x.distributorName}` : "Customer"],
               ["Contact for visit", x.contact],
               ["Service address", x.serviceAddress],
               ["Product", `${words(x.productCategory)} · ${x.model}`],
@@ -343,7 +347,7 @@ export function ComplaintDetail() {
               </div>
             </div>
           ) : (
-            <p className="muted">The customer has not reviewed this service yet. They can rate it from the customer app now that it is closed.</p>
+            <p className="muted">This complaint was closed without a review, before ratings became mandatory.</p>
           )}
         </div>
       ) : null}
@@ -394,16 +398,5 @@ function AssignEngineerModal({ reassign, engineers, current, onClose, onSave }: 
         {reassign && <Field label="Reason" required>{(id) => <input id={id} maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} />}</Field>}
       </div>
     </Modal>
-  );
-}
-
-/** A 1-5 star rating, filled up to `value`. */
-export function Stars({ value, size = 20 }: { value: number; size?: number }) {
-  return (
-    <span className="stars" role="img" aria-label={`${value} out of 5 stars`}>
-      {[1, 2, 3, 4, 5].map((n) => (
-        <Star key={n} size={size} className={n <= value ? "star-on" : "star-off"} fill={n <= value ? "currentColor" : "none"} />
-      ))}
-    </span>
   );
 }

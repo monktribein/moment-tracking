@@ -78,7 +78,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
             const SizedBox(height: 12),
             TextFormField(controller: _mobile, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Mobile number *', prefixText: '+91 ', helperText: 'A code is sent to this number on WhatsApp'), validator: validateMobile),
             const SizedBox(height: 12),
-            TextFormField(controller: _password, obscureText: true, decoration: const InputDecoration(labelText: 'Password * (at least 8 characters)'), validator: (v) => (v ?? '').length < 8 ? 'At least 8 characters' : null),
+            TextFormField(controller: _password, obscureText: true, decoration: const InputDecoration(labelText: 'Password * (4 to 6 digits)'), validator: (v) { final n = (v ?? '').length; return n < 4 || n > 6 ? '4 to 6 digits or letters' : null; }),
             const SizedBox(height: 12),
             TextFormField(
               controller: _email,
@@ -87,6 +87,8 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
               validator: (v) => (v ?? '').trim().isEmpty || RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(v!.trim()) ? null : 'Enter a valid email',
             ),
             const SizedBox(height: 12),
+            PincodeField(pin: _pin, address: _address, city: _city, state: _state),
+            const SizedBox(height: 12),
             TextFormField(controller: _address, maxLines: 2, decoration: const InputDecoration(labelText: 'Address (used for service visits)')),
             const SizedBox(height: 12),
             Row(children: [
@@ -94,15 +96,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
               const SizedBox(width: 10),
               Expanded(child: TextFormField(controller: _state, decoration: const InputDecoration(labelText: 'State'))),
             ]),
-            const SizedBox(height: 12),
-            TextFormField(
-              controller: _pin,
-              keyboardType: TextInputType.number,
-              maxLength: 6,
-              decoration: const InputDecoration(labelText: 'PIN code'),
-              validator: (v) => (v ?? '').isEmpty || RegExp(r'^\d{6}$').hasMatch(v!) ? null : 'PIN is 6 digits',
-            ),
-            const SizedBox(height: 10),
+            const SizedBox(height: 16),
             ElevatedButton(onPressed: _busy ? null : _sendCode, child: Text(_busy ? 'Sending…' : 'Continue')),
           ] else ...[
             const Icon(Icons.mark_chat_read_outlined, size: 64, color: EcoColors.green),

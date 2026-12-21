@@ -18,7 +18,7 @@ import { LeadsService } from "../application/leads.service";
 import { LeadUsersService } from "../application/lead-users.service";
 import type { AuthenticatedLeadUser } from "../domain/lead-collection.types";
 import { CurrentLeadAgent } from "./decorators/current-lead-agent.decorator";
-import { AssignLeadDto, LeadQueryDto, SaveLeadDto } from "./dtos/lead.dto";
+import { AssignLeadDto, CompleteLeadDto, LeadQueryDto, SaveLeadDto } from "./dtos/lead.dto";
 import { LeadAgentGuard } from "./guards/lead-agent.guard";
 
 @ApiTags("Lead Collection")
@@ -137,6 +137,21 @@ export class LeadAgentController {
         { name: agent.name, role: agent.role },
         { scope: this.scope(agent), district: agent.district },
       ),
+    };
+  }
+
+  /** Field agents: finish an own or assigned lead with a GPS position and photos, after updating it. */
+  @Post(":id/complete")
+  @HttpCode(200)
+  async complete(
+    @CurrentLeadAgent() agent: AuthenticatedLeadUser,
+    @Param("id") id: string,
+    @Body() dto: CompleteLeadDto,
+  ) {
+    return {
+      success: true,
+      message: "Lead completed",
+      data: await this.leads.complete(agent.companyId, id, dto, this.scope(agent), agent),
     };
   }
 

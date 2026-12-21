@@ -132,8 +132,8 @@ export function validateEnvironment(input: Record<string, unknown>): Record<stri
       throw new Error("SUPABASE_DB_URL must be a valid URL");
     }
   }
-  if (String(input.PLATFORM_OWNER_PASSWORD ?? "") && String(input.PLATFORM_OWNER_PASSWORD).length < 10)
-    throw new Error("PLATFORM_OWNER_PASSWORD must contain at least 10 characters");
+  if (String(input.PLATFORM_OWNER_PASSWORD ?? "") && String(input.PLATFORM_OWNER_PASSWORD).length < 6)
+    throw new Error("PLATFORM_OWNER_PASSWORD must contain at least 6 characters");
   requireTogether(input, ["PLATFORM_OWNER_EMAIL", "PLATFORM_OWNER_PASSWORD"]);
   requireTogether(input, ["CLOUDINARY_CLOUD_NAME", "CLOUDINARY_API_KEY", "CLOUDINARY_API_SECRET"]);
 

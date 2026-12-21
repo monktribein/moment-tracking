@@ -31,6 +31,28 @@ class _FakeApi extends ApiService {
   ];
 }
 
+/// Answers like the server: refuses more than 100 leads per page.
+class _PagedClient extends ApiClient {
+  final pages = <int>[];
+
+  @override
+  Future<dynamic> get(String path, {Map<String, dynamic>? query}) async {
+    final limit = query!['limit'] as int;
+    if (limit > 100) {
+      throw ApiException('limit must not be greater than 100', statusCode: 400);
+    }
+    final page = query['page'] as int;
+    pages.add(page);
+    final count = page == 1 ? 100 : 20;
+    return {
+      'items': [
+        for (var i = 0; i < count; i++) {'_id': '$page-$i', 'name': 'Lead $i'},
+      ],
+      'total': 120,
+    };
+  }
+}
+
 void main() {
   setUp(() {
     SharedPreferences.setMockInitialValues({});
@@ -44,6 +66,29 @@ void main() {
     });
     expect(lead.capturedAt.isUtc, isFalse);
     expect(lead.capturedAt, DateTime.utc(2026, 11, 24, 5, 17).toLocal());
+  });
+
+  test('all leads are loaded in pages the server accepts', () async {
+    final client = _PagedClient();
+    expect(await ApiService(client).fieldGetLeads(), hasLength(120));
+    expect(client.pages, [1, 2]);
+  });
+
+  test('the proof of a completed lead is read', () {
+    final lead = Lead.fromJson({
+      '_id': 'x',
+      'completion': {
+        'completedAt': '2026-11-24T05:17:00.000Z',
+        'byId': 'agent-1',
+        'byName': 'Test Agent',
+        'location': {'lat': 27.5, 'lng': 77, 'accuracy': null},
+        'images': ['https://example.com/a.jpg'],
+        'note': '',
+      },
+    });
+    expect(lead.isCompleted, isTrue);
+    expect(lead.completion!.lng, 77.0);
+    expect(lead.completion!.images, hasLength(1));
   });
 
   testWidgets('My Leads shows local times and opens lead details', (
@@ -83,5 +128,7 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(find.text('Call'), findsOneWidget);
     expect(find.text('Voice Notes'), findsOneWidget);
+    expect(find.textContaining('Update this lead first'), findsOneWidget);
+    expect(find.text('Update'), findsOneWidget);
   });
 }

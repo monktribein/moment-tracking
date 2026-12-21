@@ -27,6 +27,7 @@ describe("Eco Sor API (real Postgres)", () => {
   let dbUrl = "";
   let db: any;
   let sentOtps: string[] = [];
+  let ratingLinks: string[] = [];
   const tokens: Record<string, string> = {};
   const ids: Record<string, string> = {};
 
@@ -79,6 +80,7 @@ describe("Eco Sor API (real Postgres)", () => {
       CLOUDINARY_API_KEY: "",
       CLOUDINARY_API_SECRET: "",
       CORS_ORIGINS: "",
+      DASHBOARD_URL: "https://dash.eco.test/",
       DNS_SERVERS: "",
     });
     const { configureDatabase } = await import("../src/database/database");
@@ -97,6 +99,7 @@ describe("Eco Sor API (real Postgres)", () => {
     const original = whatsapp.notify.bind(whatsapp);
     jest.spyOn(whatsapp, "notify").mockImplementation(async (input) => {
       if (input.otp) sentOtps.push(input.otp);
+      if (input.event === "complaint_rating_request") ratingLinks.push(input.params![2]);
       return original(input);
     });
   });
@@ -420,9 +423,9 @@ describe("Eco Sor API (real Postgres)", () => {
   // ------------------------------------------------- customers and complaints
   it("customer registration needs the WhatsApp OTP; wrong codes are counted and lock the code", async () => {
     sentOtps = [];
-    const reg = data(await api("post", "/customers/register").send({ name: "Meena Rao", mobile: "9900011122", password: "Customer-Pass-1", address: "12 MG Road", city: "Jaipur", state: "Rajasthan", pin: "302001", companyId: COMPANY }));
+    const reg = data(await api("post", "/customers/register").send({ name: "Meena Rao", mobile: "9900011122", password: "1234", address: "12 MG Road", city: "Jaipur", state: "Rajasthan", pin: "302001", companyId: COMPANY }));
     expect(reg.otpSent).toBe(true);
-    await expect(login("9900011122", "Customer-Pass-1")).rejects.toThrow(/401/); // not verified yet
+    await expect(login("9900011122", "1234")).rejects.toThrow(/401/); // not verified yet
     expect(sentOtps).toHaveLength(1);
     expect(JSON.stringify(reg)).not.toContain(sentOtps[0]); // the code is never in the response
     const wrong = sentOtps[0] === "000000" ? "111111" : "000000";
@@ -431,11 +434,11 @@ describe("Eco Sor API (real Postgres)", () => {
     expect(locked.status).toBe(400);
     expect(locked.body.message).toMatch(/Too many wrong attempts/);
     sentOtps = [];
-    data(await api("post", "/customers/register").send({ name: "Meena Rao", mobile: "9900011122", password: "Customer-Pass-1", companyId: COMPANY }));
+    data(await api("post", "/customers/register").send({ name: "Meena Rao", mobile: "9900011122", password: "1234", companyId: COMPANY }));
     data(await api("post", "/customers/register/verify").send({ mobile: "9900011122", otp: sentOtps[0] }));
-    tokens.cust = (await login("9900011122", "Customer-Pass-1")).token;
+    tokens.cust = (await login("9900011122", "1234")).token;
     expect(data(await api("get", "/customers/me", "cust"))).toMatchObject({ mobileVerified: true, products: 0 });
-    expect((await api("post", "/customers/register").send({ name: "Meena Again", mobile: "9900011122", password: "Customer-Pass-1", companyId: COMPANY })).status).toBe(409);
+    expect((await api("post", "/customers/register").send({ name: "Meena Again", mobile: "9900011122", password: "1234", companyId: COMPANY })).status).toBe(409);
   });
 
   let complaintId = "";
@@ -463,7 +466,7 @@ describe("Eco Sor API (real Postgres)", () => {
     expect((await api("get", `/complaints/${complaintId}`, "eng")).status).toBe(404);
   });
 
-  it("service flow: assign -> check-in -> report -> OTP -> close; the OTP is never exposed and cannot be bypassed", async () => {
+  it("service flow: assign -> check-in -> report -> customer's rating -> OTP -> close; the OTP is never exposed and cannot be bypassed", async () => {
     expect((await api("post", `/complaints/${complaintId}/assign`, "eng").send({ engineerId: ids.eng })).status).toBe(403);
     expect((await api("post", `/complaints/${complaintId}/assign`, "sup").send({ engineerId: ids.fs })).status).toBe(400); // not a field-support engineer
     expect((await api("post", `/complaints/${complaintId}/check-in`, "eng").send({ lat: 26.9, lng: 75.8 })).status).toBe(404); // not assigned to them: invisible
@@ -480,13 +483,39 @@ describe("Eco Sor API (real Postgres)", () => {
     data(await api("post", `/complaints/${complaintId}/check-in`, "eng").send({ lat: 26.9124, lng: 75.7873 }));
     const resolved = data(await api("post", `/complaints/${complaintId}/service-report`, "eng").send({ diagnosis: "Faulty board", actionTaken: "Replaced the control board", outcome: "resolved", photos: [] }));
     expect(resolved.status).toBe("resolved");
-    expect((await api("post", `/complaints/${complaintId}/close`, "eng")).status).toBe(403); // no verified OTP
+    expect(resolved.awaitingRating).toBe(true);
+    expect(ratingLinks).toHaveLength(1); // the customer was asked to rate it
+    expect((await api("post", `/complaints/${complaintId}/close`, "eng")).status).toBe(403); // no rating, no verified OTP
 
+    // Without the customer's rating there is no OTP, whoever asks for it.
     sentOtps = [];
-    const sent = data(await api("post", `/complaints/${complaintId}/send-otp`, "eng"));
-    expect(sent).toMatchObject({ sent: true, deliveryStatus: "sent", expiresInMinutes: 10 });
+    for (const who of ["eng", "sup", "admin", "cust", "dist"]) {
+      const early = await api("post", `/complaints/${complaintId}/send-otp`, who);
+      expect(early.status).toBe(409);
+      expect(early.body.message).toMatch(/must rate the service first/);
+    }
+    expect(sentOtps).toHaveLength(0);
+
+    // Only the customer rates (1-5 stars and a few lines); the OTP then goes out by itself.
+    expect((await api("post", `/complaints/${complaintId}/feedback`, "eng").send({ rating: 5 })).status).toBe(403);
+    expect((await api("post", `/complaints/${complaintId}/feedback`, "dist").send({ rating: 5 })).status).toBe(403);
+    expect((await api("post", `/complaints/${complaintId}/feedback`, "cust").send({ rating: 6 })).status).toBe(400);
+    expect((await api("post", `/complaints/${complaintId}/feedback`, "cust").send({ rating: 0 })).status).toBe(400);
+    const review = "The engineer came on time.\nHe found the loose wire and fixed it.\nExplained the error code too.\nVery polite.";
+    const reviewed = data(await api("post", `/complaints/${complaintId}/feedback`, "cust").send({ rating: 4, comment: review }));
+    expect(reviewed).toMatchObject({ status: "resolved", awaitingRating: false, feedbackRating: 4, feedbackComment: review, otp: { sent: true, expiresInMinutes: 10 } });
+    expect(reviewed.otpExpiresAt).toBeTruthy();
+    expect(sentOtps).toHaveLength(1);
     expect(sentOtps[0]).toMatch(/^\d{6}$/);
-    expect(JSON.stringify(sent)).not.toContain(sentOtps[0]);
+    expect(JSON.stringify(reviewed)).not.toContain(sentOtps[0]);
+    expect(data(await api("get", `/complaints/${complaintId}`, "eng")).feedbackRating).toBe(4);
+    expect(data(await api("get", "/notifications?unread=true", "eng")).some((n: any) => n.event === "complaint_rated" && n.data.entityId === complaintId)).toBe(true);
+    // Changing the stars while the code is still good keeps that code.
+    expect(data(await api("post", `/complaints/${complaintId}/feedback`, "cust").send({ rating: 4, comment: review })).otp.sent).toBe(true);
+    expect(sentOtps).toHaveLength(1);
+    expect((await api("post", `/complaints/${complaintId}/request-rating`, "eng")).status).toBe(409); // already rated
+    expect((await api("post", `/complaints/${complaintId}/verify-otp`, "cust").send({ otp: sentOtps[0] })).status).toBe(403); // the customer tells it, does not enter it
+    expect((await api("post", `/complaints/${complaintId}/close`, "eng")).status).toBe(403); // rated, but the OTP was not entered
     const stored = await db.query("SELECT otp_hash FROM leads.otp_verifications WHERE complaint_id = $1", [complaintId]);
     expect(stored.rows[0].otp_hash).not.toContain(sentOtps[0]);
     expect(stored.rows[0].otp_hash).toMatch(/^\$2[aby]\$/);
@@ -504,35 +533,139 @@ describe("Eco Sor API (real Postgres)", () => {
     expect(timeline).toEqual(expect.arrayContaining(["open", "assigned", "in_progress", "pending", "resolved", "closed", "service_report", "engineer_check_in"]));
     expect(closed.timeline.at(-1).to).toBe("closed");
 
-    // The customer reviews the closed service: a few lines and 1-5 stars, visible to support and the engineer.
-    expect((await api("post", `/complaints/${complaintId}/feedback`, "eng").send({ rating: 5 })).status).toBe(403);
-    expect((await api("post", `/complaints/${complaintId}/feedback`, "cust").send({ rating: 6 })).status).toBe(400);
-    expect((await api("post", `/complaints/${complaintId}/feedback`, "cust").send({ rating: 0 })).status).toBe(400);
-    const review = "The engineer came on time.\nHe found the loose wire and fixed it.\nExplained the error code too.\nVery polite.";
-    const reviewed = data(await api("post", `/complaints/${complaintId}/feedback`, "cust").send({ rating: 4, comment: review }));
-    expect(reviewed).toMatchObject({ feedbackRating: 4, feedbackComment: review });
-    expect(reviewed.feedbackAt).toBeTruthy();
+    // The review stays on the closed complaint, visible to support and the engineer.
     expect(data(await api("get", `/complaints/${complaintId}`, "admin"))).toMatchObject({ feedbackRating: 4, feedbackComment: review });
     expect(data(await api("get", `/complaints/${complaintId}`, "eng")).feedbackRating).toBe(4);
     expect(data(await api("get", "/complaints?limit=50", "admin")).find((x: any) => x.id === complaintId).feedbackRating).toBe(4);
-    // Saving again changes it.
-    expect(data(await api("post", `/complaints/${complaintId}/feedback`, "cust").send({ rating: 5 })).feedbackRating).toBe(5);
+    // Saving again changes it, without another OTP.
+    expect(data(await api("post", `/complaints/${complaintId}/feedback`, "cust").send({ rating: 5 }))).toMatchObject({ feedbackRating: 5, otp: null, status: "closed" });
+    expect(sentOtps).toHaveLength(1);
   });
 
-  it("OTP limits: three sends an hour and a reopened complaint needs a new one", async () => {
+  it("OTP limits: three sends an hour and a reopened complaint needs a new rating and a new one", async () => {
     const reopened = data(await api("post", `/complaints/${complaintId}/reopen`, "cust").send({ reason: "The error is back" }));
     expect(reopened).toMatchObject({ status: "reopened", reopenCount: 1 });
-    // Reviews are for closed services only; the earlier review stays on the complaint.
+    // Nothing to rate until the work is done again; the earlier review stays on the complaint.
     expect((await api("post", `/complaints/${complaintId}/feedback`, "cust").send({ rating: 1 })).status).toBe(409);
     expect(reopened.feedbackRating).toBe(5);
     data(await api("post", `/complaints/${complaintId}/assign`, "sup").send({ engineerId: ids.eng }));
     data(await api("post", `/complaints/${complaintId}/check-in`, "eng").send({ lat: 26.91, lng: 75.78 }));
     data(await api("post", `/complaints/${complaintId}/service-report`, "eng").send({ diagnosis: "Loose wire", actionTaken: "Fixed", outcome: "resolved" }));
-    // One code was already sent before the first close, so two more use up the 3 an hour.
-    for (let i = 0; i < 2; i++) data(await api("post", `/complaints/${complaintId}/send-otp`, "eng"));
+    // The rating from before the reopening does not count for the new repair.
+    expect(data(await api("get", `/complaints/${complaintId}`, "eng"))).toMatchObject({ awaitingRating: true, feedbackRating: 5 });
+    expect((await api("post", `/complaints/${complaintId}/send-otp`, "eng")).status).toBe(409);
+    // One code was already sent before the first close; the new rating sends the second, "send again" the third.
+    expect(data(await api("post", `/complaints/${complaintId}/feedback`, "cust").send({ rating: 3 })).otp.sent).toBe(true);
+    data(await api("post", `/complaints/${complaintId}/send-otp`, "eng"));
     const fourth = await api("post", `/complaints/${complaintId}/send-otp`, "eng");
     expect(fourth.status).toBe(429);
     expect((await api("post", `/complaints/${complaintId}/close`, "eng")).status).toBe(403);
+  });
+
+  it("a dealer raises a complaint for a customer without the app: link -> rating -> OTP -> the dealer closes it", async () => {
+    const dealer = data(await api("patch", `/distributors/${ids.d2}`, "admin").send({ partnerType: "dealer" }));
+    expect(dealer.partnerType).toBe("dealer");
+    expect(data(await api("get", "/distributors?partnerType=dealer", "admin")).map((d: any) => d.id)).toEqual([ids.d2]);
+    expect((await api("patch", `/distributors/${ids.d2}`, "admin").send({ partnerType: "shop" })).status).toBe(400);
+
+    const body = { customerName: "Kiran Shah", customerMobile: "9900033344", productCategory: "battery", model: "TB-200", serialNo: "SN-DLR-1", category: "battery_low_backup", description: "Backup only 10 minutes", serviceAddress: "4 Station Road, Mathura - 281001", city: "Mathura", state: "Uttar Pradesh", pin: "281001" };
+    expect((await api("post", "/complaints/for-customer", "cust").send(body)).status).toBe(403);
+    expect((await api("post", "/complaints/for-customer", "sup").send(body)).status).toBe(403);
+    expect((await api("post", "/complaints/for-customer", "dist2").send({ ...body, category: "inverter_error_code" })).status).toBe(400);
+    expect((await api("post", "/complaints/for-customer", "dist2").send({ ...body, model: "PS1100", serialNo: "SN-0001", productCategory: "inverter", category: "inverter_error_code" })).status).toBe(409); // someone else's product
+    const c = data(await api("post", "/complaints/for-customer", "dist2").set("Idempotency-Key", "dealer-cmp-0001").send(body));
+    expect(data(await api("post", "/complaints/for-customer", "dist2").set("Idempotency-Key", "dealer-cmp-0001").send(body)).id).toBe(c.id);
+    expect(c).toMatchObject({ status: "open", customerName: "Kiran Shah", customerMobile: "9900033344", distributorName: "Gupta Electricals", distributorType: "dealer" });
+
+    // Each dealer sees only their own complaints; the seller of a product sees its customer's complaint too.
+    expect(data(await api("get", "/complaints", "dist2")).map((x: any) => x.id)).toEqual([c.id]);
+    expect(data(await api("get", "/complaints", "dist")).map((x: any) => x.id)).toEqual([complaintId]);
+    for (const path of ["", "/verify-otp", "/close", "/send-otp", "/request-rating"]) {
+      const r = path ? await api("post", `/complaints/${c.id}${path}`, "dist").send(path === "/verify-otp" ? { otp: "123456" } : {}) : await api("get", `/complaints/${c.id}`, "dist");
+      expect(r.status).toBe(404);
+    }
+    expect((await api("post", `/complaints/${c.id}/assign`, "dist2").send({ engineerId: ids.eng })).status).toBe(403);
+    expect((await api("post", `/complaints/${c.id}/reopen`, "dist2").send({ reason: "x" })).status).not.toBe(200);
+
+    data(await api("post", `/complaints/${c.id}/assign`, "sup").send({ engineerId: ids.eng }));
+    data(await api("post", `/complaints/${c.id}/check-in`, "eng").send({ lat: 27.49, lng: 77.67 }));
+    expect((await api("post", `/complaints/${c.id}/request-rating`, "dist2")).status).toBe(409); // not done yet
+    ratingLinks = [];
+    sentOtps = [];
+    data(await api("post", `/complaints/${c.id}/service-report`, "eng").send({ diagnosis: "Dead cell", actionTaken: "Replaced the battery", outcome: "resolved" }));
+    data(await api("post", `/complaints/${c.id}/request-rating`, "dist2"));
+    expect(ratingLinks).toHaveLength(2);
+    expect(ratingLinks[1]).toBe(ratingLinks[0]); // sending it again does not break the first link
+    expect(ratingLinks[0]).toMatch(/^https:\/\/dash\.eco\.test\/rate\/[A-Za-z0-9]+\.[A-Za-z0-9_-]{32}$/);
+    const link = `/complaint-ratings/${ratingLinks[0].split("/rate/")[1]}`;
+
+    // The link works without signing in and shows no phone number or address; a changed link does not work.
+    const page = await api("get", link);
+    expect(data(page)).toMatchObject({ complaintNo: c.complaintNo, status: "resolved", rated: false, model: "TB-200", companyName: "Eco Sor Test" });
+    expect(JSON.stringify(page.body)).not.toMatch(/9900033344|Station Road/);
+    expect((await api("get", link.slice(0, -1) + (link.endsWith("A") ? "B" : "A"))).status).toBe(404);
+    expect((await api("get", link.replace(c.id, complaintId))).status).toBe(404);
+    expect((await api("post", `${link}/resend-otp`)).status).toBe(409); // no rating yet
+    expect((await api("post", link).send({ rating: 9 })).status).toBe(400);
+    const rated = await api("post", link).send({ rating: 5, comment: "Quick work" });
+    expect(data(rated)).toMatchObject({ rated: true, rating: 5, otp: { sent: true } });
+    expect(sentOtps).toHaveLength(1);
+    expect(JSON.stringify(rated.body)).not.toContain(sentOtps[0]);
+    data(await api("post", `${link}/resend-otp`));
+    expect(sentOtps).toHaveLength(2);
+    expect(data(await api("get", "/notifications?unread=true", "dist2")).some((n: any) => n.event === "complaint_rated" && n.data.entityId === c.id)).toBe(true);
+
+    // The customer tells the dealer the code; only the newest one works.
+    if (sentOtps[0] !== sentOtps[1]) expect((await api("post", `/complaints/${c.id}/verify-otp`, "dist2").send({ otp: sentOtps[0] })).status).toBe(400);
+    expect((await api("post", `/complaints/${c.id}/close`, "dist2")).status).toBe(403);
+    data(await api("post", `/complaints/${c.id}/verify-otp`, "dist2").send({ otp: sentOtps[1] }));
+    expect(data(await api("post", `/complaints/${c.id}/close`, "dist2"))).toMatchObject({ status: "closed", feedbackRating: 5, feedbackComment: "Quick work" });
+    expect((await api("post", link).send({ rating: 1 })).status).toBe(409); // closed: the link cannot change it
+
+    // The customer can still sign up for the app later and finds the complaint there.
+    sentOtps = [];
+    data(await api("post", "/customers/register").send({ name: "Kiran Shah", mobile: "9900033344", password: "1234", companyId: COMPANY }));
+    data(await api("post", "/customers/register/verify").send({ mobile: "9900033344", otp: sentOtps[0] }));
+    tokens.kiran = (await login("9900033344", "1234")).token;
+    expect(data(await api("get", "/complaints", "kiran")).map((x: any) => x.id)).toEqual([c.id]);
+    data(await api("post", `/complaints/${c.id}/reopen`, "kiran").send({ reason: "Problem is back" }));
+    expect((await api("get", link)).status).toBe(404); // the old link ends with the reopening
+  });
+
+  it("a rated complaint without the OTP closes by itself after two days; an unrated one never does", async () => {
+    const { ComplaintClosureService } = await import("../src/modules/customers-complaints/application/complaint-closure.service");
+    const closure = app.get(ComplaintClosureService);
+    const raise = async (serialNo: string) => {
+      ratingLinks = [];
+      const c = data(await api("post", "/complaints/for-customer", "dist2").send({ customerName: "Amit Jain", customerMobile: "9900055566", productCategory: "battery", model: "TB-300", serialNo, category: "battery_low_backup", description: "Low backup", serviceAddress: "7 Civil Lines, Mathura" }));
+      data(await api("post", `/complaints/${c.id}/assign`, "sup").send({ engineerId: ids.eng }));
+      data(await api("post", `/complaints/${c.id}/check-in`, "eng").send({ lat: 27.49, lng: 77.67 }));
+      data(await api("post", `/complaints/${c.id}/service-report`, "eng").send({ diagnosis: "Dead cell", actionTaken: "Replaced", outcome: "resolved" }));
+      return { id: c.id as string, link: `/complaint-ratings/${ratingLinks[0].split("/rate/")[1]}` };
+    };
+    const age = (id: string, hours: number) => db.query("UPDATE leads.complaints SET resolved_at = resolved_at - $2 * interval '1 hour', feedback_at = feedback_at - $2 * interval '1 hour' WHERE id = $1", [id, hours]);
+    const statusOf = async (id: string) => data(await api("get", `/complaints/${id}`, "sup"));
+    const rated = await raise("SN-AUTO-1");
+    const unrated = await raise("SN-AUTO-2");
+    data(await api("post", rated.link).send({ rating: 4 }));
+    expect((await statusOf(unrated.id)).autoCloseAt).toBeNull();
+    const before = await statusOf(rated.id);
+    expect(new Date(before.autoCloseAt).getTime() - new Date(before.feedbackAt).getTime()).toBe(48 * 3_600_000);
+
+    await age(unrated.id, 24 * 30);
+    await age(rated.id, 47);
+    expect(await closure.closeUnanswered()).toBe(0); // not two days yet
+    await age(rated.id, 2);
+    process.env.COMPLAINT_AUTO_CLOSE_DAYS = "0";
+    expect(await closure.closeUnanswered()).toBe(0); // switched off
+    delete process.env.COMPLAINT_AUTO_CLOSE_DAYS;
+    expect(await closure.closeUnanswered()).toBe(1);
+    expect(await closure.closeUnanswered()).toBe(0);
+    const closed = await statusOf(rated.id);
+    expect(closed).toMatchObject({ status: "closed", autoClosed: true, feedbackRating: 4, otpExpiresAt: null });
+    expect(closed.timeline.at(-1)).toMatchObject({ to: "closed", reason: "Closed automatically: rated, but no OTP was given within 2 days" });
+    expect(await statusOf(unrated.id)).toMatchObject({ status: "resolved", awaitingRating: true });
+    expect(data(await api("get", rated.link)).status).toBe("closed");
   });
 
   // ---------------------------------------------------------------------- HR
@@ -635,7 +768,7 @@ describe("Eco Sor API (real Postgres)", () => {
     expect(admin.trend).toHaveLength(6);
     expect(admin.trend.at(-1).requests).toBeGreaterThanOrEqual(4);
     expect(admin.topDistributors[0].units).toBeGreaterThan(0);
-    expect(admin.complaintsByCategory[0]).toMatchObject({ key: "inverter_error_code" });
+    expect(admin.complaintsByCategory.map((x: any) => x.key)).toEqual(expect.arrayContaining(["inverter_error_code", "battery_low_backup"]));
     expect(data(await api("get", "/dashboard/distributor", "dist")).processed).toBe(1);
     expect(data(await api("get", "/dashboard/distributor", "dist")).totalRequests).toBe(1);
     expect(data(await api("get", "/dashboard/support-manager", "sup")).complaints).toBeDefined();
@@ -677,10 +810,10 @@ describe("Eco Sor API (real Postgres)", () => {
     data(await api("post", "/auth/forgot-password").send({ identifier: "9000000004" }));
     data(await api("post", "/auth/forgot-password").send({ identifier: "9999999999" })); // unknown: same answer
     expect(sentOtps).toHaveLength(1);
-    expect((await api("post", "/auth/reset-password").send({ identifier: "9000000004", otp: "000000", newPassword: "Brand-New-Pass-1" })).status).toBe(400);
-    data(await api("post", "/auth/reset-password").send({ identifier: "9000000004", otp: sentOtps[0], newPassword: "Brand-New-Pass-1" }));
+    expect((await api("post", "/auth/reset-password").send({ identifier: "9000000004", otp: "000000", newPassword: "654321" })).status).toBe(400);
+    data(await api("post", "/auth/reset-password").send({ identifier: "9000000004", otp: sentOtps[0], newPassword: "654321" }));
     expect((await request(app.getHttpServer()).get("/api/v1/auth/me").set("Authorization", `Bearer ${before}`)).status).toBe(401);
-    expect((await login("9000000004", "Brand-New-Pass-1")).user.role).toBe("field_sales");
+    expect((await login("9000000004", "654321")).user.role).toBe("field_sales");
   });
 
   it("existing APIs are untouched: the console login still works under /api", async () => {
@@ -778,7 +911,7 @@ describe("Eco Sor API (real Postgres)", () => {
       refused(await api("get", "/complaints", "sup"));
       refused(await api("get", "/customer-products", "admin"));
       expect((await api("get", "/auth/me", "cust")).status).toBe(401);
-      refused(await api("post", "/customers/register").send({ name: "Ravi Kumar", mobile: "9900099911", password: "Customer-Pass-2", companyId: COMPANY }));
+      refused(await api("post", "/customers/register").send({ name: "Ravi Kumar", mobile: "9900099911", password: "5678", companyId: COMPANY }));
     } finally {
       await switchOff(null);
     }
@@ -905,6 +1038,49 @@ describe("Eco Sor API (real Postgres)", () => {
     expect(final.roles.some((r: any) => r.code === "team_lead")).toBe(false);
   });
 
+  it("custom roles: the ticked permissions decide what the new login can open", async () => {
+    const h = data(await api("get", "/roles/hierarchy", "admin"));
+    const hrRole = h.roles.find((r: any) => r.code === "hr");
+    const base = ["dashboard.view", "notifications.view", "leads.view", "attendance.view", "expenses.approve", "reports.view"];
+    const role = data(await api("post", "/roles", "admin").send({ name: "HR Assistant", parentRoleId: hrRole.id, permissions: base }));
+    expect(role).toMatchObject({ code: "hr_assistant", parentRoleId: hrRole.id });
+
+    // The Super Admin chooses the password; the login works with it.
+    const made = data(await api("post", "/employees", "admin").send({ name: "Pooja Jain", mobile: "9000000401", email: "pooja@example.com", password: "7391", roleCode: role.code }));
+    expect(made.temporaryPassword).toBeUndefined();
+    const session = await login("9000000401", "7391");
+    expect(session.user).toMatchObject({ role: "hr_assistant", roleName: "HR Assistant" });
+    expect([...session.user.permissions].sort()).toEqual([...base].sort());
+    tokens.hra = session.token;
+
+    const status = async (path: string) => (await api("get", path, "hra")).status;
+    expect(await status("/sales/leads")).toBe(200);
+    expect(await status("/reports/hr?section=attendance")).toBe(200);
+    // Not ticked: the other reports, payroll above all, stay closed.
+    expect(await status("/reports/hr?section=payroll")).toBe(403);
+    expect(await status("/reports/sales")).toBe(403);
+    expect(await status("/reports/purchases")).toBe(403);
+    expect(await status("/dashboard/orders")).toBe(403);
+    expect(await status("/dashboard/hr")).toBe(403);
+    // HR reports show only their own team, like the HR pages.
+    const all = await api("get", "/reports/hr?section=expenses", "admin");
+    const team = await api("get", "/reports/hr?section=expenses", "hra");
+    expect(all.body.meta.total).toBeGreaterThan(0);
+    expect(team.body.meta.total).toBe(0);
+
+    // New ticks count at once.
+    data(await api("put", `/roles/${role.id}/permissions`, "admin").send({ permissions: [...base, "purchases.view", "roles.manage"] }));
+    expect(await status("/dashboard/orders")).toBe(200);
+    expect(await status("/reports/purchases")).toBe(200);
+    // Attendance is corrected for direct reports only.
+    const days = data(await api("get", "/attendance?limit=1", "admin"));
+    expect(days.length).toBe(1);
+    data(await api("put", `/roles/${role.id}/permissions`, "admin").send({ permissions: [...base, "attendance.correct", "roles.manage"] }));
+    expect((await api("post", "/attendance/corrections", "hra").send({ attendanceId: days[0].id, status: "present", reason: "Not my team" })).status).toBe(403);
+    // Nobody but the Super Admin changes permissions, not even with roles.manage.
+    expect((await api("put", `/roles/${role.id}/permissions`, "hra").send({ permissions: ["payroll.manage"] })).status).toBe(403);
+  });
+
   // ---------------------------------------------------------------- logistics
   it("logistics: only the Super Admin approves; the approved order becomes a shipment the team dispatches, transfers, rejects, sends again and delivers", async () => {
     for (const [key, name, mobile] of [["lg1", "Arjun Mehta", "9000000301"], ["lg2", "Sneha Rao", "9000000302"]]) {
@@ -974,5 +1150,42 @@ describe("Eco Sor API (real Postgres)", () => {
     const summary = data(await api("get", "/logistics/summary", "admin")).counts;
     expect(summary.cancelled).toBeGreaterThanOrEqual(1);
     expect(summary.delivered).toBeGreaterThanOrEqual(1);
+  });
+
+  it("weekly performance: everyone against their target, below 50% is reported, admin only", async () => {
+    const month = today.slice(0, 7);
+    const week = async () => data(await api("get", `/performance/weekly?to=${today}`, "admin"));
+    const of = (w: any, id: string) => w.rows.find((r: any) => r.employeeId === id);
+    expect((await api("get", "/performance/weekly", "sm")).status).toBe(403);
+    expect((await api("post", "/performance/targets", "hr").send({ month, employeeId: ids.fs, targetVisits: 1 })).status).toBe(403);
+    expect((await api("get", "/performance/weekly?to=2026-02-31", "admin")).status).toBe(400);
+    expect((await api("get", "/performance/weekly?to=2999-01-01", "admin")).status).toBe(400);
+    data(await api("get", "/performance/weekly", "admin"));
+
+    const before = await week();
+    expect(of(before, ids.eng)).toMatchObject({ hasTarget: false, pct: null, low: false });
+    // A role is measured on its own work only.
+    expect((await api("post", "/performance/targets", "admin").send({ month, employeeId: ids.eng, targetUnits: 5 })).status).toBe(400);
+
+    data(await api("post", "/performance/targets", "admin").send({ month, employeeId: ids.eng, targetJobs: 10000 }));
+    data(await api("post", "/performance/targets", "admin").send({ month, employeeId: ids.fs, targetCalls: 1 }));
+    const after = await week();
+    expect(after.lowCount).toBe(1);
+    expect(of(after, ids.eng)).toMatchObject({ hasTarget: true, low: true });
+    expect(of(after, ids.eng).output.jobs).toBeGreaterThan(0);
+    // One call was logged and at most about a quarter of one was due.
+    expect(of(after, ids.fs)).toMatchObject({ pct: 100, low: false, process: { calls: 1, visitsDone: 1, followupsDone: 0 } });
+    expect(of(after, ids.fs).output.orders).toBeGreaterThan(0);
+    expect(after.rows[0].employeeId).toBe(ids.eng); // the worst first
+
+    // The Targets & orders page saves its own numbers and keeps the calls target.
+    data(await api("post", "/sales/targets", "sm").send({ month, employeeId: ids.fs, targetUnits: 0, targetAmount: 0, targetVisits: 2, targetLeads: 0 }));
+    expect(of(await week(), ids.fs).monthlyTarget).toMatchObject({ calls: 1, visits: 2 });
+
+    // Last month's target carries on until a new one is saved.
+    await db.query(`UPDATE leads.system_settings SET key = 'sales.targets.2020_01' WHERE company_id = $1 AND key = $2`, [COMPANY, `sales.targets.${month.replace("-", "_")}`]);
+    expect(of(await week(), ids.fs).monthlyTarget).toMatchObject({ calls: 1, visits: 2 });
+    data(await api("post", "/sales/targets", "sm").send({ month, employeeId: ids.fs, targetUnits: 0, targetAmount: 0, targetVisits: 3, targetLeads: 0 }));
+    expect(of(await week(), ids.fs).monthlyTarget).toMatchObject({ calls: 1, visits: 3 });
   });
 });

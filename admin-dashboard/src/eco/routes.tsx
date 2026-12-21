@@ -32,7 +32,8 @@ import {
   Wrench,
 } from "lucide-react";
 import type { NavItem } from "../components/Layout";
-import { can, hasMod, homeFor, type Viewer } from "./access";
+import { can, hasMod, homeFor, isCustomRole, type Viewer } from "./access";
+import { customReports } from "./reportKinds";
 import { PHARMA_MODULES, type Industry, type ModuleKey } from "../modules";
 // Pages load on first use, so the field-tracking screens and the portal stay small.
 const page = <T, P = Record<string, never>>(load: () => Promise<T>, name: keyof T) => lazy(() => load().then((m) => ({ default: m[name] as unknown as ComponentType<P> })));
@@ -44,6 +45,7 @@ const DistributorDetail = page(() => import("../pages/admin/DistributorDetail"),
 const PaymentQueue = page(() => import("../pages/admin/PaymentQueue"), "default");
 const OrdersSummary = page(() => import("../pages/admin/OrdersSummary"), "default");
 const AuditLogs = page(() => import("../pages/admin/AuditLogs"), "default");
+const WeeklyPerformance = page(() => import("../pages/admin/WeeklyPerformance"), "default");
 const RolesHierarchy = page(() => import("../pages/admin/RolesHierarchy"), "default");
 const PurchaseRequests = page(() => import("../pages/admin/PurchaseRequests"), "default");
 const PurchaseRequestDetail = page(() => import("../pages/admin/PurchaseRequestDetail"), "default");
@@ -92,6 +94,8 @@ export interface EcoRoute {
   perms?: string[];
   /** Only these roles (admin always passes). */
   roles?: string[];
+  /** Who opens it among custom roles, instead of `roles` and `perms` (a custom role has no built-in name to match). */
+  custom?: (v: Viewer) => boolean;
   /** Only companies of this industry (the page is hidden from the other). */
   industry?: Industry;
   /** The company must have ANY ONE of these modules on (the admin too). */
@@ -105,11 +109,11 @@ const SECTION = { logistics: "Logistics", home: "Home", pharmaHome: "Home", fiel
 export const ECO_ROUTES: EcoRoute[] = [
   { path: "/eco", element: <EcoDashboard />, industry: "marketing", roles: ["admin"], nav: { label: "Dashboard", icon: <LayoutDashboard size={18} />, section: SECTION.home } },
   { path: "/sales", element: <SalesManagerHome />, modules: ["sales"], roles: ["sales_manager"], nav: { label: "Sales dashboard", icon: <LayoutDashboard size={18} />, section: SECTION.home, end: true } },
-  { path: "/support", element: <SupportHome />, modules: ["service"], perms: ["complaints.assign"], nav: { label: "Service dashboard", icon: <LayoutDashboard size={18} />, section: SECTION.home } },
+  { path: "/support", element: <SupportHome />, modules: ["service"], perms: ["complaints.assign"], custom: () => false, nav: { label: "Service dashboard", icon: <LayoutDashboard size={18} />, section: SECTION.home } },
   { path: "/hr", element: <HrHome />, modules: ["hr"], roles: ["hr"], nav: { label: "HR dashboard", icon: <LayoutDashboard size={18} />, section: SECTION.home, end: true } },
 
   // Pharma edition
-  { path: "/pharma", element: <PharmaDashboard />, industry: "pharma", modules: PHARMA_MODULES, perms: ["dashboard.view"], roles: ["nsm", "zsm", "rsm", "asm", "mr"], nav: { label: "Dashboard", icon: <LayoutDashboard size={18} />, section: SECTION.pharmaHome, end: true } },
+  { path: "/pharma", element: <PharmaDashboard />, industry: "pharma", modules: PHARMA_MODULES, perms: ["dashboard.view"], roles: ["nsm", "zsm", "rsm", "asm", "mr"], custom: (v) => can(v, "dashboard.view") && can(v, "doctors.view", "chemists.view", "stockists.view", "pharma_visits.view", "dcr.approve", "tour_plans.approve"), nav: { label: "Dashboard", icon: <LayoutDashboard size={18} />, section: SECTION.pharmaHome, end: true } },
   { path: "/pharma/visits", element: <PharmaVisits />, industry: "pharma", modules: ["pharma_visits"], perms: ["pharma_visits.view"], nav: { label: "Visits", icon: <MapPin size={18} />, section: SECTION.field } },
   { path: "/pharma/dcr", element: <DcrPage />, industry: "pharma", modules: ["pharma_dcr"], perms: ["dcr.submit", "dcr.approve"], nav: { label: "Daily Call Reports", icon: <ClipboardCheck size={18} />, section: SECTION.field } },
   { path: "/pharma/tour-plans", element: <TourPlans />, industry: "pharma", modules: ["pharma_tour_plans"], perms: ["tour_plans.submit", "tour_plans.approve"], nav: { label: "Tour plans", icon: <CalendarRange size={18} />, section: SECTION.field } },
@@ -121,9 +125,9 @@ export const ECO_ROUTES: EcoRoute[] = [
   { path: "/sales/team", element: <TeamPage />, modules: ["sales"], perms: ["visits.assign"], nav: { label: "Team performance", icon: <Trophy size={18} />, section: SECTION.sales } },
   { path: "/distributors", element: <Distributors />, modules: ["sales", "orders"], perms: ["distributors.view", "distributors.manage"], nav: { label: "Distributors", icon: <Store size={18} />, section: SECTION.sales } },
   { path: "/distributors/:id", element: <DistributorDetail />, modules: ["sales", "orders"], perms: ["distributors.view", "distributors.manage"] },
-  { path: "/sales/leads", element: <SalesLeads />, modules: ["sales"], roles: ["sales_manager", "tele_sales", "field_sales"], perms: ["leads.view"], nav: { label: "Leads", icon: <ClipboardList size={18} />, section: SECTION.sales } },
-  { path: "/sales/targets", element: <TargetsOrders />, modules: ["sales"], roles: ["sales_manager", "tele_sales", "field_sales"], perms: ["targets.view"], nav: { label: "Targets & orders", icon: <Target size={18} />, section: SECTION.sales } },
-  { path: "/reports/sales", element: <Reports fixedKind="sales" />, modules: ["sales"], roles: ["sales_manager"], perms: ["reports.view"], nav: { label: "Reports", icon: <BarChart3 size={18} />, section: SECTION.sales } },
+  { path: "/sales/leads", element: <SalesLeads />, modules: ["sales"], roles: ["sales_manager", "tele_sales", "field_sales"], perms: ["leads.view"], custom: (v) => can(v, "leads.view"), nav: { label: "Leads", icon: <ClipboardList size={18} />, section: SECTION.sales } },
+  { path: "/sales/targets", element: <TargetsOrders />, modules: ["sales"], roles: ["sales_manager", "tele_sales", "field_sales"], perms: ["targets.view"], custom: (v) => can(v, "targets.view"), nav: { label: "Targets & orders", icon: <Target size={18} />, section: SECTION.sales } },
+  { path: "/reports/sales", element: <Reports fixedKind="sales" />, modules: ["sales"], roles: ["sales_manager"], perms: ["reports.view"], custom: customReports("sales"), nav: { label: "Reports", icon: <BarChart3 size={18} />, section: SECTION.sales } },
 
   { path: "/sales/my-distributors", element: <MyDistributors />, modules: ["sales"], roles: ["tele_sales", "field_sales"], nav: { label: "My distributors", icon: <Store size={18} />, section: SECTION.fieldAgent } },
   { path: "/sales/visits", element: <Visits />, modules: ["sales"], perms: ["visits.view"], nav: { label: "Visits", icon: <CalendarCheck size={18} />, section: SECTION.fieldAgent } },
@@ -132,20 +136,20 @@ export const ECO_ROUTES: EcoRoute[] = [
   { path: "/sales/calls", element: <CallLogs />, modules: ["sales"], perms: ["calls.log"], nav: { label: "Call log", icon: <PhoneCall size={18} />, section: SECTION.fieldAgent } },
 
   // New orders: the Super Admin approves them here; an approved order goes to logistics.
-  { path: "/purchase-requests", element: <PurchaseRequests />, modules: ["orders"], roles: ["admin"], perms: ["purchases.approve"], nav: { label: "Order approvals", icon: <FileCheck2 size={18} />, section: SECTION.orders } },
+  { path: "/purchase-requests", element: <PurchaseRequests />, modules: ["orders"], roles: ["admin"], perms: ["purchases.approve"], custom: (v) => can(v, "purchases.view"), nav: { label: "Order approvals", icon: <FileCheck2 size={18} />, section: SECTION.orders } },
   { path: "/purchase-requests/:id", element: <PurchaseRequestDetail />, modules: ["orders"], perms: ["purchases.view"] },
   { path: "/payments", element: <PaymentQueue />, modules: ["orders"], perms: ["payments.verify"], nav: { label: "Payment verification", icon: <CreditCard size={18} />, section: SECTION.orders } },
   { path: "/products", element: <Products />, modules: ["orders"], perms: ["products.manage"], nav: { label: "Products", icon: <Package size={18} />, section: SECTION.orders } },
-  { path: "/orders/summary", element: <OrdersSummary />, modules: ["orders"], roles: ["sales_manager"], perms: ["purchases.view"], nav: { label: "Summary", icon: <PieChart size={18} />, section: SECTION.orders } },
-  { path: "/reports/purchases", element: <Reports fixedKind="purchases" />, modules: ["orders"], roles: ["sales_manager"], perms: ["reports.view"], nav: { label: "Reports", icon: <BarChart3 size={18} />, section: SECTION.orders } },
+  { path: "/orders/summary", element: <OrdersSummary />, modules: ["orders"], roles: ["sales_manager"], perms: ["purchases.view"], custom: (v) => can(v, "purchases.view"), nav: { label: "Summary", icon: <PieChart size={18} />, section: SECTION.orders } },
+  { path: "/reports/purchases", element: <Reports fixedKind="purchases" />, modules: ["orders"], roles: ["sales_manager"], perms: ["reports.view"], custom: customReports("purchases"), nav: { label: "Reports", icon: <BarChart3 size={18} />, section: SECTION.orders } },
   { path: "/logistics", element: <LogisticsHome />, modules: ["orders"], perms: ["logistics.view"], nav: { label: "Logistics", icon: <Truck size={18} />, section: SECTION.logistics, end: true } },
   { path: "/logistics/shipments/:id", element: <ShipmentDetail />, modules: ["orders"], perms: ["logistics.view"] },
 
-  { path: "/complaints", element: <Complaints />, modules: ["service"], perms: ["complaints.assign"], nav: { label: "Complaints", icon: <Wrench size={18} />, section: SECTION.service } },
+  { path: "/complaints", element: <Complaints />, modules: ["service"], perms: ["complaints.assign"], custom: (v) => can(v, "complaints.view"), nav: { label: "Complaints", icon: <Wrench size={18} />, section: SECTION.service } },
   { path: "/complaints/:id", element: <ComplaintDetail />, modules: ["service"], perms: ["complaints.view"] },
-  { path: "/service/engineers", element: <Engineers />, modules: ["service"], roles: ["support_manager"], perms: ["complaints.assign", "reports.view"], nav: { label: "Engineers", icon: <UserCog size={18} />, section: SECTION.service } },
+  { path: "/service/engineers", element: <Engineers />, modules: ["service"], roles: ["support_manager"], perms: ["complaints.assign", "reports.view"], custom: (v) => can(v, "complaints.assign") && can(v, "reports.view"), nav: { label: "Engineers", icon: <UserCog size={18} />, section: SECTION.service } },
   { path: "/service/customers", element: <Customers />, modules: ["service"], perms: ["customers.manage"], nav: { label: "Customers", icon: <Users size={18} />, section: SECTION.service } },
-  { path: "/reports/service", element: <Reports fixedKind="service" />, modules: ["service"], roles: ["support_manager"], perms: ["reports.view"], nav: { label: "Reports", icon: <BarChart3 size={18} />, section: SECTION.service } },
+  { path: "/reports/service", element: <Reports fixedKind="service" />, modules: ["service"], roles: ["support_manager"], perms: ["reports.view"], custom: customReports("service"), nav: { label: "Reports", icon: <BarChart3 size={18} />, section: SECTION.service } },
 
   { path: "/employees", element: <Employees />, perms: ["employees.manage"], nav: { label: "Employees", icon: <Users size={18} />, section: SECTION.hr } },
   { path: "/hr/employees", element: <Employees />, perms: ["employees.manage"] },
@@ -154,22 +158,24 @@ export const ECO_ROUTES: EcoRoute[] = [
   { path: "/hr/expenses", element: <Expenses />, modules: ["hr"], perms: ["expenses.approve"], nav: { label: "Expenses", icon: <Receipt size={18} />, section: SECTION.hr } },
   { path: "/hr/leaves", element: <Leaves />, modules: ["hr"], perms: ["leaves.approve", "holidays.manage"], nav: { label: "Leave & holidays", icon: <FileClock size={18} />, section: SECTION.hr } },
   { path: "/hr/payroll", element: <Payroll />, modules: ["hr"], perms: ["payroll.manage"], nav: { label: "Payroll", icon: <Wallet size={18} />, section: SECTION.hr } },
-  { path: "/reports/hr", element: <Reports fixedKind="hr" />, modules: ["hr"], roles: ["hr"], perms: ["reports.view"], nav: { label: "Reports", icon: <BarChart3 size={18} />, section: SECTION.hr } },
+  { path: "/reports/hr", element: <Reports fixedKind="hr" />, modules: ["hr"], roles: ["hr"], perms: ["reports.view"], custom: customReports("hr"), nav: { label: "Reports", icon: <BarChart3 size={18} />, section: SECTION.hr } },
 
   { path: "/reports/:kind", element: <Reports />, perms: ["reports.view"] },
+  { path: "/performance", element: <WeeklyPerformance />, roles: ["admin"], nav: { label: "Weekly performance", icon: <Trophy size={18} />, section: SECTION.admin } },
   { path: "/roles", element: <RolesHierarchy />, roles: ["admin"], perms: ["roles.manage"], nav: { label: "Roles & hierarchy", icon: <Network size={18} />, section: SECTION.admin } },
   { path: "/audit-logs", element: <AuditLogs />, roles: ["admin"], nav: { label: "Audit log", icon: <ScrollText size={18} />, section: SECTION.admin } },
 ];
 
-export const allowed = (v: Viewer, r: Pick<EcoRoute, "perms" | "roles" | "modules" | "industry">): boolean =>
+export const allowed = (v: Viewer, r: Pick<EcoRoute, "perms" | "roles" | "custom" | "modules" | "industry">): boolean =>
   (!r.industry || r.industry === v.industry) &&
-  (!r.modules || hasMod(v, ...r.modules)) && (!r.roles || v.role === "admin" || r.roles.includes(v.role)) && (!r.perms || can(v, ...r.perms));
+  (!r.modules || hasMod(v, ...r.modules)) &&
+  (r.custom && isCustomRole(v.role) ? r.custom(v) : (!r.roles || v.role === "admin" || r.roles.includes(v.role)) && (!r.perms || can(v, ...r.perms)));
 
-/** Where this viewer lands: their role's home, or the first page they may open when its module is off. */
+/** Where this viewer lands: their role's home, or the first page they may open (custom roles, or when its module is off). */
 export function landingFor(v: Viewer): string {
   const home = homeFor(v.role, v.industry);
   const route = ECO_ROUTES.find((r) => r.path === home);
-  if (!route || allowed(v, route)) return home;
+  if (route ? allowed(v, route) : home !== "/") return home;
   return ECO_ROUTES.find((r) => r.nav && allowed(v, r))?.path ?? "/my-account";
 }
 

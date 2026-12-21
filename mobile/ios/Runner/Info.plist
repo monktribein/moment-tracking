@@ -26,6 +26,10 @@
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSCameraUsageDescription</key>
+	<string>The camera is used to take photos of a customer lead and as proof when you complete one.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Photos you choose are added to a customer lead.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Your location is recorded at check-in and check-out, on your route while you are on duty, and when you tag a customer lead.</string>
 	<key>UIBackgroundModes</key>

@@ -239,10 +239,10 @@ class _PartyFormScreenState extends ConsumerState<PartyFormScreen> {
   /// The text fields of each kind: key, label, keyboard, required.
   List<(String, String, TextInputType, bool)> get _fields {
     const address = [
+      ('pin', 'PIN code', TextInputType.number, false),
       ('address', 'Address', TextInputType.streetAddress, false),
       ('city', 'City', TextInputType.text, false),
       ('state', 'State', TextInputType.text, false),
-      ('pin', 'PIN code', TextInputType.number, false),
     ];
     switch (widget.kind) {
       case PartyKind.doctor:
@@ -371,7 +371,9 @@ class _PartyFormScreenState extends ConsumerState<PartyFormScreen> {
                     for (final f in _fields)
                       Padding(
                         padding: const EdgeInsets.only(bottom: 12),
-                        child: TextFormField(
+                        child: f.$1 == 'pin'
+                            ? PincodeField(pin: _c['pin']!, address: _c['address']!, city: _c['city']!, state: _c['state']!, maxAddress: 500)
+                            : TextFormField(
                           controller: _c[f.$1],
                           keyboardType: f.$3,
                           maxLines: f.$1 == 'address' ? 2 : 1,
@@ -379,7 +381,6 @@ class _PartyFormScreenState extends ConsumerState<PartyFormScreen> {
                           validator: (v) {
                             final t = (v ?? '').trim();
                             if (f.$4 && t.length < 2) return 'Required';
-                            if (f.$1 == 'pin' && t.isNotEmpty && !RegExp(r'^\d{6}$').hasMatch(t)) return 'PIN code is 6 digits';
                             if (f.$1 == 'visitsPerMonth' && t.isNotEmpty && ((int.tryParse(t) ?? -1) < 0 || (int.tryParse(t) ?? 99) > 31)) return '0 to 31';
                             return null;
                           },

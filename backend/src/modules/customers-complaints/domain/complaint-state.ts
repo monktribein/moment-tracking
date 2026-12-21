@@ -1,6 +1,8 @@
 /**
  * Complaint flow (SRS section 10): open -> assigned -> in_progress -> resolved -> closed.
- * `pending` (further action needed) and `reopened` are also supported. Closing needs a verified customer OTP.
+ * `pending` (further action needed) and `reopened` are also supported. Closing needs the
+ * customer's rating, which sends the OTP to their WhatsApp, and then that OTP.
+ * A rated complaint whose OTP is never given closes by itself after autoCloseDays().
  */
 export const COMPLAINT_STATUSES = ["open", "assigned", "in_progress", "pending", "resolved", "closed", "reopened"] as const;
 export type ComplaintStatus = (typeof COMPLAINT_STATUSES)[number];
@@ -21,6 +23,21 @@ export function nextComplaintStatus(from: string, action: ComplaintAction): Comp
   const rule = COMPLAINT_TRANSITIONS[action];
   return rule.from.includes(from as ComplaintStatus) ? rule.to : null;
 }
+
+/** True once the customer rated the CURRENT repair: a rating from before the complaint was reopened does not count. */
+export const ratingGiven = (c: { feedbackRating: number | null; feedbackAt: Date | string | null; resolvedAt: Date | string | null }): boolean =>
+  c.feedbackRating != null && c.feedbackAt != null && c.resolvedAt != null && new Date(c.feedbackAt).getTime() >= new Date(c.resolvedAt).getTime();
+
+/** Days after the rating until a complaint closes without the OTP (COMPLAINT_AUTO_CLOSE_DAYS, default 2; 0 = never). */
+export const autoCloseDays = (env: NodeJS.ProcessEnv = process.env): number => {
+  const text = env.COMPLAINT_AUTO_CLOSE_DAYS?.trim();
+  const days = Number(text);
+  return text && Number.isFinite(days) && days >= 0 ? days : 2;
+};
+
+/** When a resolved and rated complaint closes by itself, or null when it does not. */
+export const autoCloseAt = (c: { status: string } & Parameters<typeof ratingGiven>[0]): Date | null =>
+  c.status === "resolved" && ratingGiven(c) && autoCloseDays() > 0 ? new Date(new Date(c.feedbackAt!).getTime() + autoCloseDays() * 86_400_000) : null;
 
 /** Issue categories (SRS section 10). No installation complaints. */
 export const COMPLAINT_CATEGORIES = [

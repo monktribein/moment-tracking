@@ -458,6 +458,93 @@ input.num-input {
   color: #cbd5e1;
 }
 
+.star-input label {
+  cursor: pointer;
+  line-height: 0;
+  padding: 4px;
+  border-radius: 8px;
+}
+.star-input input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+}
+.star-input label:focus-within {
+  outline: 2px solid var(--primary);
+}
+
+/* Rating page behind the WhatsApp link (pages/RateService.tsx) */
+.rate-card h1 {
+  margin: 2px 0 6px;
+}
+.rate-card .form {
+  margin-top: 14px;
+}
+.rate-card .star-input {
+  justify-content: center;
+}
+.rate-done {
+  display: grid;
+  gap: 14px;
+  justify-items: center;
+  text-align: center;
+  margin-top: 16px;
+}
+
+/* Closing a complaint: rating, then OTP (eco/ComplaintClosure.tsx) */
+.closure-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 16px;
+}
+.closure-steps li {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  color: var(--text-2);
+}
+.closure-steps li.now,
+.closure-steps li.done {
+  color: inherit;
+}
+.closure-steps li.done > svg {
+  color: #16a34a;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+.closure-no {
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  font-weight: 700;
+}
+.closure-steps li.now .closure-no {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #fff;
+}
+.closure-steps p {
+  margin: 4px 0 8px;
+}
+.closure-steps .inline-gap {
+  display: flex;
+  margin-top: 4px;
+}
+.closure-otp {
+  max-width: 420px;
+}
+.closure-otp .button-row {
+  margin-top: 10px;
+}
+
 /* Roles & hierarchy (pages/admin/RolesHierarchy.tsx) */
 .rh-layout {
   display: grid;
@@ -615,6 +702,49 @@ input.num-input {
   text-transform: capitalize;
   padding: 0 4px;
 }
+.rh-perms fieldset {
+  align-content: start;
+  margin: 0;
+  min-width: 0;
+}
+.rh-perms fieldset.on {
+  border-color: var(--primary);
+}
+.rh-perms .check {
+  align-items: flex-start;
+}
+.rh-module {
+  padding-bottom: 6px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--border);
+}
+.rh-module .cell-sub {
+  display: block;
+  font-weight: 400;
+}
+.rh-password {
+  display: flex;
+  gap: 8px;
+}
+.rh-password input {
+  flex: 1;
+  min-width: 0;
+}
+.rh-note {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-2);
+  font-size: 13px;
+}
+.rh-note svg {
+  flex: none;
+  margin-top: 2px;
+}
 .rh-pick {
   list-style: none;
   margin: 0;
@@ -651,3 +781,19 @@ input.num-input {
   padding-top: 12px;
   border-top: 1px dashed var(--border);
 }
+
+/* Weekly performance: the sign-in popup and its page */
+.perf-card { border: 1px solid var(--border); border-radius: var(--radius); padding: 14px 16px; margin-top: 12px; }
+.perf-card header { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
+.perf-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.perf-metric { display: grid; grid-template-columns: 120px minmax(60px, 1fr) auto; align-items: center; gap: 12px; font-size: 13px; padding: 4px 0; }
+.perf-value { font-variant-numeric: tabular-nums; text-align: right; }
+.perf-bar { height: 6px; border-radius: 3px; background: var(--border); overflow: hidden; }
+.perf-bar > span { display: block; height: 100%; background: var(--green); }
+.perf-bar > span.low { background: var(--red); }
+.perf-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; margin-top: 10px; }
+.perf-facts h4 { font-size: 12px; font-weight: 600; color: var(--muted); margin: 0 0 4px; }
+.perf-facts dl { margin: 0; font-size: 13px; }
+.perf-facts dl > div { display: flex; justify-content: space-between; gap: 12px; padding: 2px 0; }
+.perf-facts dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+@media (max-width: 560px) { .perf-metric { grid-template-columns: 1fr auto; } .perf-bar { grid-column: 1 / -1; grid-row: 2; } }

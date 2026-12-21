@@ -10,6 +10,7 @@ import {
   Min,
   MinLength,
 } from "class-validator";
+import { PASSWORD_RULES } from "../../../rbac/presentation/auth.dto";
 import {
   LEAD_USER_ROLES,
   LEAD_USER_STATUSES,
@@ -19,7 +20,7 @@ export class CreateLeadUserDto {
   @IsString() @MinLength(2) @MaxLength(120) name!: string;
   @IsString() @MinLength(10) @MaxLength(20) phone!: string;
   @IsOptional() @IsEmail() @MaxLength(160) email?: string;
-  @IsString() @MinLength(8) @MaxLength(128) password!: string;
+  @IsString() @MinLength(PASSWORD_RULES.min) @MaxLength(PASSWORD_RULES.max) password!: string;
   @IsOptional() @IsIn(LEAD_USER_ROLES as unknown as string[]) role?:
     | "field_agent"
     | "field_supervisor"
@@ -54,8 +55,8 @@ export class CreateLeadRegionDto {
 }
 
 export class ResetLeadUserPasswordDto {
-  /** Leave out to have the server generate a strong temporary password (returned once). */
-  @IsOptional() @IsString() @MinLength(8) @MaxLength(128) password?: string;
+  /** Leave out to have the server generate a 6-digit temporary password (returned once). */
+  @IsOptional() @IsString() @MinLength(PASSWORD_RULES.min) @MaxLength(PASSWORD_RULES.max) password?: string;
 }
 
 export class LeadUserQueryDto {

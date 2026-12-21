@@ -1,3 +1,43 @@
+/// The field agent's proof of finishing a lead.
+class LeadCompletion {
+  final DateTime? completedAt;
+  final String byId;
+  final String byName;
+  final double? lat;
+  final double? lng;
+  final List<String> images;
+  final String note;
+
+  LeadCompletion({
+    required this.completedAt,
+    required this.byId,
+    required this.byName,
+    required this.lat,
+    required this.lng,
+    required this.images,
+    required this.note,
+  });
+
+  factory LeadCompletion.fromJson(Map<String, dynamic> json) {
+    final location = json['location'] as Map<String, dynamic>? ?? {};
+    return LeadCompletion(
+      completedAt: DateTime.tryParse(
+        json['completedAt']?.toString() ?? '',
+      )?.toLocal(),
+      byId: json['byId']?.toString() ?? '',
+      byName: json['byName']?.toString() ?? '',
+      lat: (location['lat'] as num?)?.toDouble(),
+      lng: (location['lng'] as num?)?.toDouble(),
+      images:
+          (json['images'] as List<dynamic>?)
+              ?.map((e) => e.toString())
+              .toList() ??
+          [],
+      note: json['note']?.toString() ?? '',
+    );
+  }
+}
+
 class Lead {
   final String id;
   final String name;
@@ -7,7 +47,15 @@ class Lead {
   final String status; // pending, approved, rejected, converted
   final String interest;
   final String notes;
+  final String agentNotes;
+
+  /// Who added the lead (empty when it came from the admin console).
+  final String capturedById;
   final String capturedByName;
+
+  /// The field agent who last updated the lead; empty before any update.
+  final String updatedByAgentId;
+  final LeadCompletion? completion;
   final DateTime capturedAt;
   final List<String> images;
 
@@ -23,6 +71,10 @@ class Lead {
     required this.capturedByName,
     required this.capturedAt,
     this.images = const [],
+    this.agentNotes = '',
+    this.capturedById = '',
+    this.updatedByAgentId = '',
+    this.completion,
   });
 
   factory Lead.fromJson(Map<String, dynamic> json) {
@@ -41,6 +93,14 @@ class Lead {
       status: json['status']?.toString().toLowerCase() ?? 'pending',
       interest: json['interest']?.toString() ?? 'Interested',
       notes: json['notes']?.toString() ?? json['agentNotes']?.toString() ?? '',
+      agentNotes: json['agentNotes']?.toString() ?? '',
+      capturedById: json['capturedBy']?.toString() ?? '',
+      updatedByAgentId: json['fieldVerified'] == true
+          ? json['fieldVerifiedById']?.toString() ?? ''
+          : '',
+      completion: json['completion'] is Map<String, dynamic>
+          ? LeadCompletion.fromJson(json['completion'] as Map<String, dynamic>)
+          : null,
       capturedByName: json['capturedByName']?.toString() ?? 'Field Agent',
       // The server sends UTC; the agent's dates and times are local (IST).
       capturedAt:
@@ -54,6 +114,8 @@ class Lead {
           [],
     );
   }
+
+  bool get isCompleted => completion != null;
 
   bool get isToday {
     final now = DateTime.now();

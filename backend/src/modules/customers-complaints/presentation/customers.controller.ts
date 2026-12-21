@@ -7,7 +7,7 @@ import type { Principal } from "../../rbac/domain/principal";
 import { Actor, OpenRoute, Permissions, RequireModule, RequireRoles } from "../../rbac/presentation/decorators";
 import { EcoController } from "../../rbac/presentation/eco-controller.decorator";
 import { CustomersService } from "../application/customers.service";
-import { ComplaintFeedbackDto, ComplaintQueryDto, CreateComplaintDto, CustomerProductDto, CustomerProductQueryDto, CustomerQueryDto, RegisterCustomerDto, VerifyMobileDto, WarrantyReviewDto } from "./customers.dto";
+import { ComplaintFeedbackDto, ComplaintQueryDto, CreateComplaintDto, CreateCustomerComplaintDto, CustomerProductDto, CustomerProductQueryDto, CustomerQueryDto, RegisterCustomerDto, VerifyMobileDto, WarrantyReviewDto } from "./customers.dto";
 
 const perMobile = (limit: number) => ({ default: { limit, ttl: 900_000, getTracker: accountRateLimitTracker("mobile") } });
 
@@ -88,7 +88,7 @@ export class CustomerProductsController {
 export class ComplaintsController {
   constructor(private readonly customers: CustomersService) {}
 
-  /** Customers see their own complaints, engineers the ones assigned to them, support staff all. */
+  /** Customers see their own complaints, distributors and dealers those they raised or sold the product for, engineers the ones assigned to them, support staff all. */
   @Get()
   @Permissions("complaints.view")
   async list(@Actor() actor: Principal, @Query() query: ComplaintQueryDto) {
@@ -96,7 +96,7 @@ export class ComplaintsController {
     return paged(r.items, r.page, r.limit, r.total);
   }
 
-  /** Customers only. */
+  /** Customers only, for their own registered product (distributors and dealers: POST /complaints/for-customer). */
   @Post()
   @RequireRoles("customer")
   @Permissions("complaints.create")
@@ -104,7 +104,16 @@ export class ComplaintsController {
     return ok(await this.customers.createComplaint(actor, dto, key));
   }
 
-  /** The customer's review of their closed complaint (1-5 stars and a few lines); saving again changes it. */
+  /** A distributor or dealer raises a complaint for their customer. */
+  @Post("for-customer")
+  @RequireRoles("distributor")
+  @Permissions("complaints.create")
+  @Throttle({ default: { limit: 60, ttl: 3_600_000 } })
+  async createForCustomer(@Actor() actor: Principal, @Body() dto: CreateCustomerComplaintDto, @Headers("idempotency-key") key?: string) {
+    return ok(await this.customers.createForCustomer(actor, dto, key));
+  }
+
+  /** The customer rates the finished service (1-5 stars and a few lines). It is required before closing and sends the OTP to their WhatsApp. */
   @Post(":id/feedback")
   @HttpCode(200)
   @RequireRoles("customer")

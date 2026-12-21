@@ -98,7 +98,7 @@ class _TicketList extends StatelessWidget {
 }
 
 /// Ticket detail: customer, product, address and call; GPS check-in; service report;
-/// customer OTP to complete the service.
+/// the customer's rating, then their OTP, to complete the service.
 class TicketDetailScreen extends ConsumerStatefulWidget {
   const TicketDetailScreen({super.key, required this.id});
 
@@ -121,7 +121,6 @@ class _TicketDetailScreenState extends ConsumerState<TicketDetailScreen> {
   List<File> _photos = [];
   final Map<String, String> _uploaded = {};
   bool _busy = false;
-  bool _otpSent = false;
   bool _otpVerified = false;
 
   ApiClient get _api => ref.read(apiClientProvider);
@@ -165,7 +164,7 @@ class _TicketDetailScreenState extends ConsumerState<TicketDetailScreen> {
         final alreadyReported = e.message.contains('is resolved and cannot be reported') || e.message.contains('is pending and cannot be reported');
         if (e.status != 409 || !alreadyReported) rethrow;
       }
-    }, _outcome == 'resolved' ? 'Report submitted. Now request the customer OTP.' : 'Report submitted. The job stays pending.');
+    }, _outcome == 'resolved' ? 'Report submitted. The customer was asked to rate the service.' : 'Report submitted. The job stays pending.');
   }
 
   Future<void> _sendOtp() async {
@@ -173,8 +172,14 @@ class _TicketDetailScreenState extends ConsumerState<TicketDetailScreen> {
     final ok = await runSubmit(context, () => _api.post('/v1/complaints/${widget.id}/send-otp'), success: 'OTP sent to the customer on WhatsApp');
     if (mounted) setState(() {
           _busy = false;
-          if (ok) _otpSent = true;
+          if (ok) _otpVerified = false; // the new code replaces the old one
         });
+  }
+
+  Future<void> _requestRating() async {
+    setState(() => _busy = true);
+    await runSubmit(context, () => _api.post('/v1/complaints/${widget.id}/request-rating'), success: 'Rating request sent to the customer on WhatsApp');
+    if (mounted) setState(() => _busy = false);
   }
 
   Future<void> _verifyAndClose() async {
@@ -240,11 +245,19 @@ class _TicketDetailScreenState extends ConsumerState<TicketDetailScreen> {
             if (status == 'assigned' || status == 'pending')
               ElevatedButton.icon(onPressed: _busy ? null : _checkIn, icon: const Icon(Icons.my_location), label: Text(_busy ? 'Getting location…' : 'Check-in (GPS) & start service')),
             if (status == 'in_progress') _reportForm(),
-            if (status == 'resolved') _otpCard(),
+            if (status == 'resolved' && c['awaitingRating'] == true) _ratingCard(),
+            if (status == 'resolved' && c['awaitingRating'] != true) _otpCard(),
             if (status == 'closed')
-              const EcoCard(color: Color(0xFFEFFAF3), child: Row(children: [Icon(Icons.verified, color: EcoColors.green), SizedBox(width: 8), Text('Service completed with customer OTP', style: TextStyle(fontWeight: FontWeight.w700))])),
+              EcoCard(
+                color: const Color(0xFFEFFAF3),
+                child: Row(children: [
+                  const Icon(Icons.verified, color: EcoColors.green),
+                  const SizedBox(width: 8),
+                  Expanded(child: Text(c['autoClosed'] == true ? 'Closed automatically: rated, but no OTP was given' : 'Closed with the customer\'s rating and OTP', style: const TextStyle(fontWeight: FontWeight.w700))),
+                ]),
+              ),
             // The customer's review once they give it: their few lines, the stars under them.
-            if (c['feedbackRating'] != null)
+            if (c['feedbackRating'] != null && c['awaitingRating'] != true)
               EcoCard(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   const Text('Customer review', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
@@ -307,14 +320,32 @@ class _TicketDetailScreenState extends ConsumerState<TicketDetailScreen> {
     );
   }
 
+  /// The customer rates first; without it the server sends no OTP and does not close the job.
+  Widget _ratingCard() {
+    return EcoCard(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        const Text('Waiting for the customer\'s rating', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+        const SizedBox(height: 6),
+        const Text(
+          'Ask the customer to rate the service, in their app or with the link sent to their WhatsApp. They then receive an OTP, which you enter here to close the job.',
+          style: TextStyle(color: EcoColors.muted),
+        ),
+        const SizedBox(height: 10),
+        ElevatedButton.icon(onPressed: _busy ? null : () => _loader.currentState?.reload(), icon: const Icon(Icons.refresh), label: const Text('Customer has rated')),
+        const SizedBox(height: 8),
+        OutlinedButton.icon(onPressed: _busy ? null : _requestRating, icon: const Icon(Icons.star_outline), label: const Text('Send the rating request again')),
+      ]),
+    );
+  }
+
   Widget _otpCard() {
     return EcoCard(
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         const Text('Collect customer confirmation (OTP)', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
         const SizedBox(height: 6),
-        const Text('The customer receives a 6-digit code on WhatsApp and reads it to you. It is valid for 10 minutes; 5 wrong tries lock it.', style: TextStyle(color: EcoColors.muted)),
+        const Text('The customer has rated the service and received a 6-digit code on WhatsApp. Ask them for it. It is valid for 10 minutes; 5 wrong tries lock it.', style: TextStyle(color: EcoColors.muted)),
         const SizedBox(height: 10),
-        OutlinedButton.icon(onPressed: _busy ? null : _sendOtp, icon: const Icon(Icons.sms_outlined), label: Text(_otpSent ? 'Send OTP again' : 'Request customer OTP')),
+        OutlinedButton.icon(onPressed: _busy ? null : _sendOtp, icon: const Icon(Icons.sms_outlined), label: const Text('Send OTP again')),
         const SizedBox(height: 10),
         TextField(controller: _otp, keyboardType: TextInputType.number, maxLength: 6, decoration: const InputDecoration(labelText: 'Enter OTP', prefixIcon: Icon(Icons.password))),
         ElevatedButton.icon(onPressed: _busy ? null : _verifyAndClose, icon: const Icon(Icons.task_alt), label: Text(_busy ? 'Checking…' : 'Complete service')),

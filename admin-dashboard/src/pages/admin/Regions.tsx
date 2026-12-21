@@ -2,6 +2,7 @@ import { useMemo, useState, type FormEvent } from "react";
 import { Map as MapIcon, Plus, Trash2 } from "lucide-react";
 import { adminApi } from "../../api";
 import { regionKey } from "../../components/LeadForm";
+import { PincodeField } from "../../components/PincodeField";
 import { Badge, Button, Empty, ErrorBox, Field, PageHeader, Spinner, errorText, useFeedback } from "../../components/ui";
 import { useAsync } from "../../hooks";
 import type { Region } from "../../types";
@@ -9,6 +10,7 @@ import type { Region } from "../../types";
 export default function Regions() {
   const { toast, confirm } = useFeedback();
   const data = useAsync(() => Promise.all([adminApi.regions(), adminApi.allStaff()]), []);
+  const [pin, setPin] = useState("");
   const [state, setState] = useState("");
   const [district, setDistrict] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
@@ -31,6 +33,7 @@ export default function Regions() {
       await adminApi.addRegion(state.trim(), district.trim());
       toast(`${district.trim()} added`);
       setDistrict("");
+      setPin("");
       data.reload(true);
     } catch (err) {
       setError(errorText(err));
@@ -118,6 +121,7 @@ export default function Regions() {
             <h2>Add a district</h2>
           </div>
           <form className="form" onSubmit={add}>
+            <PincodeField label="PIN code (optional)" note="District and state filled in." value={pin} onChange={setPin} onPlace={(p) => (setState(p.state), setDistrict(p.district))} />
             <Field label="State">
               {(id) => (
                 <>

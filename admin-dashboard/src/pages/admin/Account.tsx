@@ -20,7 +20,7 @@ export default function Account() {
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setError("");
-    if (next.length < 10) return setError("The new password needs at least 10 characters.");
+    if (next.length < 6) return setError("The new password needs at least 6 characters.");
     if (next !== repeat) return setError("The two new passwords are different.");
     setBusy(true);
     try {
@@ -84,7 +84,7 @@ export default function Account() {
             <Field label="Current password">
               {(id) => <input id={id} type="password" autoComplete="current-password" required value={current} onChange={(e) => setCurrent(e.target.value)} />}
             </Field>
-            <Field label="New password" hint="At least 10 characters.">
+            <Field label="New password" hint="At least 6 characters.">
               {(id) => <input id={id} type="password" autoComplete="new-password" required value={next} onChange={(e) => setNext(e.target.value)} />}
             </Field>
             <Field label="Repeat the new password">

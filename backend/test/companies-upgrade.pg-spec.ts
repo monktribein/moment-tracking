@@ -198,7 +198,7 @@ describe("Upgrading a database from before companies (real Postgres)", () => {
       await asAdmin(http().post(`${admin}/users`)).send({
         name: "New Agent",
         phone: "9876500023",
-        password: "New-Agent-Pass-1",
+        password: "1234",
         state: "Rajasthan",
         district: "Jaipur",
       }),

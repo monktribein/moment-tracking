@@ -34,7 +34,7 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 /** The expiry (ms) written in a JWT, or null. */
-function tokenExpiry(token: string): number | null {
+export function tokenExpiry(token: string): number | null {
   try {
     const payload = JSON.parse(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
     return typeof payload.exp === "number" ? payload.exp * 1000 : null;

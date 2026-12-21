@@ -12,5 +12,5 @@ export class SwitchAdminCompanyDto {
 
 export class ChangeAdminPasswordDto {
   @IsString() @MinLength(1) @MaxLength(128) currentPassword!: string;
-  @IsString() @MinLength(10) @MaxLength(128) newPassword!: string;
+  @IsString() @MinLength(6) @MaxLength(128) newPassword!: string;
 }

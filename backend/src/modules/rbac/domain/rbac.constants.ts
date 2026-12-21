@@ -30,7 +30,7 @@ export const ROLE_DEFS: Record<EcoRole, { name: string; description: string }> =
   field_support: { name: "Field Support Engineer", description: "Handles assigned complaints on site and files service reports." },
   hr: { name: "HR", description: "Manages employees, attendance corrections, expenses, leave and payroll." },
   logistics: { name: "Logistics", description: "Dispatches approved orders, records delivery or rejection, transfers and cancels shipments." },
-  distributor: { name: "Distributor", description: "Portal login: own purchase requests and payments only." },
+  distributor: { name: "Distributor", description: "Portal login for distributors and dealers: own orders and payments, and complaints for their customers." },
   customer: { name: "Customer", description: "Customer app: own products and complaints only." },
   nsm: { name: "National Sales Manager", description: "Sees the whole field force: doctors, chemists, stockists, visits, DCRs and tour plans." },
   zsm: { name: "Zonal Sales Manager", description: "Manages the managers and MRs reporting to them in their zone." },
@@ -70,6 +70,9 @@ export const NON_STAFF_ROLES: readonly string[] = ["distributor", "customer"];
 
 /** Codes a custom role can never take (the built-in ones, even those of the other industry). */
 export const RESERVED_ROLE_CODES: readonly string[] = [...ECO_ROLES, "super_admin", "platform_owner"];
+
+/** True for a role the Super Admin added: what it may do is decided by its permissions, not its name. */
+export const isCustomRole = (code: string): boolean => !RESERVED_ROLE_CODES.includes(code);
 
 /** What a new custom role may do until the Super Admin edits it: the basics every employee has. */
 export const CUSTOM_ROLE_BASE_GRANTS = ["attendance.own", "expenses.submit", "leaves.apply", "notifications.view", "dashboard.view"];
@@ -113,11 +116,11 @@ export const PERMISSIONS: Record<string, string> = {
   "logistics.view": "See shipments of approved orders",
   "logistics.manage": "Dispatch, deliver, reject, transfer and cancel shipments",
   "complaints.view": "See complaints",
-  "complaints.create": "Raise a complaint (customer)",
+  "complaints.create": "Raise a complaint (customer, distributor or dealer)",
   "complaints.raise": "Raise a service complaint from leads or distributors",
   "complaints.assign": "Assign engineers to complaints",
-  "complaints.service": "Check in, report and request the OTP on assigned jobs",
-  "complaints.close": "Close a complaint after OTP verification",
+  "complaints.service": "Check in, report and enter the customer's OTP on assigned jobs",
+  "complaints.close": "Close a complaint with the customer's rating and OTP",
   "customers.manage": "Manage customers and their products",
   "customers.self": "Manage own customer profile and products",
   "attendance.own": "Check in/out and see own attendance",
@@ -163,7 +166,7 @@ export const DEFAULT_GRANTS: Record<Exclude<EcoRole, "admin">, string[]> = {
   field_support: [...COMMON, "complaints.view", "complaints.service", "complaints.close"],
   logistics: [...COMMON, "logistics.view", "logistics.manage", "purchases.view", "products.view", "distributors.view", "reports.view"],
   hr: [...COMMON, "employees.manage", "users.manage", "attendance.view", "attendance.correct", "expenses.approve", "leaves.approve", "holidays.manage", "payroll.manage", "reports.view", "reports.export"],
-  distributor: ["products.view", "distributors.view", "purchases.view", "purchases.create", "notifications.view", "dashboard.view"],
+  distributor: ["products.view", "distributors.view", "purchases.view", "purchases.create", "complaints.view", "complaints.create", "complaints.close", "notifications.view", "dashboard.view"],
   customer: ["complaints.view", "complaints.create", "customers.self", "notifications.view"],
   mr: PHARMA_FIELD,
   asm: PHARMA_MANAGER,
@@ -173,6 +176,6 @@ export const DEFAULT_GRANTS: Record<Exclude<EcoRole, "admin">, string[]> = {
 };
 
 /** Bump when DEFAULT_GRANTS gains entries: companies get the new defaults added once (nothing is removed). */
-export const GRANTS_VERSION = 6;
+export const GRANTS_VERSION = 7;
 
 export const ALL_PERMISSIONS = "*";

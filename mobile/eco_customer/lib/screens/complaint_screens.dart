@@ -256,7 +256,7 @@ class MyRequestsScreen extends ConsumerWidget {
   }
 }
 
-/// Complaint detail with the timeline, the engineer, and how the job is closed (customer OTP).
+/// Complaint detail with the timeline, the engineer, and how the job is closed (the customer's rating, then their OTP).
 class ComplaintDetailScreen extends ConsumerWidget {
   const ComplaintDetailScreen({super.key, required this.id});
 
@@ -298,17 +298,35 @@ class ComplaintDetailScreen extends ConsumerWidget {
               ]),
             ),
             if (status == 'resolved')
-              const EcoCard(
-                color: Color(0xFFFFF7ED),
-                child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Icon(Icons.password, color: EcoColors.orange),
-                  SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      'The engineer has marked the service done. To close it, share the 6-digit OTP you receive on WhatsApp — only with the engineer at your site, and only if you are satisfied.',
-                      style: TextStyle(fontWeight: FontWeight.w600),
+              EcoCard(
+                color: const Color(0xFFFFF7ED),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Icon(c['awaitingRating'] == true ? Icons.star_rounded : Icons.password, color: EcoColors.orange),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        c['awaitingRating'] == true
+                            ? 'The service is done. Rate it below to receive the OTP on WhatsApp. The request cannot be closed without your rating.'
+                            : 'An OTP was sent to your WhatsApp. Tell it to the engineer or your dealer to close the request, only if you are satisfied.',
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
                     ),
-                  ),
+                  ]),
+                  if (c['autoCloseAt'] != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: Text('Without the OTP the request closes by itself on ${inDateTime(c['autoCloseAt'])}. If the problem is not fixed, reopen it below.', style: const TextStyle(color: EcoColors.muted, fontSize: 12)),
+                    ),
+                  if (c['awaitingRating'] != true)
+                    TextButton.icon(
+                      onPressed: () async {
+                        final ok = await runSubmit(context, () => api.post('/v1/complaints/$id/send-otp'), success: 'OTP sent to your WhatsApp');
+                        if (ok) await reload();
+                      },
+                      icon: const Icon(Icons.sms_outlined, size: 18),
+                      label: const Text('Send the OTP again'),
+                    ),
                 ]),
               ),
             if (status == 'closed')
@@ -317,10 +335,10 @@ class ComplaintDetailScreen extends ConsumerWidget {
                 child: Row(children: [
                   const Icon(Icons.verified, color: EcoColors.green),
                   const SizedBox(width: 10),
-                  Expanded(child: Text('Service completed and closed with your OTP on ${inDateTime(c['closedAt'])}.', style: const TextStyle(fontWeight: FontWeight.w600))),
+                  Expanded(child: Text(c['autoClosed'] == true ? 'Closed automatically on ${inDateTime(c['closedAt'])}, as no OTP was given after your rating.' : 'Service completed and closed with your rating and OTP on ${inDateTime(c['closedAt'])}.', style: const TextStyle(fontWeight: FontWeight.w600))),
                 ]),
               ),
-            if (status == 'closed') _ReviewCard(complaintId: id, complaint: c, onSaved: reload),
+            if (status == 'resolved' || status == 'closed') _ReviewCard(complaintId: id, complaint: c, onSaved: reload),
             if (c['engineerName'] != null && status != 'closed')
               EcoCard(
                 child: Row(children: [
@@ -340,7 +358,7 @@ class ComplaintDetailScreen extends ConsumerWidget {
                     done: true,
                     warn: t['to'] == 'reopened',
                   ),
-                if (status != 'closed') (title: 'Closed with your OTP', subtitle: 'Waiting', done: false, warn: false),
+                if (status != 'closed') (title: 'Closed with your rating and OTP', subtitle: 'Waiting', done: false, warn: false),
               ]),
             ),
             const SectionTitle('Issue'),
@@ -387,7 +405,8 @@ class ComplaintDetailScreen extends ConsumerWidget {
   }
 }
 
-/// The customer's review of a closed request: a few lines about the service, then 1-5 stars.
+/// The customer's rating of the finished service: a few lines, then 1-5 stars. While the request is
+/// not closed yet the rating is required, and saving it sends the closing OTP to their WhatsApp.
 /// Once saved it is shown the same way (text, stars under it) and can be changed.
 class _ReviewCard extends ConsumerStatefulWidget {
   const _ReviewCard({required this.complaintId, required this.complaint, required this.onSaved});
@@ -402,8 +421,10 @@ class _ReviewCard extends ConsumerStatefulWidget {
 
 class _ReviewCardState extends ConsumerState<_ReviewCard> {
   late final TextEditingController _text = TextEditingController(text: '${widget.complaint['feedbackComment'] ?? ''}');
-  late int _rating = (widget.complaint['feedbackRating'] as num?)?.toInt() ?? 0;
-  late bool _editing = widget.complaint['feedbackRating'] == null;
+  /// The service is done and this repair is not rated yet (a rating from before a reopening does not count).
+  late final bool _required = widget.complaint['awaitingRating'] == true;
+  late int _rating = _required ? 0 : (widget.complaint['feedbackRating'] as num?)?.toInt() ?? 0;
+  late bool _editing = _required || widget.complaint['feedbackRating'] == null;
   bool _busy = false;
 
   @override
@@ -419,12 +440,14 @@ class _ReviewCardState extends ConsumerState<_ReviewCard> {
     }
     setState(() => _busy = true);
     final api = ref.read(apiClientProvider);
-    final ok = await runSubmit(
-      context,
-      () => api.post('/v1/complaints/${widget.complaintId}/feedback', body: {'rating': _rating, if (_text.text.trim().isNotEmpty) 'comment': _text.text.trim()}),
-      success: 'Thank you for your review',
-    );
+    Map? otp;
+    final ok = await runSubmit(context, () async {
+      final saved = await api.post('/v1/complaints/${widget.complaintId}/feedback', body: {'rating': _rating, if (_text.text.trim().isNotEmpty) 'comment': _text.text.trim()});
+      if (saved is Map && saved['otp'] is Map) otp = saved['otp'] as Map;
+    });
     if (!mounted) return;
+    // The rating is saved either way; the server says whether the OTP went out.
+    if (ok) showSnack(context, otp == null ? 'Thank you for your review' : '${otp!['message']}', error: otp != null && otp!['sent'] != true);
     setState(() => _busy = false);
     if (ok) {
       setState(() => _editing = false);
@@ -471,7 +494,7 @@ class _ReviewCardState extends ConsumerState<_ReviewCard> {
         StarRating(value: _rating, size: 36, onChanged: _busy ? null : (v) => setState(() => _rating = v)),
         const SizedBox(height: 10),
         Row(children: [
-          if (c['feedbackRating'] != null)
+          if (c['feedbackRating'] != null && !_required)
             TextButton(
               onPressed: _busy
                   ? null
@@ -486,7 +509,7 @@ class _ReviewCardState extends ConsumerState<_ReviewCard> {
           FilledButton.icon(
             onPressed: _busy ? null : _save,
             icon: _busy ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.send),
-            label: const Text('Submit review'),
+            label: Text(_required ? 'Submit rating & get OTP' : 'Submit review'),
           ),
         ]),
       ]),

@@ -12,6 +12,8 @@ export const WHATSAPP_EVENTS = [
   "complaint_registered",
   "complaint_status_changed",
   "complaint_closed",
+  // Variables: customer name, complaint number, rating link.
+  "complaint_rating_request",
   "engineer_assigned",
   "service_otp",
   "registration_otp",
@@ -22,6 +24,8 @@ export type WhatsAppEvent = (typeof WHATSAPP_EVENTS)[number];
 /** Events for staff in the apps only (in-app notification and push, never WhatsApp). */
 export const IN_APP_EVENTS = [
   "job_assigned",
+  // The customer rated the service and has the closing OTP: the engineer, distributor or dealer enters it.
+  "complaint_rated",
   "visit_assigned",
   "lead_assigned",
   "leave_message",
@@ -33,6 +37,7 @@ export const IN_APP_EVENTS = [
   // Movement Tracking and HR: staff hear about leads, leave decisions, announcements and reminders.
   "lead_assigned",
   "lead_reassigned",
+  "lead_completed",
   "leave_approved",
   "leave_rejected",
   "admin_announcement",

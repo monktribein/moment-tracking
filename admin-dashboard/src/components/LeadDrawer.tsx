@@ -30,6 +30,21 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
+function Photos({ images }: { images?: string[] }) {
+  if (!images?.length) return null;
+  return (
+    <div className="thumbs">
+      {images
+        .filter((src) => /^(https?:|data:image\/)/.test(src))
+        .map((src, i) => (
+          <a key={i} href={src} target="_blank" rel="noopener noreferrer">
+            <img src={src} alt={`Photo ${i + 1}`} loading="lazy" />
+          </a>
+        ))}
+    </div>
+  );
+}
+
 export function LeadDrawer({
   mode,
   leadId,
@@ -100,6 +115,7 @@ export function LeadDrawer({
   const point = lead.location?.coordinates;
   const mapLink = lead.location?.googleMapsUrl || (hasFix(point) ? mapsUrl(point.lat, point.lng) : "");
   const rooms = lead.roomInventory ?? {};
+  const done = lead.completion;
 
   const assign = () =>
     run("assign", () => api.assignLead(lead._id, agentId || null), agentId ? "Lead assigned" : "Assignment removed");
@@ -197,6 +213,29 @@ export function LeadDrawer({
           )}
         </section>
 
+        {done && (
+          <section className="panel">
+            <h3 className="panel-title">
+              <CheckCircle2 size={16} /> Completed by field agent
+            </h3>
+            <dl className="kv">
+              <Row label="Completed by">{[done.byName, done.byCode].filter(Boolean).join(" · ")}</Row>
+              <Row label="Completed on">{fmtDateTime(done.completedAt)}</Row>
+              <Row label="Location">
+                <a href={mapsUrl(done.location.lat, done.location.lng)} target="_blank" rel="noopener noreferrer" className="inline-gap">
+                  {done.location.lat.toFixed(5)}, {done.location.lng.toFixed(5)} <ExternalLink size={13} />
+                </a>
+              </Row>
+              {done.note && (
+                <Row label="Note">
+                  <span className="pre">{done.note}</span>
+                </Row>
+              )}
+            </dl>
+            <Photos images={done.images} />
+          </section>
+        )}
+
         {mode === "admin" && (
           <section className="panel">
             <h3 className="panel-title">Review</h3>
@@ -253,17 +292,7 @@ export function LeadDrawer({
             <Row label="Notes">{lead.notes && <span className="pre">{lead.notes}</span>}</Row>
             <Row label="Agent notes">{lead.agentNotes && <span className="pre">{lead.agentNotes}</span>}</Row>
           </dl>
-          {lead.images?.length > 0 && (
-            <div className="thumbs">
-              {lead.images
-                .filter((src) => /^(https?:|data:image\/)/.test(src))
-                .map((src, i) => (
-                  <a key={i} href={src} target="_blank" rel="noopener noreferrer">
-                    <img src={src} alt={`Photo ${i + 1}`} loading="lazy" />
-                  </a>
-                ))}
-            </div>
-          )}
+          <Photos images={lead.images} />
         </section>
 
         <section className="panel">

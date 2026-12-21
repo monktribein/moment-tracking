@@ -28,12 +28,12 @@ import {
 import { eco } from "../../eco/api";
 import { can } from "../../eco/access";
 import { inDate, inDateTime, inr, words } from "../../eco/format";
-import { DataTable, ModuleOff, StatusBadge, usePaged } from "../../eco/ui";
+import { DataTable, ModuleOff, NoAccess, StatusBadge, usePaged } from "../../eco/ui";
 import { useViewer } from "../../eco/viewer";
 import { Kpi, type KpiTone } from "../../eco/widgets";
 import { Button, PageHeader, Tabs, useFeedback } from "../../components/ui";
 import { useAsync } from "../../hooks";
-import { REPORT_KINDS } from "../../eco/reportKinds";
+import { REPORT_KINDS, canOpenReport } from "../../eco/reportKinds";
 
 type Kind = "sales" | "purchases" | "service" | "hr";
 
@@ -173,14 +173,16 @@ export default function Reports({ fixedKind }: { fixedKind?: Kind }) {
   // A report area belongs to a module; the platform owner may have switched it off.
   const area = REPORT_KINDS.find((r) => r.kind === k)!;
   if (!viewer.modules.includes(area.module)) return <ModuleOff modules={[area.module]} />;
-  return <ReportsView key={k} k={k} />;
+  const sections = SECTIONS[k].filter((s) => canOpenReport(viewer, k, s.value));
+  if (!sections.length) return <NoAccess />;
+  return <ReportsView key={k} k={k} sections={sections} />;
 }
 
-function ReportsView({ k }: { k: Kind }) {
+function ReportsView({ k, sections }: { k: Kind; sections: (typeof SECTIONS)[Kind] }) {
   const viewer = useViewer();
   const { toast } = useFeedback();
-  const [section, setSection] = useState(SECTIONS[k][0].value);
-  const current = SECTIONS[k].find((s) => s.value === section) ?? SECTIONS[k][0];
+  const [section, setSection] = useState(sections[0].value);
+  const current = sections.find((s) => s.value === section) ?? sections[0];
   const [f, setF] = useState({ from: "", to: "", status: "", employeeId: "", distributorId: "" });
   const [exporting, setExporting] = useState(false);
   const employees = useAsync(() => eco.employees({ limit: 100, sort: "name", order: "asc" }).catch(() => ({ items: [], meta: { page: 1, limit: 0, total: 0, pages: 1 } })), []);

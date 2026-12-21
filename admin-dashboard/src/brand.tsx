@@ -51,7 +51,7 @@ export function rememberBrand(company: { id: string; name: string; logo?: string
 export const RESERVED_SLUGS = new Set([
   "account", "admin", "agents", "api", "attendance", "audit-logs", "c", "complaints", "distributors", "eco", "employees",
   "field-reports", "forgot-password", "help", "hr", "leads", "login", "logout", "my-account", "orders", "payments", "pharma",
-  "platform", "portal", "products", "regions", "reports", "reset-password", "sales", "service", "settings", "signin", "signup",
+  "platform", "portal", "products", "rate", "regions", "reports", "reset-password", "sales", "service", "settings", "signin", "signup",
   "staff", "support", "tracking", "www",
 ]);
 

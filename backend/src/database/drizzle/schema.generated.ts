@@ -156,6 +156,7 @@ export const leadsLeads = leadsSchema.table("leads", {
   "updatedAt": timestamp("updated_at", { withTimezone: true, mode: "date" }), // model: updatedAt
   "version": doublePrecision("version"), // model: __v
   "companyId": text("company_id"), // model: companyId
+  "completion": jsonb("completion"), // model: completion
   _nulls: text("_nulls").array(),
   _extra: jsonb("_extra"),
 });
@@ -309,6 +310,7 @@ export const leadsComplaints = leadsSchema.table("complaints", {
   "feedbackRating": doublePrecision("feedback_rating"), // model: feedbackRating
   "feedbackComment": text("feedback_comment"), // model: feedbackComment
   "feedbackAt": timestamp("feedback_at", { withTimezone: true, mode: "date" }), // model: feedbackAt
+  "distributorId": text("distributor_id"), // model: distributorId
   _nulls: text("_nulls").array(),
   _extra: jsonb("_extra"),
 });
@@ -391,6 +393,7 @@ export const leadsDistributors = leadsSchema.table("distributors", {
   "createdBy": text("created_by"), // model: createdBy
   "createdAt": timestamp("created_at", { withTimezone: true, mode: "date" }), // model: createdAt
   "updatedAt": timestamp("updated_at", { withTimezone: true, mode: "date" }), // model: updatedAt
+  "partnerType": text("partner_type"), // model: partnerType
   _nulls: text("_nulls").array(),
   _extra: jsonb("_extra"),
 });
@@ -1135,7 +1138,6 @@ export const leadsPharmaVisits = leadsSchema.table("pharma_visits", {
   _nulls: text("_nulls").array(),
   _extra: jsonb("_extra"),
 });
-
 
 /** leads.shipment_logs */
 export const leadsShipmentLogs = leadsSchema.table("shipment_logs", {

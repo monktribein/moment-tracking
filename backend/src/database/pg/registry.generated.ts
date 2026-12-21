@@ -863,6 +863,11 @@ export const REGISTRY: Registry = {
      "field": "companyId",
      "column": "company_id",
      "kind": "string"
+    },
+    {
+     "field": "completion",
+     "column": "completion",
+     "kind": "json"
     }
    ],
    "indexes": [
@@ -1571,6 +1576,11 @@ export const REGISTRY: Registry = {
      "field": "feedbackAt",
      "column": "feedback_at",
      "kind": "date"
+    },
+    {
+     "field": "distributorId",
+     "column": "distributor_id",
+     "kind": "string"
     }
    ],
    "indexes": []
@@ -1885,6 +1895,11 @@ export const REGISTRY: Registry = {
      "field": "updatedAt",
      "column": "updated_at",
      "kind": "date"
+    },
+    {
+     "field": "partnerType",
+     "column": "partner_type",
+     "kind": "string"
     }
    ],
    "indexes": []

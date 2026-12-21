@@ -4,6 +4,7 @@ import { paginate, Where } from "../../../common/eco/pagination";
 import { SqlService } from "../../../database/sql/sql.service";
 import { AuditService } from "../../audit/application/audit.service";
 import type { Principal } from "../../rbac/domain/principal";
+import { isCustomRole } from "../../rbac/domain/rbac.constants";
 import { readFix } from "../../sales/domain/visit-state";
 import { NEW_ID } from "../../users-employees/application/account.service";
 import type { AttendanceCorrectionDto, AttendanceMarkDto, AttendanceQueryDto, HolidayDto, UpdateHolidayDto } from "../presentation/hr.dto";
@@ -142,6 +143,9 @@ export class AttendanceService {
     return this.sql.tx(async (db) => {
       const row = await db.one<any>(`SELECT * FROM leads.lead_attendances WHERE id = $1 AND company_id = $2 FOR UPDATE`, [dto.attendanceId, actor.companyId]);
       if (!row) throw new NotFoundException("Attendance record not found");
+      // A custom role corrects the days of the people reporting to it, never its own.
+      if (isCustomRole(actor.role) && !(actor.employeeId && (await db.one(`SELECT 1 FROM leads.employees WHERE user_id = $1 AND company_id = $2 AND manager_id = $3`, [row.agentId, actor.companyId, actor.employeeId]))))
+        throw new ForbiddenException("You can only correct the attendance of people reporting to you");
       const inTime = dto.checkInTime ? new Date(dto.checkInTime) : row.checkInTime ? new Date(row.checkInTime) : null;
       const outTime = dto.checkOutTime ? new Date(dto.checkOutTime) : row.checkOutTime ? new Date(row.checkOutTime) : null;
       if (inTime && outTime && outTime < inTime) throw new BadRequestException("Check-out cannot be before check-in");

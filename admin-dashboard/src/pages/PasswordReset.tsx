@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { STAFF_PASSWORD_HINT, staffPasswordOk } from "../format";
 import { eco } from "../eco/api";
 import { BrandMark, useSignInBrand } from "../brand";
 import { Button, ErrorBox, Field, errorText } from "../components/ui";
@@ -75,7 +76,7 @@ export function ResetPassword() {
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (password.length < 8) return setError("The new password needs at least 8 characters.");
+    if (!staffPasswordOk(password)) return setError("The new password must be 4 to 6 digits or letters.");
     if (password !== confirm) return setError("The two passwords do not match.");
     if (!/^\d{6}$/.test(otp)) return setError("Enter the 6-digit code.");
     setBusy(true);
@@ -108,7 +109,7 @@ export function ResetPassword() {
         <Field label="Code" required hint="5 wrong tries lock the code; then request a new one.">
           {(id) => <input id={id} inputMode="numeric" maxLength={6} value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))} required autoFocus />}
         </Field>
-        <Field label="New password" required hint="At least 8 characters.">
+        <Field label="New password" required hint={STAFF_PASSWORD_HINT}>
           {(id) => <input id={id} type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} required />}
         </Field>
         <Field label="Repeat new password" required>

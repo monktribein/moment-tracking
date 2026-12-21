@@ -3,6 +3,7 @@ import { toCsv } from "../../../common/eco/csv";
 import { Where } from "../../../common/eco/pagination";
 import { SqlService, type Row } from "../../../database/sql/sql.service";
 import type { Principal } from "../../rbac/domain/principal";
+import { isCustomRole } from "../../rbac/domain/rbac.constants";
 import type { ReportQueryDto } from "../presentation/reports.dto";
 
 export const CSV_ROW_LIMIT = 10_000;
@@ -243,6 +244,11 @@ export class ReportsService {
     if (query.from && query.to && query.from > query.to) throw new BadRequestException("from is after to");
     const where = new Where().eq(`${this.companyColumn(section, name)} = ?`, actor.companyId);
     def.filter(where, query, actor);
+    // As on the HR pages: a custom role sees its own and its direct reports' records (payroll is company-wide).
+    if (section === "hr" && name !== "payroll" && isCustomRole(actor.role)) {
+      const me = where.param(actor.employeeId ?? "none");
+      where.raw(`(e.id = ${me} OR e.manager_id = ${me})`);
+    }
     const keys = Object.keys(def.sorts);
     const sort = def.sorts[query.sort ?? ""] ?? def.sorts[keys[0]];
     const order = (query.order ?? "desc") === "asc" ? "ASC" : "DESC";

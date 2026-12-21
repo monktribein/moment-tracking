@@ -156,6 +156,17 @@ export interface Region {
   source: "builtin" | "custom";
 }
 
+/** The field agent's proof of finishing a lead: when, where and the photos taken there. */
+export interface LeadCompletion {
+  completedAt: string;
+  byId: string;
+  byName: string;
+  byCode: string;
+  location: { lat: number; lng: number; accuracy: number | null };
+  images: string[];
+  note: string;
+}
+
 export interface Lead {
   _id: string;
   name: string;
@@ -191,6 +202,7 @@ export interface Lead {
   fieldVerifiedByName?: string;
   lastUpdatedByName?: string;
   lastUpdatedByRole?: string;
+  completion?: LeadCompletion | null;
   reviewedByAdminName: string;
   reviewedAt: string | null;
   reviewNote: string;

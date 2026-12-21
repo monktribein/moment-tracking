@@ -96,6 +96,8 @@ export const LeadSchema = new Schema(
     },
     lastUpdatedByName: { type: String, default: "" },
     lastUpdatedByRole: { type: String, default: "" },
+    // The field agent's proof that the work is done (LeadCompletion): who, when, where, photos. Null until then.
+    completion: { type: SchemaTypes.Mixed, default: null },
 
     // Document Checklist & Verification
     documentChecklist: { type: SchemaTypes.Mixed, default: null },

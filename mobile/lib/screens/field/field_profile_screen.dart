@@ -4,13 +4,24 @@ import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
 import '../../api/api_service.dart';
+import '../../models/lead.dart';
 import '../../models/tracking.dart';
 import '../../services/auth_service.dart';
 import '../../services/tracking_service.dart';
 import '../../theme/app_theme.dart';
+import 'lead_details_sheet.dart';
 
 class FieldProfileScreen extends StatefulWidget {
-  const FieldProfileScreen({super.key});
+  const FieldProfileScreen({
+    super.key,
+    this.onNavigateToLeads,
+    this.onLeadChanged,
+  });
+
+  final VoidCallback? onNavigateToLeads;
+
+  /// Called after a lead opened here is updated or completed.
+  final VoidCallback? onLeadChanged;
 
   @override
   State<FieldProfileScreen> createState() => _FieldProfileScreenState();
@@ -20,13 +31,93 @@ class _FieldProfileScreenState extends State<FieldProfileScreen> {
   AttendanceRecord? _todayRecord;
   bool _loading = false;
 
+  /// Null until loaded, or when loading failed.
+  List<Lead>? _leads;
+
   @override
   void initState() {
     super.initState();
     _loadProfileData();
   }
 
+  Future<void> _loadLeads() async {
+    try {
+      final leads = await context.read<ApiService>().fieldGetLeads();
+      if (mounted) setState(() => _leads = leads);
+    } catch (_) {
+      if (mounted) setState(() => _leads = null);
+    }
+  }
+
+  Widget _buildLeadsCard(String? agentId) {
+    final leads = _leads;
+    final added = leads?.where((l) => l.capturedById == agentId).length;
+    final completed = leads
+        ?.where((l) => l.completion?.byId == agentId)
+        .length;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'My Leads',
+              style: TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w700,
+                color: AppColors.text,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              leads == null
+                  ? 'Leads could not be loaded yet.'
+                  : 'Added by me: $added  •  Completed by me: $completed',
+              style: const TextStyle(fontSize: 13, color: AppColors.muted),
+            ),
+            for (final lead in (leads ?? const <Lead>[]).take(5))
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(
+                  lead.isCompleted ? Icons.check_circle : Icons.assignment,
+                  color: lead.isCompleted
+                      ? AppColors.success
+                      : AppColors.primary,
+                ),
+                title: Text(
+                  lead.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                subtitle: Text(
+                  lead.isCompleted
+                      ? 'Completed by ${lead.completion!.byName}'
+                      : 'Added by ${lead.capturedByName}',
+                ),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => showLeadDetails(
+                  context,
+                  lead,
+                  onChanged: () {
+                    widget.onLeadChanged?.call();
+                    if (mounted) _loadLeads();
+                  },
+                ),
+              ),
+            if (widget.onNavigateToLeads != null)
+              TextButton(
+                onPressed: widget.onNavigateToLeads,
+                child: const Text('View all leads'),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Future<void> _loadProfileData() async {
+    _loadLeads();
     setState(() => _loading = true);
     try {
       final record = await context.read<ApiService>().fieldAttendanceToday();
@@ -384,6 +475,10 @@ class _FieldProfileScreenState extends State<FieldProfileScreen> {
                         ),
                       ),
                     ),
+
+                    const SizedBox(height: 16),
+
+                    _buildLeadsCard(user?.id),
 
                     const SizedBox(height: 16),
 

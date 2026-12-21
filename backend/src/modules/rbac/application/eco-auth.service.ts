@@ -180,7 +180,6 @@ export class EcoAuthService {
     if (p.kind === "admin") throw new BadRequestException("Change a Super Admin password from the console.");
     const user = await this.rbac.userRowById(p.id);
     if (!user?.passwordHash || !(await compare(currentPassword, user.passwordHash))) throw new BadRequestException("Current password is incorrect");
-    if (currentPassword === newPassword) throw new BadRequestException("Choose a password different from the current one");
     const row = await this.sql.one<{ tokenVersion: number }>(`UPDATE leads.lead_users SET password_hash = $2, token_version = token_version + 1 WHERE id = $1 RETURNING token_version`, [p.id, await hash(newPassword, this.rounds)]);
     // Other sessions end; the phone that changed the password registers itself again with its new session.
     await this.forgetDevices(p.id);

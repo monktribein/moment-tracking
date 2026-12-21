@@ -41,10 +41,19 @@ export class ServiceController {
     return ok(await this.service.serviceReport(actor, id, dto));
   }
 
-  /** Sends a single-use code to the customer's WhatsApp. The code itself is never in the response. */
+  /** Asks the customer again (WhatsApp link and app) to rate the finished service. */
+  @Post(":id/request-rating")
+  @HttpCode(200)
+  @Permissions("complaints.service", "complaints.assign", "complaints.close")
+  @Throttle({ default: { limit: 20, ttl: 3_600_000 } })
+  async requestRating(@Actor() actor: Principal, @Param() { id }: IdParam) {
+    return ok(await this.service.requestRating(actor, id));
+  }
+
+  /** Sends the closing code again to the customer's WhatsApp, once they have rated. The code itself is never in the response. */
   @Post(":id/send-otp")
   @HttpCode(200)
-  @Permissions("complaints.service", "complaints.assign")
+  @Permissions("complaints.view")
   @Throttle({ default: { limit: 10, ttl: 3_600_000 } })
   async sendOtp(@Actor() actor: Principal, @Param() { id }: IdParam) {
     return ok(await this.service.sendOtp(actor, id));
@@ -52,7 +61,7 @@ export class ServiceController {
 
   @Post(":id/verify-otp")
   @HttpCode(200)
-  @Permissions("complaints.service", "complaints.assign")
+  @Permissions("complaints.service", "complaints.assign", "complaints.close")
   @Throttle({ default: { limit: 20, ttl: 900_000 } })
   async verifyOtp(@Actor() actor: Principal, @Param() { id }: IdParam, @Body() dto: VerifyOtpDto) {
     return ok(await this.service.verifyOtp(actor, id, dto.otp));

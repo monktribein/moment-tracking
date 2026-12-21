@@ -96,7 +96,7 @@ Sign-in (both kinds of admin):
 - A Super Admin token gets 403 on `/api/platform/*`, and the platform owner's gets 403 on
   `/api/lead-collection/admin/*`.
 - Change the password after the first sign-in: `POST /api/auth/change-password` with
-  `{ "currentPassword", "newPassword" }` (10+ characters). This signs out every other session and
+  `{ "currentPassword", "newPassword" }` (6+ characters). This signs out every other session and
   returns a new token.
 - A Super Admin token never works on field-agent routes, and a field-agent token never works on
   admin routes (separate secrets, issuer, audience and scope).
@@ -125,7 +125,7 @@ are rejected.
 | Area | Routes |
 | --- | --- |
 | Sign-in | `POST /api/lead-collection/auth/login` (`{ phone, password }`), `GET /api/lead-collection/auth/me` |
-| Leads | `/api/lead-collection/agent/leads`: `GET`, `GET stats`, `GET field-agents`, `GET :id`, `POST`, `PUT :id`, `DELETE :id`, `POST :id/assign` (lead executives and supervisors) |
+| Leads | `/api/lead-collection/agent/leads`: `GET`, `GET stats`, `GET field-agents`, `GET :id`, `POST`, `PUT :id`, `DELETE :id`, `POST :id/assign` (lead executives and supervisors), `POST :id/complete` (field agents, after updating the lead: `{ location: { lat, lng, accuracy? }, images: [url], note? }`) |
 | Attendance | `/api/lead-collection/agent/attendance`: `POST check-in` (`{ coords: { lat, lng, accuracy } }`), `POST check-out`, `GET today`, `GET history` |
 | Tracking | `/api/lead-collection/agent/tracking`: `GET`/`POST consent`, `POST fixes` (batch of up to 100 GPS points, `recordedAt` in UTC ISO), `GET today`, `GET day`, `GET history` |
 | Uploads | `POST /api/lead-collection/agent/uploads` (multipart `file`) |
@@ -166,7 +166,8 @@ Distributors, purchase requests and payment verification, sales visits, customer
 - **Purchase requests:** state machine in `modules/purchases/domain/purchase-state.ts`. `Idempotency-Key` header on `POST /purchase-requests`; approval needs a verified payment and runs under a row lock; a verified UTR can never be allocated twice.
 - **Private files:** payment proofs and receipts go to private storage (`STORAGE_DRIVER=local|s3`) and are opened only through short-lived signed links (`GET /payments/:id/proof-url`, `GET /uploads/url`).
 - **Route recording on duty:** the Employee app sends its points to `POST /api/v1/attendance/tracking/fixes` (batches of up to 100) between check-in and check-out, after the person agrees once (`POST /attendance/tracking/consent`; `GET /attendance/tracking` gives consent, duty and today's km). It reuses the field-agent tracking (`LeadTrackingService`, exported by `LeadCollectionModule`): same `lead_location_pings` table, filters, duplicate guard and distance rules, so points outside the shift are dropped and repeats ignored. Check-out saves the day's `distance_km`. HR, managers and admin read `GET /attendance/live` and `GET /attendance/:id/route` (the person can read their own route).
-- **WhatsApp:** `WHATSAPP_PROVIDER=log|meta|interakt|gupshup` (credentials in env only). Every message is saved in `whatsapp_logs`; failures are retried up to 3 times every minute. One-time codes are never stored or logged and are never retried.
+- **WhatsApp:** `WHATSAPP_PROVIDER=log|meta|interakt|gupshup|aknexus` (credentials in env only; `aknexus` still needs its API call in `AknexusProvider`). Every message is saved in `whatsapp_logs`; failures are retried up to 3 times every minute. One-time codes are never stored or logged and are never retried.
+- **Complaints:** raised by the customer (`POST /complaints`), or by a distributor or dealer for their customer (`POST /complaints/for-customer`; a dealer is a distributor record with `partnerType: dealer`, same portal). Closing always goes: service report `resolved` -> the customer gets a rating request (app and WhatsApp link `DASHBOARD_URL/rate/<token>`, no sign-in) -> their rating (`POST /complaints/:id/feedback` or `POST /complaint-ratings/:token`) sends the OTP to their WhatsApp -> the engineer, support, distributor or dealer enters it (`verify-otp`, then `close`). Without a rating given after the last report no OTP is sent and `close` is refused. A rated complaint whose OTP is not given closes by itself after `COMPLAINT_AUTO_CLOSE_DAYS` (default 2, 0 = never; checked every 10 minutes); an unrated one stays open. See `ComplaintClosureService`.
 - **Push notifications:** the Employee and customer apps register their Firebase (FCM) token after sign-in with `POST /api/v1/notifications/devices` (`{ token, platform: android|ios, app: employee|customer }`; table `push_devices`, migration 0013); a phone can take itself off with `POST /api/v1/notifications/devices/remove`. A logout, password change or password reset ends every session and forgets all of the person's phones. Every in-app notification is then also pushed to the person's phones (FCM HTTP v1 with a service account, no SDK) once `FCM_SERVICE_ACCOUNT` is set; without it nothing is sent, and tokens are still saved. A failed push is not retried (the in-app notification is there either way); tokens Firebase reports as gone are deleted. Who gets one: customers about their complaints, the creator of a purchase request about its progress, an engineer about a new or reassigned job (`job_assigned`), and a sales executive about a new or rescheduled visit (`visit_assigned`).
 - **Tests:** `npm test` (rules), `npm run test:pg` (`test/eco-flow.pg-spec.ts` runs the whole API on a real Postgres).
 
@@ -187,7 +188,7 @@ Distributors, purchase requests and payment verification, sales visits, customer
 
 ### Upgrading a server from before companies
 
-1. Add `PLATFORM_OWNER_EMAIL`, `PLATFORM_OWNER_PASSWORD` (10+ characters) and `PLATFORM_OWNER_NAME`
+1. Add `PLATFORM_OWNER_EMAIL`, `PLATFORM_OWNER_PASSWORD` (6+ characters) and `PLATFORM_OWNER_NAME`
    to the server's environment. Use an email that is **not** the existing Super Admin's.
 2. Deploy as usual. `npm run db:migrate` applies `0003_companies.sql`, which puts the existing
    Super Admin(s), staff, leads, regions, attendance and GPS points into one company called

@@ -14,6 +14,9 @@ export const Permissions = (...permissions: string[]) => SetMetadata(PERMISSIONS
 /** The caller's role must be one of these (the company admin always passes). */
 export const RequireRoles = (...roles: string[]) => SetMetadata(ECO_ROLES_KEY, roles);
 
+/** In @RequireRoles: also let custom roles in, whose access is then decided by @Permissions. Not a possible role code. */
+export const CUSTOM_ROLES = "*custom";
+
 /**
  * The route belongs to a paid module: the caller's company must have ANY ONE of these on
  * (see company-modules.ts). It applies to the company admin too. A route-level list

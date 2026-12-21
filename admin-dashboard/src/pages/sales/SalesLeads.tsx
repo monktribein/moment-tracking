@@ -9,7 +9,9 @@ import { DataTable, StatusBadge, useAction, usePaged } from "../../eco/ui";
 import { useViewer } from "../../eco/viewer";
 import { Kpi, Panel } from "../../eco/widgets";
 import { Badge, Button, ErrorBox, Field, Modal, PageHeader } from "../../components/ui";
+import { PincodeField } from "../../components/PincodeField";
 import { useAsync, useDebounced } from "../../hooks";
+import { fillAddress, fullAddress, pinOf, withPin } from "../../pincode";
 
 const STATUSES = ["pending", "approved", "converted", "rejected"] as const;
 const INTERESTS = ["Interested", "Follow-up Required", "Not Interested"] as const;
@@ -309,6 +311,7 @@ export function GenerateLeadModal({
     mobile: distributor?.mobile ?? "",
     city: distributor?.city ?? "",
     state: distributor?.state ?? "",
+    pin: distributor?.pin ?? "",
     address: distributor?.address ?? "",
     interest: "Interested",
     assignedAgentId: distributor?.assignedExecutiveId ?? "",
@@ -329,6 +332,7 @@ export function GenerateLeadModal({
       mobile: picked.mobile || x.mobile,
       city: picked.city || x.city,
       state: picked.state || x.state,
+      pin: picked.pin || x.pin,
       address: picked.address || x.address,
       assignedAgentId: x.assignedAgentId || picked.assignedExecutiveId || "",
     }));
@@ -339,6 +343,7 @@ export function GenerateLeadModal({
     if (!f.distributorId && !f.name.trim()) return setError("Enter a lead name or choose a distributor.");
     if (f.mobile.trim() && !/^[6-9]\d{9}$/.test(f.mobile.replace(/\D/g, "").slice(-10))) return setError("Enter a valid 10-digit mobile number.");
     setError("");
+    const address = withPin(f.address, f.pin);
     const body: Row = {
       ...(f.distributorId ? { distributorId: f.distributorId } : {}),
       ...(f.name.trim() ? { name: f.name.trim() } : {}),
@@ -346,7 +351,7 @@ export function GenerateLeadModal({
       ...(f.mobile.trim() ? { mobile: f.mobile.trim() } : {}),
       ...(f.city.trim() ? { city: f.city.trim() } : {}),
       ...(f.state.trim() ? { state: f.state.trim() } : {}),
-      ...(f.address.trim() ? { address: f.address.trim() } : {}),
+      ...(address ? { address } : {}),
       interest: f.interest,
       ...(f.assignedAgentId ? { assignedAgentId: f.assignedAgentId } : {}),
       ...(f.notes.trim() ? { notes: f.notes.trim() } : {}),
@@ -399,9 +404,16 @@ export function GenerateLeadModal({
               </select>
             )}
           </Field>
+          <PincodeField
+            className="span-2"
+            value={f.pin}
+            onChange={(v) => set("pin", v)}
+            onPlace={(p, before) => setF((x) => ({ ...x, city: p.district, state: p.state, address: fillAddress(x.address, before ? fullAddress(before) : "", fullAddress(p)) }))}
+          />
           <Field label="City">{(id) => <input id={id} maxLength={80} value={f.city} onChange={(e) => set("city", e.target.value)} />}</Field>
           <Field label="State">{(id) => <input id={id} maxLength={80} value={f.state} onChange={(e) => set("state", e.target.value)} />}</Field>
         </div>
+        <Field label="Address">{(id) => <textarea id={id} rows={2} maxLength={300} value={f.address} onChange={(e) => set("address", e.target.value)} />}</Field>
         <Field label="Interest">
           {(id) => (
             <select id={id} value={f.interest} onChange={(e) => set("interest", e.target.value)}>
@@ -458,7 +470,12 @@ function RaiseServiceModal({ lead, onClose, onSaved }: { lead: Row; onClose: () 
   const [f, setF] = useState({
     customerName: String(lead.contact?.personName || lead.name || ""),
     mobile: String(lead.contact?.phone || ""),
-    serviceAddress: [lead.location?.address, lead.location?.city, lead.location?.state].filter(Boolean).join(", "),
+    pin: pinOf(lead.location?.address),
+    // The city and state are added only when the address does not name them already.
+    serviceAddress: [lead.location?.city, lead.location?.state].reduce<string>(
+      (text, part) => (part && !text.toLowerCase().includes(String(part).toLowerCase()) ? [text, part].filter(Boolean).join(", ") : text),
+      String(lead.location?.address ?? ""),
+    ),
     productCategory: "inverter" as "inverter" | "battery",
     model: "",
     serialNo: "",
@@ -480,7 +497,7 @@ function RaiseServiceModal({ lead, onClose, onSaved }: { lead: Row; onClose: () 
       const r = await eco.raiseLeadServiceComplaint(lead.id, {
         customerName: f.customerName.trim() || undefined,
         mobile: f.mobile.trim(),
-        serviceAddress: f.serviceAddress.trim(),
+        serviceAddress: withPin(f.serviceAddress, f.pin),
         productCategory: f.productCategory,
         model: f.model.trim(),
         ...(f.serialNo.trim() ? { serialNo: f.serialNo.trim() } : {}),
@@ -527,6 +544,11 @@ function RaiseServiceModal({ lead, onClose, onSaved }: { lead: Row; onClose: () 
             )}
           </Field>
         </div>
+        <PincodeField
+          value={f.pin}
+          onChange={(v) => set("pin", v)}
+          onPlace={(p, before) => setF((x) => ({ ...x, serviceAddress: fillAddress(x.serviceAddress, before ? fullAddress(before) : "", fullAddress(p)) }))}
+        />
         <Field label="Service address" required>{(id) => <input id={id} required maxLength={300} value={f.serviceAddress} onChange={(e) => set("serviceAddress", e.target.value)} />}</Field>
         <Field label="Issue description" required>{(id) => <textarea id={id} required rows={2} maxLength={2000} value={f.description} onChange={(e) => set("description", e.target.value)} />}</Field>
         {error && <ErrorBox error={error} />}

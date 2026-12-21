@@ -115,7 +115,7 @@ class _ChangePasswordState extends ConsumerState<_ChangePassword> {
       content: Column(mainAxisSize: MainAxisSize.min, children: [
         TextField(controller: _current, obscureText: true, decoration: const InputDecoration(labelText: 'Current password')),
         const SizedBox(height: 10),
-        TextField(controller: _next, obscureText: true, decoration: const InputDecoration(labelText: 'New password (8+ characters)')),
+        TextField(controller: _next, obscureText: true, decoration: const InputDecoration(labelText: 'New password (4 to 6 digits)')),
       ]),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
@@ -123,8 +123,8 @@ class _ChangePasswordState extends ConsumerState<_ChangePassword> {
           onPressed: _busy
               ? null
               : () async {
-                  if (_next.text.length < 8) {
-                    showSnack(context, 'The new password needs 8 characters', error: true);
+                  if (_next.text.length < 4 || _next.text.length > 6) {
+                    showSnack(context, 'The new password must be 4 to 6 digits or letters', error: true);
                     return;
                   }
                   setState(() => _busy = true);

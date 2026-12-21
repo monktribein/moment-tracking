@@ -8,7 +8,9 @@ import { DataTable, StatusBadge, useAction, usePaged, type Col } from "../../../
 import { useViewer } from "../../../admin-dashboard/src/eco/viewer";
 import { can, ROLE_NAMES } from "../../../admin-dashboard/src/eco/access";
 import { Button, Field, Modal, PageHeader } from "../../../admin-dashboard/src/components/ui";
+import { PincodeField } from "../../../admin-dashboard/src/components/PincodeField";
 import { useAsync, useDebounced } from "../../../admin-dashboard/src/hooks";
+import { fillAddress } from "../../../admin-dashboard/src/pincode";
 
 /** One form field of a master record. */
 interface FieldDef {
@@ -38,10 +40,10 @@ interface MasterConfig {
 }
 
 const ADDRESS: FieldDef[] = [
+  { key: "pin", label: "PIN code", max: 6 },
   { key: "address", label: "Address", type: "textarea", max: 500, wide: true },
   { key: "city", label: "City", max: 80 },
   { key: "state", label: "State", max: 80 },
-  { key: "pin", label: "PIN code", max: 6 },
   { key: "assignedEmployeeId", label: "Assigned to", type: "employee", hint: "The field employee who calls here. Leave empty to keep it with yourself." },
 ];
 const NOTES: FieldDef = { key: "notes", label: "Notes", type: "textarea", max: 1000, wide: true };
@@ -328,7 +330,15 @@ function MasterForm({ config, record, team, onClose, onSaved }: { config: Master
     >
       <form id="master-form" className="form" onSubmit={submit}>
         <div className="grid-2">
-          {config.fields.map((f) => (
+          {config.fields.map((f) => f.key === "pin" ? (
+            <PincodeField
+              key={f.key}
+              label={f.label}
+              value={values.pin}
+              onChange={(v) => set("pin", v)}
+              onPlace={(p, before) => setValues((x) => ({ ...x, city: p.district, state: p.state, address: fillAddress(x.address, before?.area ?? "", p.area, 500) }))}
+            />
+          ) : (
             <Field key={f.key} label={f.label} required={f.required} hint={f.hint} className={f.wide ? "span-2" : ""}>
               {(id) => control(f, id)}
             </Field>

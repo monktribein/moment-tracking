@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, Injectable } from "@nestjs/common";
 import { hash } from "bcryptjs";
-import { generateTemporaryPassword } from "../../../common/auth/temporary-password";
+import { generateStaffPassword } from "../../../common/auth/temporary-password";
 import type { Db } from "../../../database/sql/sql.service";
 import { RbacService } from "../../rbac/application/rbac.service";
 import { tenDigits } from "../../notifications/application/whatsapp.service";
@@ -21,7 +21,7 @@ export class AccountService {
   }
 
   temporaryPassword(): string {
-    return generateTemporaryPassword();
+    return generateStaffPassword();
   }
 
   /** The 10-digit mobile used as the sign-in, or a 400. */

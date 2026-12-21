@@ -1,12 +1,16 @@
 import { useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { AlertTriangle, ChevronDown, ChevronRight, GitBranch, Network, Pencil, Plus, Search, ShieldCheck, Trash2, UserPlus, Users } from "lucide-react";
+import { AccessPicker } from "../../eco/AccessPicker";
+import { isCustomRole } from "../../eco/access";
+import { BASIC_ACCESS, forCustomRole } from "../../eco/accessGroups";
 import { eco } from "../../eco/api";
 import { useAction } from "../../eco/ui";
 import { Kpi } from "../../eco/widgets";
 import { Badge, Button, Empty, ErrorBox, Field, Modal, PageHeader, Spinner, Tabs } from "../../components/ui";
 import { useAsync } from "../../hooks";
+import { CredentialsModal, LoginFields, UserForm, createLogin, emptyLogin, loginProblem, type Credentials } from "./RoleLogin";
 
-interface Role {
+export interface Role {
   id: string;
   code: string;
   name: string;
@@ -20,7 +24,7 @@ interface Role {
   staff: boolean;
 }
 
-interface Emp {
+export interface Emp {
   id: string;
   name: string;
   employeeCode: string;
@@ -65,9 +69,13 @@ function buildTree(roles: Role[]) {
     walk(id);
     return out;
   };
-  return { byId, roots, children, chain, subtree, external: roles.filter((r) => !r.staff) };
+  /** Every staff role, each followed by the roles under it. */
+  const ordered: Role[] = [];
+  const visit = (list: Role[]) => list.forEach((x) => (ordered.push(x), visit(children.get(x.id) ?? [])));
+  visit(roots);
+  return { byId, roots, children, chain, subtree, ordered, external: roles.filter((r) => !r.staff) };
 }
-type Tree = ReturnType<typeof buildTree>;
+export type Tree = ReturnType<typeof buildTree>;
 
 /**
  * The company's chain of command (Super Admin only): roles arranged in a tree (each role reports to a
@@ -82,11 +90,14 @@ export default function RolesHierarchy() {
   const [permsOf, setPermsOf] = useState<Role | null>(null);
   const [assignTo, setAssignTo] = useState<Role | null>(null);
   const [deleting, setDeleting] = useState<Role | null>(null);
+  const [addingUser, setAddingUser] = useState<{ role: Role | null } | null>(null);
+  const [credentials, setCredentials] = useState<Credentials | null>(null);
 
   const roles = (data.data?.roles ?? []) as Role[];
   const employees = (data.data?.employees ?? []) as Emp[];
   const tree = useMemo(() => buildTree(roles), [roles]);
   const selected = (selectedId && tree.byId.get(selectedId)) || tree.roots[0] || null;
+  const catalogue = data.data?.catalogue ?? {};
   const reload = () => data.reload(true);
 
   if (data.error) return <ErrorBox error={data.error} onRetry={() => data.reload()} />;
@@ -101,11 +112,16 @@ export default function RolesHierarchy() {
     <>
       <PageHeader
         title="Roles & hierarchy"
-        subtitle="Build your chain of command: add roles, place each role under the one it reports to, then assign people and set who reports to whom."
+        subtitle="Build your chain of command: add a role under another, tick the modules it can open, and create its login."
         actions={
-          <Button variant="primary" icon={<Plus size={16} />} onClick={() => setEditing({ role: null, parentId: tree.roots.find((r) => r.code === "admin")?.id ?? null })}>
-            Add role
-          </Button>
+          <>
+            <Button icon={<UserPlus size={16} />} onClick={() => setAddingUser({ role: null })}>
+              Add user
+            </Button>
+            <Button variant="primary" icon={<Plus size={16} />} onClick={() => setEditing({ role: null, parentId: tree.roots.find((r) => r.code === "admin")?.id ?? null })}>
+              Add role
+            </Button>
+          </>
         }
       />
       <div className="kpi-grid kpi-grid-4">
@@ -155,6 +171,7 @@ export default function RolesHierarchy() {
               onAddChild={() => setEditing({ role: null, parentId: selected.id })}
               onPermissions={() => setPermsOf(selected)}
               onAssign={() => setAssignTo(selected)}
+              onAddUser={() => setAddingUser({ role: selected })}
               onDelete={() => setDeleting(selected)}
               onChanged={reload}
             />
@@ -169,15 +186,34 @@ export default function RolesHierarchy() {
           role={editing.role}
           parentId={editing.parentId}
           tree={tree}
+          employees={employees}
+          catalogue={catalogue}
           onClose={() => setEditing(null)}
-          onSaved={(id) => {
+          onSaved={(id, made) => {
             setEditing(null);
             if (id) setSelectedId(id);
+            if (made) setCredentials(made);
             reload();
           }}
         />
       )}
-      {permsOf && <PermissionsForm role={permsOf} catalogue={data.data?.catalogue ?? {}} onClose={() => setPermsOf(null)} onSaved={() => (setPermsOf(null), reload())} />}
+      {permsOf && <PermissionsForm role={permsOf} catalogue={catalogue} onClose={() => setPermsOf(null)} onSaved={() => (setPermsOf(null), reload())} />}
+      {addingUser && (
+        <UserForm
+          role={addingUser.role}
+          tree={tree}
+          employees={employees}
+          catalogue={catalogue}
+          onClose={() => setAddingUser(null)}
+          onSaved={(made, roleId) => {
+            setAddingUser(null);
+            setSelectedId(roleId);
+            setCredentials(made);
+            reload();
+          }}
+        />
+      )}
+      {credentials && <CredentialsModal value={credentials} onClose={() => setCredentials(null)} />}
       {assignTo && <AssignForm role={assignTo} tree={tree} employees={employees} onClose={() => setAssignTo(null)} onSaved={() => (setAssignTo(null), reload())} />}
       {deleting && (
         <DeleteRole
@@ -241,6 +277,7 @@ function RoleDetail({
   onAddChild,
   onPermissions,
   onAssign,
+  onAddUser,
   onDelete,
   onChanged,
 }: {
@@ -251,6 +288,7 @@ function RoleDetail({
   onAddChild: () => void;
   onPermissions: () => void;
   onAssign: () => void;
+  onAddUser: () => void;
   onDelete: () => void;
   onChanged: () => void;
 }) {
@@ -290,19 +328,22 @@ function RoleDetail({
 
       <div className="rh-actions">
         <Button size="sm" icon={<ShieldCheck size={14} />} onClick={onPermissions}>
-          Permissions {isAdmin ? "(all)" : `(${role.permissions.length})`}
+          Module access {isAdmin ? "(all)" : `(${role.permissions.length})`}
         </Button>
         <Button size="sm" icon={<Plus size={14} />} onClick={onAddChild}>
           Add role under {role.name}
         </Button>
-        <Button size="sm" variant="primary" icon={<UserPlus size={14} />} onClick={onAssign}>
+        <Button size="sm" icon={<Users size={14} />} onClick={onAssign}>
           Assign people
+        </Button>
+        <Button size="sm" variant="primary" icon={<UserPlus size={14} />} onClick={onAddUser}>
+          Add user
         </Button>
       </div>
 
       <h3 className="rh-sub">People in this role ({members.length})</h3>
       {!members.length ? (
-        <p className="muted small">Nobody holds this role yet. Use Assign people.</p>
+        <p className="muted small">Nobody holds this role yet. Use Add user for a new login, or Assign people for someone already here.</p>
       ) : (
         <div className="table-wrap">
           <table className="table">
@@ -515,91 +556,162 @@ function PersonRow({ emp, tree, employees, onChanged, toggle, extra }: { emp: Em
   );
 }
 
-function RoleForm({ role, parentId, tree, onClose, onSaved }: { role: Role | null; parentId: string | null; tree: Tree; onClose: () => void; onSaved: (id?: string) => void }) {
+/**
+ * Edits a role, or adds one in a single step: the role and its place, the modules it can open, and
+ * (unless unticked) the first login with it.
+ */
+function RoleForm({
+  role,
+  parentId,
+  tree,
+  employees,
+  catalogue,
+  onClose,
+  onSaved,
+}: {
+  role: Role | null;
+  parentId: string | null;
+  tree: Tree;
+  employees: Emp[];
+  catalogue: Record<string, string>;
+  onClose: () => void;
+  onSaved: (id?: string, made?: Credentials) => void;
+}) {
   const [name, setName] = useState(role?.name ?? "");
   const [description, setDescription] = useState(role?.description ?? "");
   const [parent, setParent] = useState(parentId ?? "");
   const [copyFrom, setCopyFrom] = useState("");
+  const [startAccess, setStartAccess] = useState<string[]>(BASIC_ACCESS);
+  const [access, setAccess] = useState<string[]>(BASIC_ACCESS);
+  const [withLogin, setWithLogin] = useState(true);
+  const [login, setLogin] = useState(emptyLogin);
+  /** The role is saved but its login was refused (e.g. the mobile number is taken): only the login is tried again. */
+  const [added, setAdded] = useState<{ id: string; code: string; name: string } | null>(null);
   const [error, setError] = useState("");
   const { busy, run } = useAction();
   const isAdmin = role?.code === "admin";
   // A role can go under any active staff role except itself and the roles below it.
   const blocked = role ? tree.subtree(role.id) : new Set<string>();
-  const staff = [...tree.byId.values()].filter((r) => r.staff && r.isActive);
-  const indent = (r: Role) => "  ".repeat(tree.chain(r.id).length);
-  const ordered: Role[] = [];
-  const walk = (list: Role[]) => list.forEach((r) => (ordered.push(r), walk(tree.children.get(r.id) ?? [])));
-  walk(tree.roots);
+  const indent = (r: Role) => "\u00a0\u00a0".repeat(tree.chain(r.id).length);
+  const parentRole = tree.byId.get(parent);
+  const above = parentRole ? [parentRole, ...tree.chain(parentRole.id)] : [];
+
+  const startFrom = (id: string) => {
+    const source = tree.byId.get(id);
+    const codes = source ? forCustomRole(source.permissions) : BASIC_ACCESS;
+    setCopyFrom(id);
+    setStartAccess(codes);
+    setAccess(codes);
+  };
+
+  const moveUnder = (id: string) => {
+    setParent(id);
+    setLogin((x) => ({ ...x, managerId: "" })); // who they can report to depends on the roles above
+  };
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    setError("");
-    if (!name.trim()) return setError("Enter a role name.");
+    const problem = !name.trim() ? "Enter a role name." : !role && withLogin ? loginProblem(login) : "";
+    setError(problem);
+    if (problem) return;
     await run(async () => {
       if (role) {
         await eco.updateRole(role.id, { name: name.trim(), description: description.trim(), ...(isAdmin || !role.staff ? {} : { parentRoleId: parent || null }) });
         onSaved(role.id);
-      } else {
-        const created = await eco.createRole({ name: name.trim(), ...(description.trim() ? { description: description.trim() } : {}), parentRoleId: parent || null, ...(copyFrom ? { copyFromRoleId: copyFrom } : {}) });
-        onSaved(created.id);
+        return;
       }
-    }, role ? "Role updated" : "Role added");
+      let target = added;
+      if (!target) {
+        const r = await eco.createRole({ name: name.trim(), ...(description.trim() ? { description: description.trim() } : {}), parentRoleId: parent || null, permissions: access });
+        target = { id: r.id, code: r.code, name: r.name };
+        if (withLogin) setAdded(target);
+      }
+      onSaved(target.id, withLogin ? await createLogin(login, target) : undefined);
+    }, role ? "Role updated" : withLogin ? "Role and login created" : "Role added");
   };
+
+  const close = () => (added ? onSaved(added.id) : onClose());
 
   return (
     <Modal
-      title={role ? `Edit ${role.name}` : "Add role"}
-      onClose={onClose}
+      title={role ? `Edit ${role.name}` : parentRole ? `Add role under ${parentRole.name}` : "Add role"}
+      onClose={close}
+      wide={!role}
       footer={
         <>
-          <Button onClick={onClose}>Cancel</Button>
+          <Button onClick={close}>{added ? "Close without a login" : "Cancel"}</Button>
           <Button variant="primary" type="submit" form="role-form" busy={busy}>
-            {role ? "Save" : "Add role"}
+            {role ? "Save" : added ? "Create login" : withLogin ? "Add role and login" : "Add role"}
           </Button>
         </>
       }
     >
-      <form id="role-form" className="form" onSubmit={submit}>
-        <Field label="Role name" required hint="e.g. Team Lead, Area Manager, Branch Head">
-          {(id) => <input id={id} required maxLength={60} value={name} onChange={(e) => setName(e.target.value)} autoFocus />}
-        </Field>
-        <Field label="Description">
-          {(id) => <textarea id={id} rows={2} maxLength={300} value={description} onChange={(e) => setDescription(e.target.value)} />}
-        </Field>
-        {isAdmin ? (
-          <p className="muted small">Admin is the top of the hierarchy and reports to nobody.</p>
-        ) : role && !role.staff ? null : (
-          <Field label="Reports to (role above)" hint="Everyone in this role will report to someone in the role you pick.">
-            {(id) => (
-              <select id={id} value={parent} onChange={(e) => setParent(e.target.value)}>
-                <option value="">— Nobody (top level) —</option>
-                {ordered
-                  .filter((r) => staff.includes(r) && !blocked.has(r.id))
-                  .map((r) => (
-                    <option key={r.id} value={r.id}>
-                      {indent(r)}
-                      {r.name}
-                    </option>
-                  ))}
-              </select>
+      <form id="role-form" className="form" onSubmit={submit} noValidate>
+        {added ? (
+          <p className="rh-note">
+            <AlertTriangle size={15} />
+            <span>The role {added.name} is saved, but its login is not. Correct the details below and try again.</span>
+          </p>
+        ) : (
+          <>
+            {!role && <h3 className="form-section">1. Role</h3>}
+            <Field label="Role name" required hint="e.g. Team Lead, Area Manager, HR Assistant">
+              {(id) => <input id={id} maxLength={60} value={name} onChange={(e) => setName(e.target.value)} autoFocus />}
+            </Field>
+            {isAdmin ? (
+              <p className="muted small">Admin is the top of the hierarchy and reports to nobody.</p>
+            ) : role && !role.staff ? null : (
+              <Field label="Under (role above)" hint="Everyone in this role will report to someone in the role you pick.">
+                {(id) => (
+                  <select id={id} value={parent} onChange={(e) => moveUnder(e.target.value)}>
+                    <option value="">— Nobody (top level) —</option>
+                    {tree.ordered
+                      .filter((r) => r.isActive && !blocked.has(r.id))
+                      .map((r) => (
+                        <option key={r.id} value={r.id}>
+                          {indent(r)}
+                          {r.name}
+                        </option>
+                      ))}
+                  </select>
+                )}
+              </Field>
             )}
-          </Field>
+            <Field label="Description">
+              {(id) => <textarea id={id} rows={2} maxLength={300} value={description} onChange={(e) => setDescription(e.target.value)} />}
+            </Field>
+          </>
+        )}
+        {!role && !added && (
+          <>
+            <h3 className="form-section">2. Module access</h3>
+            <Field label="Start from" hint="Ticks the boxes below; change them as you like.">
+              {(id) => (
+                <select id={id} value={copyFrom} onChange={(e) => startFrom(e.target.value)}>
+                  <option value="">Basic only (attendance, leave, expenses)</option>
+                  {tree.ordered
+                    .filter((r) => r.code !== "admin")
+                    .map((r) => (
+                      <option key={r.id} value={r.id}>
+                        Same as {r.name}
+                      </option>
+                    ))}
+                </select>
+              )}
+            </Field>
+            <AccessPicker value={access} onChange={setAccess} catalogue={catalogue} custom held={startAccess} />
+          </>
         )}
         {!role && (
-          <Field label="Start with the permissions of" hint="You can change the permissions after adding the role.">
-            {(id) => (
-              <select id={id} value={copyFrom} onChange={(e) => setCopyFrom(e.target.value)}>
-                <option value="">Basic (attendance, leave, expenses)</option>
-                {ordered
-                  .filter((r) => r.code !== "admin")
-                  .map((r) => (
-                    <option key={r.id} value={r.id}>
-                      {r.name}
-                    </option>
-                  ))}
-              </select>
+          <>
+            <h3 className="form-section">{added ? "Login" : "3. Login"}</h3>
+            {!added && (
+              <label className="check">
+                <input type="checkbox" checked={withLogin} onChange={(e) => setWithLogin(e.target.checked)} /> Create a login for this role now
+              </label>
             )}
-          </Field>
+            {withLogin && <LoginFields value={login} onChange={setLogin} above={above} employees={employees} />}
+          </>
         )}
         {error && <ErrorBox error={error} />}
       </form>
@@ -608,56 +720,32 @@ function RoleForm({ role, parentId, tree, onClose, onSaved }: { role: Role | nul
 }
 
 function PermissionsForm({ role, catalogue, onClose, onSaved }: { role: Role; catalogue: Record<string, string>; onClose: () => void; onSaved: () => void }) {
-  const [picked, setPicked] = useState(new Set(role.permissions));
+  const [picked, setPicked] = useState(role.permissions);
   const { busy, run } = useAction();
   const readOnly = role.code === "admin";
-  const groups = useMemo(() => {
-    const out = new Map<string, string[]>();
-    for (const code of Object.keys(catalogue)) {
-      const g = code.split(".")[0];
-      out.set(g, [...(out.get(g) ?? []), code]);
-    }
-    return [...out.entries()];
-  }, [catalogue]);
-  const toggle = (code: string, on: boolean) =>
-    setPicked((s) => {
-      const next = new Set(s);
-      if (on) next.add(code);
-      else next.delete(code);
-      return next;
-    });
   return (
     <Modal
-      title={`Permissions: ${role.name}`}
+      title={`Module access: ${role.name}`}
       onClose={onClose}
       wide
       footer={
         <>
           <Button onClick={onClose}>{readOnly ? "Close" : "Cancel"}</Button>
           {!readOnly && (
-            <Button variant="primary" busy={busy} onClick={() => run(() => eco.setRolePermissions(role.id, [...picked]).then(onSaved), "Permissions saved")}>
-              Save ({picked.size})
+            <Button variant="primary" busy={busy} onClick={() => run(() => eco.setRolePermissions(role.id, picked).then(onSaved), "Access saved")}>
+              Save
             </Button>
           )}
         </>
       }
     >
       {readOnly ? (
-        <p className="muted">The Admin role always has every permission.</p>
+        <p className="muted">The Admin role always opens everything.</p>
       ) : (
-        <div className="rh-perms">
-          {groups.map(([group, codes]) => (
-            <fieldset key={group}>
-              <legend>{group.replace(/_/g, " ")}</legend>
-              {codes.map((c) => (
-                <label key={c} className="check">
-                  <input type="checkbox" checked={picked.has(c)} onChange={(e) => toggle(c, e.target.checked)} />
-                  {catalogue[c]}
-                </label>
-              ))}
-            </fieldset>
-          ))}
-        </div>
+        <>
+          <p className="muted small">Applies to everyone in this role ({role.memberCount}), from their next page load.</p>
+          <AccessPicker value={picked} onChange={setPicked} catalogue={catalogue} custom={isCustomRole(role.code)} held={role.permissions} />
+        </>
       )}
     </Modal>
   );

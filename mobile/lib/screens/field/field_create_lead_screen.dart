@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../../api/api_service.dart';
 import '../../services/location_service.dart';
+import '../../services/pincode_service.dart';
 import '../../services/voice_note_service.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/lead_photos_field.dart';
 import 'voice_notes_section.dart';
 
 class FieldCreateLeadScreen extends StatefulWidget {
@@ -20,6 +23,7 @@ class _FieldCreateLeadScreenState extends State<FieldCreateLeadScreen> {
   final _nameController = TextEditingController();
   final _ownerNameController = TextEditingController();
   final _ownerPhoneController = TextEditingController();
+  final _pinController = TextEditingController();
   final _addressController = TextEditingController();
   final _cityController = TextEditingController();
   final _districtController = TextEditingController(text: 'Mathura');
@@ -28,8 +32,16 @@ class _FieldCreateLeadScreenState extends State<FieldCreateLeadScreen> {
   final _priceController = TextEditingController();
   final _notesController = TextEditingController();
 
+  /// The areas of the PIN typed, and the address text filled in from it.
+  List<PincodePlace> _places = [];
+  int? _area;
+  String _filled = '';
+  String _lastPin = '';
+  String? _pinHint;
+
   /// Voice notes recorded here; linked to the lead once it is submitted.
   final _voiceNotes = PendingVoiceNotes();
+  final _photos = LeadPhotos();
 
   double? _lat;
   double? _lng;
@@ -54,6 +66,7 @@ class _FieldCreateLeadScreenState extends State<FieldCreateLeadScreen> {
     _nameController.dispose();
     _ownerNameController.dispose();
     _ownerPhoneController.dispose();
+    _pinController.dispose();
     _addressController.dispose();
     _cityController.dispose();
     _districtController.dispose();
@@ -61,6 +74,7 @@ class _FieldCreateLeadScreenState extends State<FieldCreateLeadScreen> {
     _roomsController.dispose();
     _priceController.dispose();
     _notesController.dispose();
+    _photos.dispose();
     super.dispose();
   }
 
@@ -97,6 +111,60 @@ class _FieldCreateLeadScreenState extends State<FieldCreateLeadScreen> {
     }
   }
 
+  void _fillPlace(PincodePlace place) {
+    _addressController.text = PincodeService.fillAddress(
+      _addressController.text,
+      _filled,
+      place.fullAddress,
+    );
+    _filled = place.fullAddress;
+    _cityController.text = place.area.isNotEmpty ? place.area : place.district;
+    _districtController.text = place.district;
+    _stateController.text = place.state;
+  }
+
+  /// Looks the PIN up once it has 6 digits and fills in the address.
+  Future<void> _handlePin(String pin) async {
+    if (pin == _lastPin) return;
+    _lastPin = pin;
+    setState(() {
+      _places = [];
+      _area = null;
+      _pinHint = pin.length == 6 ? 'Finding the address...' : null;
+    });
+    if (pin.length != 6) return;
+    List<PincodePlace>? found;
+    try {
+      found = await PincodeService.lookup(pin);
+    } catch (_) {
+      found = null;
+    }
+    // The agent may have left the form or typed another PIN meanwhile.
+    if (!mounted || pin != _lastPin) return;
+    final places = found;
+    setState(() {
+      if (places == null) {
+        _pinHint = 'Could not look up this PIN. Type the address yourself.';
+      } else if (places.isEmpty) {
+        _pinHint = 'No place found for this PIN code. Check it.';
+      } else {
+        _places = places;
+        _pinHint = places.length > 1
+            ? 'Now choose the area.'
+            : 'Address filled in. Add the house no. and street.';
+        _fillPlace(places.length > 1 ? places.first.withoutArea : places.first);
+      }
+    });
+  }
+
+  /// The address to save; a PIN that could not be looked up is added to it.
+  String get _addressToSave {
+    final address = _addressController.text.trim();
+    final pin = _pinController.text;
+    if (pin.length != 6 || address.contains(pin)) return address;
+    return address.isEmpty ? pin : '$address - $pin';
+  }
+
   Future<void> _handleSubmit() async {
     if (!_formKey.currentState!.validate()) return;
 
@@ -117,6 +185,7 @@ class _FieldCreateLeadScreenState extends State<FieldCreateLeadScreen> {
     }
 
     setState(() => _submitting = true);
+    final api = context.read<ApiService>();
 
     final payload = {
       'name': _nameController.text.trim(),
@@ -125,7 +194,7 @@ class _FieldCreateLeadScreenState extends State<FieldCreateLeadScreen> {
         'phone': phone,
       },
       'location': {
-        'address': _addressController.text.trim(),
+        'address': _addressToSave,
         'city': _cityController.text.trim().isNotEmpty
             ? _cityController.text.trim()
             : _districtController.text.trim(),
@@ -143,7 +212,11 @@ class _FieldCreateLeadScreenState extends State<FieldCreateLeadScreen> {
     };
 
     try {
-      final lead = await context.read<ApiService>().fieldCreateLead(payload);
+      final images = await _photos.upload(api);
+      final lead = await api.fieldCreateLead({
+        ...payload,
+        if (images.isNotEmpty) 'images': images,
+      });
       // Voice notes stay on this phone, filed under the new lead's id.
       var voiceNotesLost = false;
       if (lead.id.isNotEmpty) {
@@ -281,7 +354,55 @@ class _FieldCreateLeadScreenState extends State<FieldCreateLeadScreen> {
               ),
               const SizedBox(height: 12),
               TextFormField(
+                controller: _pinController,
+                keyboardType: TextInputType.number,
+                maxLength: 6,
+                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                decoration: InputDecoration(
+                  labelText: 'PIN Code',
+                  counterText: '',
+                  helperText:
+                      _pinHint ?? 'Type 6 digits to fill in the address',
+                  helperMaxLines: 2,
+                ),
+                validator: (v) => v == null || v.isEmpty || v.length == 6
+                    ? null
+                    : 'PIN code is 6 digits',
+                onChanged: _handlePin,
+              ),
+              const SizedBox(height: 12),
+              if (_places.length > 1) ...[
+                DropdownButtonFormField<int>(
+                  key: ValueKey(_lastPin),
+                  initialValue: _area,
+                  isExpanded: true,
+                  decoration: const InputDecoration(labelText: 'Area'),
+                  items: [
+                    for (var i = 0; i < _places.length; i++)
+                      DropdownMenuItem(
+                        value: i,
+                        child: Text(
+                          _places[i].area,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                  ],
+                  onChanged: (i) {
+                    if (i == null) return;
+                    setState(() {
+                      _area = i;
+                      _pinHint =
+                          'Address filled in. Add the house no. and street.';
+                      _fillPlace(_places[i]);
+                    });
+                  },
+                ),
+                const SizedBox(height: 12),
+              ],
+              TextFormField(
                 controller: _addressController,
+                minLines: 1,
+                maxLines: 3,
                 decoration: const InputDecoration(
                   labelText: 'Street / Landmark Address',
                 ),
@@ -354,6 +475,9 @@ class _FieldCreateLeadScreenState extends State<FieldCreateLeadScreen> {
                   hintText: 'Customer requirements, feedback...',
                 ),
               ),
+              const SizedBox(height: 20),
+
+              LeadPhotosField(photos: _photos, title: 'Photos'),
               const SizedBox(height: 20),
 
               VoiceNotesSection(pending: _voiceNotes),

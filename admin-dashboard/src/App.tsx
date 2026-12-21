@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect } from "react";
-import { Navigate, Route, Routes } from "react-router-dom";
+import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import {
   BarChart3,
   Building2,
@@ -15,6 +15,7 @@ import { useAuth } from "./auth";
 import { COMPANY_DOMAIN, applyDocumentBrand, domainBrand, rememberBrand, storedBrand } from "./brand";
 import { Layout, type NavItem } from "./components/Layout";
 import { CompanySwitcher } from "./components/CompanySwitcher";
+import { WeeklyReportPopup } from "./components/WeeklyReportPopup";
 import { Spinner } from "./components/ui";
 import { place, roleLabel } from "./format";
 import Login from "./pages/Login";
@@ -31,6 +32,7 @@ import Companies from "./pages/platform/Companies";
 import { ForgotPassword, ResetPassword } from "./pages/PasswordReset";
 import EcoAccount from "./pages/EcoAccount";
 import Portal from "./pages/portal/Portal";
+import RateService from "./pages/RateService";
 import { ACCOUNT_ICON, ECO_ROUTES, allowed, ecoNav, landingFor } from "./eco/routes";
 import { ROLE_NAMES, SUPER_ADMIN_VIEWER, hasMod, viewerFromEco, type Viewer } from "./eco/access";
 import { ModuleOff, NoAccess } from "./eco/ui";
@@ -81,6 +83,7 @@ const ecoRoutes = (viewer: Viewer) =>
 
 export default function App() {
   const { state, signOut } = useAuth();
+  const { pathname } = useLocation();
 
   useEffect(() => {
     if (state.status === "eco") void initWebPush();
@@ -107,6 +110,14 @@ export default function App() {
     else if (state.status === "admin") rememberBrand(state.admin.company);
     if (state.status === "eco" || state.status === "admin" || state.status === "staff") applyDocumentBrand(storedBrand());
   }, [state]);
+
+  // The rating link customers get on WhatsApp: the same page whether or not someone is signed in here.
+  if (/^\/rate\/[^/]+\/?$/.test(pathname))
+    return (
+      <Routes>
+        <Route path="/rate/:token" element={<RateService />} />
+      </Routes>
+    );
 
   if (state.status === "loading")
     return (
@@ -169,6 +180,7 @@ export default function App() {
         userName={state.admin.name || state.admin.email}
         userLine={state.admin.company ? `Super Admin · ${state.admin.company.name}` : "Super Admin"}
       >
+        <WeeklyReportPopup />
         <Routes>
           {fieldTracking ? (
             <>
