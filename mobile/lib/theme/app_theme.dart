@@ -17,6 +17,7 @@ class AppColors {
   static const success = Color(0xFF16A34A);
   static const successLight = Color(0xFFDCFCE7);
 
+  static const gold = Color(0xFFF59E0B); // star ratings
   static const warning = Color(0xFFD97706);
   static const warningLight = Color(0xFFFEF3C7);
 
@@ -49,7 +50,9 @@ class AppTheme {
       ),
       cardTheme: CardThemeData(
         color: AppColors.card,
-        elevation: 1,
+        elevation: 0,
+        // Cards line up with the inputs and buttons around them.
+        margin: const EdgeInsets.symmetric(vertical: 4),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(12),
           side: const BorderSide(color: AppColors.border),

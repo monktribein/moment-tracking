@@ -65,7 +65,7 @@ export default function Leads() {
     <>
       <PageHeader
         title="Leads"
-        subtitle="Every property lead: review it, assign it to a field agent and follow it to conversion."
+        subtitle="Every customer lead: review it, assign it to a field agent and follow it to conversion."
         actions={
           <>
             <Button icon={<RefreshCw size={16} />} onClick={refresh}>
@@ -136,7 +136,7 @@ export default function Leads() {
               <table className="table">
                 <thead>
                   <tr>
-                    <th>Property</th>
+                    <th>Shop</th>
                     <th>Owner</th>
                     <th>Added by</th>
                     <th>Field agent</th>

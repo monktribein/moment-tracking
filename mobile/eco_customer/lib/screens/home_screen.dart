@@ -38,7 +38,7 @@ class HomeScreen extends ConsumerWidget {
                   ),
                 ]),
               ),
-              GreetingHeader(name: '${me['name'] ?? auth.user.name}', subtitle: '${me['products'] ?? 0} product(s) registered · ${me['openComplaints'] ?? 0} open request(s)'),
+              GreetingHeader(name: '${me['name'] ?? auth.user.name}', subtitle: '${_count(me['products'], 'product')} registered · ${_count(me['openComplaints'], 'open request')}'),
               Padding(
                 padding: const EdgeInsets.all(14),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -88,3 +88,6 @@ class HomeScreen extends ConsumerWidget {
     );
   }
 }
+
+/// "1 product", "3 products".
+String _count(Object? n, String noun) => '${n ?? 0} $noun${n == 1 ? '' : 's'}';

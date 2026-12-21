@@ -110,7 +110,7 @@ export const eco = {
   createDistributor: (body: Row) => post("/distributors", body),
   updateDistributor: (id: string, body: Row) => patch(`/distributors/${enc(id)}`, body),
   assignExecutive: (id: string, employeeId: string, reason?: string) => post(`/distributors/${enc(id)}/assign`, { employeeId, ...(reason ? { reason } : {}) }),
-  portalAccess: (id: string, enabled: boolean) => post<{ distributor: Row; temporaryPassword?: string }>(`/distributors/${enc(id)}/portal-access`, { enabled }),
+  portalAccess: (id: string, enabled: boolean, role?: "distributor" | "dealer") => post<{ distributor: Row; temporaryPassword?: string }>(`/distributors/${enc(id)}/portal-access`, role ? { enabled, role } : { enabled }),
   importDistributors: (file: File, dryRun: boolean) => {
     const form = new FormData();
     form.append("file", file);

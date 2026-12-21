@@ -75,7 +75,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   const Center(child: AppLogo(size: 150)),
                   const SizedBox(height: 16),
                   const Text(
-                    'Moment Field Executive Management',
+                    'Moment Field',
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       fontSize: 22,
@@ -85,14 +85,14 @@ class _LoginScreenState extends State<LoginScreen> {
                   ),
                   const SizedBox(height: 4),
                   const Text(
-                    'Fleet GPS Radar & Lead Management System',
+                    'Attendance, travel & customer leads',
                     textAlign: TextAlign.center,
                     style: TextStyle(fontSize: 14, color: AppColors.muted),
                   ),
                   const SizedBox(height: 28),
 
                   const Text(
-                    'Field Staff Sign In',
+                    'Sign in to start your day',
                     style: TextStyle(
                       fontSize: 16,
                       fontWeight: FontWeight.w700,
@@ -139,7 +139,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     controller: _fieldPhoneController,
                     keyboardType: TextInputType.phone,
                     decoration: const InputDecoration(
-                      labelText: 'Mobile Phone (10 digits)',
+                      labelText: 'Mobile Number (10 digits)',
                       prefixIcon: Icon(Icons.phone_outlined),
                     ),
                   ),
@@ -165,14 +165,14 @@ class _LoginScreenState extends State<LoginScreen> {
                               color: Colors.white,
                             ),
                           )
-                        : const Text('Sign in as Field Staff'),
+                        : const Text('Sign In'),
                   ),
 
                   const SizedBox(height: 16),
                   const Text(
-                    'Connected to Render Cloud API: https://moment-tracking.onrender.com',
+                    'Forgot your password? Contact your manager.',
                     textAlign: TextAlign.center,
-                    style: TextStyle(fontSize: 11, color: AppColors.faint),
+                    style: TextStyle(fontSize: 12, color: AppColors.muted),
                   ),
                 ],
               ),

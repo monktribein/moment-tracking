@@ -210,7 +210,7 @@ class MyRequestsScreen extends ConsumerWidget {
       child: Scaffold(
         appBar: AppBar(
           title: const Text('My requests'),
-          bottom: const TabBar(labelColor: Colors.white, unselectedLabelColor: Colors.white70, indicatorColor: EcoColors.orange, tabs: [Tab(text: 'All'), Tab(text: 'Open'), Tab(text: 'In Progress'), Tab(text: 'Closed')]),
+          bottom: const TabBar(labelPadding: EdgeInsets.symmetric(horizontal: 4), labelColor: Colors.white, unselectedLabelColor: Colors.white70, indicatorColor: EcoColors.orange, tabs: [Tab(text: 'All'), Tab(text: 'Open'), Tab(text: 'In Progress'), Tab(text: 'Closed')]),
         ),
         floatingActionButton: FloatingActionButton.extended(
           backgroundColor: EcoColors.orange,

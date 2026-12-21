@@ -46,7 +46,7 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
                 const SizedBox(width: 10),
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text('${x['category']}', style: const TextStyle(fontWeight: FontWeight.w700)),
+                    Text(words(x['category']), style: const TextStyle(fontWeight: FontWeight.w700)),
                     Text('${inDate(x['expenseDate'])}${(x['description'] ?? '').toString().isEmpty ? '' : ' · ${x['description']}'}', style: const TextStyle(color: EcoColors.muted), maxLines: 2),
                     if (((x['remainingAmount'] as num?) ?? 0) > 0)
                       Text('Claimed ${inr(x['claimedAmount'])} · Approved ${inr(x['amount'])} · ${inr(x['remainingAmount'])} remaining', style: const TextStyle(color: EcoColors.orange, fontSize: 12)),

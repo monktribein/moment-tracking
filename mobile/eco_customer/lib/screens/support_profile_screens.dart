@@ -20,7 +20,7 @@ class ContactSupportScreen extends StatelessWidget {
         const Text('Our support team is here to assist you.', textAlign: TextAlign.center, style: TextStyle(color: EcoColors.muted)),
         const SizedBox(height: 24),
         if (phone.isEmpty && whatsapp.isEmpty)
-          const EmptyView(text: 'Support contact is not set up in this build', hint: 'Raise a service request from the home screen instead.', icon: Icons.phone_disabled)
+          const EmptyView(text: 'Phone support is not available right now', hint: 'Raise a service request from the home screen instead.', icon: Icons.phone_disabled)
         else ...[
           if (phone.isNotEmpty) OutlinedButton.icon(onPressed: () => openPhone(phone), icon: const Icon(Icons.call), label: const Text('Call support')),
           const SizedBox(height: 12),
