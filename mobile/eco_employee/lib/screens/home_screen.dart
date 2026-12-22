@@ -12,6 +12,7 @@ const roleNames = {
   'field_support': 'Field Support Executive',
   'support_manager': 'Support Manager',
   'hr': 'HR',
+  'logistics': 'Logistics Executive',
 };
 
 /// Home (design: 08 field sales app / 11 field support app): greeting, today's figures, icon tiles.
@@ -29,6 +30,7 @@ class HomeScreen extends ConsumerWidget {
     final orders = user.hasModule('orders');
     final sales = (user.role == 'field_sales' || user.role == 'tele_sales') && user.hasModule('sales');
     final support = user.role == 'field_support' && user.hasModule('service');
+    final logistics = user.role == 'logistics' && orders;
 
     Future<Map<String, dynamic>> load() async {
       final out = <String, dynamic>{};
@@ -41,6 +43,7 @@ class HomeScreen extends ConsumerWidget {
         final done = await api.page('/v1/complaints', query: {'limit': 1, 'status': 'closed'});
         out['tickets'] = {'all': all.total, 'progress': progress.total, 'today': today.total, 'done': done.total};
       }
+      if (logistics) out['ship'] = await api.get('/v1/logistics/summary');
       final notes = await api.page('/v1/notifications', query: {'limit': 1});
       out['unread'] = notes.extra['unread'] ?? 0;
       return out;
@@ -54,6 +57,7 @@ class HomeScreen extends ConsumerWidget {
             final today = d['today'] as Map?;
             final dash = (d['dash'] as Map?) ?? {};
             final t = (d['tickets'] as Map?) ?? {};
+            final ship = (d['ship'] as Map?) ?? {};
             return ListView(children: [
               GreetingHeader(
                 name: user.name,
@@ -73,6 +77,13 @@ class HomeScreen extends ConsumerWidget {
                       StatTile(label: "Today's visits", value: '${dash['visitsToday'] ?? 0}', icon: Icons.location_on_outlined, color: EcoColors.green, onTap: () => context.go('/visits')),
                       StatTile(label: 'Follow-ups due', value: '${dash['followupsDueToday'] ?? 0}', icon: Icons.event_note_outlined, color: EcoColors.violet, onTap: () => context.push('/followups')),
                       StatTile(label: 'Calls (7 days)', value: '${dash['callsLast7Days'] ?? 0}', icon: Icons.call_outlined, color: EcoColors.orange),
+                    ]),
+                  if (logistics)
+                    GridView.count(crossAxisCount: 2, shrinkWrap: true, physics: const NeverScrollableScrollPhysics(), childAspectRatio: 1.8, mainAxisSpacing: 4, crossAxisSpacing: 8, children: [
+                      StatTile(label: 'To dispatch', value: '${ship['pending'] ?? 0}', icon: Icons.inventory_2_outlined, color: EcoColors.orange, onTap: () => context.go('/shipments')),
+                      StatTile(label: 'On the way', value: '${ship['dispatched'] ?? 0}', icon: Icons.local_shipping_outlined, color: EcoColors.blue, onTap: () => context.go('/shipments')),
+                      StatTile(label: 'Overdue', value: '${ship['overdue'] ?? 0}', icon: Icons.warning_amber_rounded, color: EcoColors.red, onTap: () => context.go('/shipments')),
+                      StatTile(label: 'Delivered today', value: '${ship['deliveredToday'] ?? 0}', icon: Icons.verified_outlined, color: EcoColors.green, onTap: () => context.go('/shipments')),
                     ]),
                   if (support)
                     GridView.count(crossAxisCount: 2, shrinkWrap: true, physics: const NeverScrollableScrollPhysics(), childAspectRatio: 1.8, mainAxisSpacing: 4, crossAxisSpacing: 8, children: [
@@ -99,6 +110,7 @@ class HomeScreen extends ConsumerWidget {
                           IconTile(icon: Icons.receipt_long_rounded, label: 'My Orders', color: EcoColors.teal, onTap: () => context.go('/requests')),
                         ],
                       ],
+                      if (logistics) IconTile(icon: Icons.local_shipping_rounded, label: 'Shipments', color: EcoColors.blue, onTap: () => context.go('/shipments')),
                       if (support) ...[
                         IconTile(icon: Icons.confirmation_number_rounded, label: 'My Tickets', color: EcoColors.blue, onTap: () => context.go('/tickets')),
                         IconTile(icon: Icons.build_rounded, label: 'Service Visit', color: EcoColors.orange, onTap: () => context.go('/tickets')),
