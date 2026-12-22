@@ -26,7 +26,7 @@ export class ServiceReportDto {
   @Trim() @IsOptional() @IsString() @MaxLength(4000) notes?: string;
   @IsOptional() @IsIn(["en", "hi", "hi-en"]) transcriptLang?: "en" | "hi" | "hi-en";
   @IsOptional() @IsArray() @ArrayMaxSize(10) @IsString({ each: true }) @MaxLength(300, { each: true }) photos?: string[];
-  /** resolved: the job is done (then request the customer OTP). pending: more work is needed. */
+  /** resolved: the job is done (the customer is then asked to rate it and gets the OTP). pending: more work is needed. */
   @IsIn(["resolved", "pending"]) outcome!: "resolved" | "pending";
   @ValidateIf((o: ServiceReportDto) => o.outcome === "pending" || o.furtherAction !== undefined)
   @Trim() @IsString() @IsNotEmpty() @MaxLength(1000) furtherAction?: string;

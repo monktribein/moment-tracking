@@ -52,6 +52,18 @@ export interface LeadCoordinates {
   lng: number | null;
 }
 
+/** A field agent's proof of finishing a lead: who, when, the GPS position and the photos taken there. */
+export interface LeadCompletion {
+  /** ISO time, set by the server. */
+  completedAt: string;
+  byId: string;
+  byName: string;
+  byCode: string;
+  location: { lat: number; lng: number; accuracy: number | null };
+  images: string[];
+  note: string;
+}
+
 export interface LeadRecord {
   _id: Types.ObjectId;
   companyId: string;
@@ -90,6 +102,7 @@ export interface LeadRecord {
   fieldVerifiedById?: Types.ObjectId | null;
   lastUpdatedByName?: string;
   lastUpdatedByRole?: string;
+  completion?: LeadCompletion | null;
   documentChecklist?: any;
   documentCategory?: string;
   docVerificationStatus?: string;

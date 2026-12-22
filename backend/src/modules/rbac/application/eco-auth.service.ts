@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, Injectable, UnauthorizedException } from "@nestjs/common";
+import { BadRequestException, ConflictException, Injectable, NotFoundException, UnauthorizedException } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { JwtService } from "@nestjs/jwt";
 import { compare, hash } from "bcryptjs";
@@ -8,8 +8,19 @@ import { ECO_TOKEN_SCOPE, type EcoTokenPayload, type Principal } from "../domain
 import { inactiveReason, RbacService, type UserRow } from "./rbac.service";
 import { MobileOtpService } from "./mobile-otp.service";
 import { tenDigits } from "../../notifications/application/whatsapp.service";
+import { industryOf, type Industry } from "../../platform/domain/company-modules";
+import { domainProblem, normalizeDomain } from "../../platform/domain/company-domain";
+import { activeAdminCompanyId } from "../../super-admin/domain/super-admin.constants";
 
 const DUMMY_HASH = "$2b$10$CwTycUXWue0Thq9StjUM0uJ8.2LzvJFuG7cJ5SvQ2m5r7L1Z8d1mK";
+
+/** The signed-in person's company as the apps show it: name, industry and logo (a data: URL, or ""). */
+export interface EcoCompany {
+  id: string;
+  name: string;
+  industry: Industry;
+  logo: string;
+}
 
 export interface EcoSession {
   token: string;
@@ -37,7 +48,7 @@ export class EcoAuthService {
     return process.env.ECO_JWT_EXPIRES_IN || "8h";
   }
 
-  profile(p: Principal, company?: { id: string; name: string } | null) {
+  profile(p: Principal, company?: EcoCompany | null) {
     return {
       id: p.id,
       kind: p.kind,
@@ -45,7 +56,10 @@ export class EcoAuthService {
       email: p.email,
       phone: p.phone,
       role: p.role,
+      roleName: p.roleName ?? p.role,
       permissions: p.permissions,
+      modules: p.modules,
+      industry: p.industry,
       companyId: p.companyId,
       company: company ?? null,
       employeeId: p.employeeId,
@@ -55,7 +69,27 @@ export class EcoAuthService {
   }
 
   private async companyOf(p: Principal) {
-    return this.sql.one<{ id: string; name: string }>(`SELECT id, name FROM leads.companies WHERE id = $1`, [p.companyId]);
+    const row = await this.sql.one<{ id: string; name: string; industry: string | null; logo: string | null }>(`SELECT id, name, industry, logo FROM leads.companies WHERE id = $1`, [p.companyId]);
+    return row ? { id: row.id, name: row.name, industry: industryOf(row.industry), logo: row.logo ?? "" } : null;
+  }
+
+  /** A company's name and logo for its own sign-in page, by web name (slug) or id. No other company data. */
+  async brand(key: string): Promise<{ id: string; name: string; logo: string; slug: string; domain: string }> {
+    const invalid = new NotFoundException("This sign-in link is not valid");
+    const k = key.trim().toLowerCase();
+    type Row = { id: string; name: string; logo: string | null; slug: string | null; domain: string | null };
+    let row: Row | null = null;
+    if (k.includes(".")) {
+      // The company's own domain (the dashboard opened at https://indopride.com asks for "indopride.com").
+      const domain = normalizeDomain(k);
+      if (!domain || domainProblem(domain)) throw invalid;
+      row = await this.sql.one<Row>(`SELECT id, name, logo, slug, custom_domain AS domain FROM leads.companies WHERE custom_domain = $1 LIMIT 1`, [domain]);
+    } else {
+      if (!/^[a-z0-9-]{1,60}$/.test(k)) throw invalid;
+      row = await this.sql.one<Row>(`SELECT id, name, logo, slug, custom_domain AS domain FROM leads.companies WHERE slug = $1 OR id = $1 LIMIT 1`, [k]);
+    }
+    if (!row) throw invalid;
+    return { id: row.id, name: row.name, logo: row.logo ?? "", slug: row.slug ?? "", domain: row.domain ?? "" };
   }
 
   private sign(user: { id: string; role: string; tokenVersion: number }): string {
@@ -100,14 +134,19 @@ export class EcoAuthService {
       return this.rbac.principalFromRow(user);
     }
     if (payload.scope === "admin") {
-      const admin = await this.sql.one<{ id: string; name: string; email: string; role: string; status: string; tokenVersion: number; companyId: string | null; companyStatus: string | null }>(
-        `SELECT a.id, a.name, a.email, a.role, a.status, a.token_version, a.company_id, c.status AS company_status FROM leads.admin_users a LEFT JOIN leads.companies c ON c.id = a.company_id WHERE a.id = $1`,
+      // The token names the company the Super Admin works in (cid; missing on older tokens = their home company).
+      const cid = typeof (payload as { cid?: unknown }).cid === "string" ? (payload as { cid: string }).cid : undefined;
+      const admin = await this.sql.one<{ id: string; name: string; email: string; role: string; status: string; tokenVersion: number; companyId: string | null; extraCompanyIds: string[] | null }>(
+        `SELECT id, name, email, role, status, token_version, company_id, extra_company_ids FROM leads.admin_users WHERE id = $1`,
         [payload.sub],
       );
-      if (!admin || admin.role !== "super_admin" || !admin.companyId) throw new UnauthorizedException("This token cannot use the Eco Sor API");
+      if (!admin || admin.role !== "super_admin" || !admin.companyId) throw new UnauthorizedException("This token cannot use this API");
       if ((payload.tv ?? 0) !== (admin.tokenVersion ?? 0)) throw expired;
-      if (admin.status !== "active" || admin.companyStatus !== "active") throw new UnauthorizedException("This account is suspended.");
-      return this.rbac.principalForAdmin({ id: admin.id, name: admin.name, email: admin.email, companyId: admin.companyId });
+      const companyId = activeAdminCompanyId(admin, cid);
+      if (!companyId) throw expired;
+      const company = await this.sql.one<{ status: string; disabledModules: string[] | null; industry: string | null }>(`SELECT status, disabled_modules, industry FROM leads.companies WHERE id = $1`, [companyId]);
+      if (admin.status !== "active" || company?.status !== "active") throw new UnauthorizedException("This account is suspended.");
+      return this.rbac.principalForAdmin({ id: admin.id, name: admin.name, email: admin.email, companyId, companyDisabledModules: company.disabledModules, companyIndustry: company.industry });
     }
     throw new UnauthorizedException("This token is not valid here");
   }
@@ -123,9 +162,17 @@ export class EcoAuthService {
     return { token: this.sign({ id: p.id, role: p.role, tokenVersion: user?.tokenVersion ?? 0 }), expiresIn: this.expiresIn };
   }
 
-  /** Ends every session of this user (token version + 1). */
+  /** Every session of the user ends, so no phone keeps getting their push notifications either. */
+  private async forgetDevices(userId: string): Promise<void> {
+    await this.sql.exec(`DELETE FROM leads.push_devices WHERE user_id = $1`, [userId]);
+  }
+
+  /** Ends every session of this user (token version + 1) and stops pushes to their phones. */
   async logout(p: Principal): Promise<void> {
-    if (p.kind === "user") await this.sql.exec(`UPDATE leads.lead_users SET token_version = token_version + 1 WHERE id = $1`, [p.id]);
+    if (p.kind === "user") {
+      await this.sql.exec(`UPDATE leads.lead_users SET token_version = token_version + 1 WHERE id = $1`, [p.id]);
+      await this.forgetDevices(p.id);
+    }
     await this.audit.logQuietly(p, "auth.logout", "user", p.id);
   }
 
@@ -133,8 +180,9 @@ export class EcoAuthService {
     if (p.kind === "admin") throw new BadRequestException("Change a Super Admin password from the console.");
     const user = await this.rbac.userRowById(p.id);
     if (!user?.passwordHash || !(await compare(currentPassword, user.passwordHash))) throw new BadRequestException("Current password is incorrect");
-    if (currentPassword === newPassword) throw new BadRequestException("Choose a password different from the current one");
     const row = await this.sql.one<{ tokenVersion: number }>(`UPDATE leads.lead_users SET password_hash = $2, token_version = token_version + 1 WHERE id = $1 RETURNING token_version`, [p.id, await hash(newPassword, this.rounds)]);
+    // Other sessions end; the phone that changed the password registers itself again with its new session.
+    await this.forgetDevices(p.id);
     await this.audit.logQuietly(p, "auth.password_changed", "user", p.id);
     return { token: this.sign({ id: p.id, role: p.role, tokenVersion: row!.tokenVersion }), expiresIn: this.expiresIn };
   }
@@ -155,6 +203,7 @@ export class EcoAuthService {
     await this.otp.verify(mobile, "reset_password", code);
     const updated = await this.sql.exec(`UPDATE leads.lead_users SET password_hash = $2, token_version = token_version + 1 WHERE id = $1`, [user.id, await hash(newPassword, this.rounds)]);
     if (!updated) throw new ConflictException("Account not found");
+    await this.forgetDevices(user.id);
     await this.audit.logQuietly({ id: user.id, role: user.roleCode, companyId: user.companyId }, "auth.password_reset", "user", user.id);
   }
 }

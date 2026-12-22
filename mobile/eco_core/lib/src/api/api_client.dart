@@ -9,13 +9,19 @@ import 'token_store.dart';
 
 /// An error from the API or the network, with a message fit to show the user.
 class ApiException implements Exception {
-  ApiException(this.message, {this.status, this.offline = false});
+  ApiException(this.message, {this.status, this.code, this.offline = false});
 
   final String message;
   final int? status;
 
+  /// The API's error code, if it sent one (e.g. 'MODULE_DISABLED').
+  final String? code;
+
   /// True when the request never reached the server (no internet, timeout).
   final bool offline;
+
+  /// The platform owner switched this module off for the company (HR, Sales, ...).
+  bool get moduleDisabled => status == 403 && code == 'MODULE_DISABLED';
 
   @override
   String toString() => message;
@@ -82,6 +88,8 @@ class ApiClient {
     return 'Something went wrong (${status ?? 'no response'}). Please try again.';
   }
 
+  static String? _codeOf(dynamic data) => data is Map && data['code'] is String ? data['code'] as String : null;
+
   ApiException _wrap(Object e) {
     if (e is ApiException) return e;
     if (e is DioException) {
@@ -93,7 +101,7 @@ class ApiClient {
           return ApiException('No internet connection, or the server is not reachable. Check your network and try again.', offline: true);
         default:
           if (e.error is SocketException) return ApiException('No internet connection. Check your network and try again.', offline: true);
-          return ApiException(_messageOf(e.response?.data, e.response?.statusCode), status: e.response?.statusCode);
+          return ApiException(_messageOf(e.response?.data, e.response?.statusCode), status: e.response?.statusCode, code: _codeOf(e.response?.data));
       }
     }
     return ApiException(e.toString());
@@ -103,7 +111,7 @@ class ApiClient {
     try {
       final res = await call();
       final body = res.data;
-      if (body is Map && body['success'] == false) throw ApiException(_messageOf(body, res.statusCode), status: res.statusCode);
+      if (body is Map && body['success'] == false) throw ApiException(_messageOf(body, res.statusCode), status: res.statusCode, code: _codeOf(body));
       return res;
     } catch (e) {
       throw _wrap(e);
@@ -121,6 +129,8 @@ class ApiClient {
       _data(await _send(() => _dio.post(path, data: body ?? <String, dynamic>{}, queryParameters: _clean(query), options: _opts(headers: headers, auth: auth))));
 
   Future<dynamic> patch(String path, {Object? body}) async => _data(await _send(() => _dio.patch(path, data: body)));
+
+  Future<dynamic> put(String path, {Object? body}) async => _data(await _send(() => _dio.put(path, data: body ?? <String, dynamic>{})));
 
   /// A paged list (`{ data: [...], meta: { page, limit, total } }`).
   Future<Paged> page(String path, {Map<String, dynamic>? query}) async {

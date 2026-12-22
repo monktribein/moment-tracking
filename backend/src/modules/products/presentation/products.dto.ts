@@ -1,5 +1,5 @@
 import { Transform } from "class-transformer";
-import { IsBoolean, IsIn, IsNotEmpty, IsOptional, IsString, MaxLength } from "class-validator";
+import { IsBoolean, IsIn, IsNotEmpty, IsNumber, IsOptional, IsString, Max, MaxLength, Min, ValidateIf } from "class-validator";
 import { PageQueryDto } from "../../../common/eco/pagination";
 import { Trim } from "../../../common/eco/params";
 
@@ -10,6 +10,8 @@ export class CreateProductDto {
   @Trim() @IsString() @IsNotEmpty() @MaxLength(80) model!: string;
   @Trim() @IsString() @IsNotEmpty() @MaxLength(80) sku!: string;
   @Trim() @IsOptional() @IsString() @MaxLength(1000) description?: string;
+  /** Price in rupees (up to 2 decimals). Leave out for none. */
+  @IsOptional() @IsNumber({ maxDecimalPlaces: 2, allowNaN: false, allowInfinity: false }) @Min(0) @Max(100_000_000) price?: number;
 }
 
 export class UpdateProductDto {
@@ -18,6 +20,8 @@ export class UpdateProductDto {
   @Trim() @IsOptional() @IsString() @IsNotEmpty() @MaxLength(80) model?: string;
   @Trim() @IsOptional() @IsString() @IsNotEmpty() @MaxLength(80) sku?: string;
   @Trim() @IsOptional() @IsString() @MaxLength(1000) description?: string;
+  /** Price in rupees (up to 2 decimals); null removes it; left out keeps it. */
+  @ValidateIf((o) => o.price !== null && o.price !== undefined) @IsNumber({ maxDecimalPlaces: 2, allowNaN: false, allowInfinity: false }) @Min(0) @Max(100_000_000) price?: number | null;
 }
 
 export class SetActiveDto {

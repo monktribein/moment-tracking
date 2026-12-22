@@ -41,6 +41,7 @@ export const leadsLeadAttendances = leadsSchema.table("lead_attendances", {
   "trackedPoints": doublePrecision("tracked_points"), // model: trackedPoints
   "distanceMeasuredAt": timestamp("distance_measured_at", { withTimezone: true, mode: "date" }), // model: distanceMeasuredAt
   "companyId": text("company_id"), // model: companyId
+  "distanceSource": text("distance_source"), // model: distanceSource
   _nulls: text("_nulls").array(),
   _extra: jsonb("_extra"),
 });
@@ -155,6 +156,7 @@ export const leadsLeads = leadsSchema.table("leads", {
   "updatedAt": timestamp("updated_at", { withTimezone: true, mode: "date" }), // model: updatedAt
   "version": doublePrecision("version"), // model: __v
   "companyId": text("company_id"), // model: companyId
+  "completion": jsonb("completion"), // model: completion
   _nulls: text("_nulls").array(),
   _extra: jsonb("_extra"),
 });
@@ -172,6 +174,7 @@ export const leadsAdminUsers = leadsSchema.table("admin_users", {
   "createdAt": timestamp("created_at", { withTimezone: true, mode: "date" }), // model: createdAt
   "updatedAt": timestamp("updated_at", { withTimezone: true, mode: "date" }), // model: updatedAt
   "companyId": text("company_id"), // model: companyId
+  "extraCompanyIds": text("extra_company_ids").array(), // model: extraCompanyIds
   _nulls: text("_nulls").array(),
   _extra: jsonb("_extra"),
 });
@@ -189,6 +192,11 @@ export const leadsCompanies = leadsSchema.table("companies", {
   "createdByAdminName": text("created_by_admin_name"), // model: createdByAdminName
   "createdAt": timestamp("created_at", { withTimezone: true, mode: "date" }), // model: createdAt
   "updatedAt": timestamp("updated_at", { withTimezone: true, mode: "date" }), // model: updatedAt
+  "disabledModules": text("disabled_modules").array(), // model: disabledModules
+  "industry": text("industry"), // model: industry
+  "logo": text("logo"), // model: logo
+  "slug": text("slug"), // model: slug
+  "customDomain": text("custom_domain"), // model: customDomain
   _nulls: text("_nulls").array(),
   _extra: jsonb("_extra"),
 });
@@ -299,6 +307,10 @@ export const leadsComplaints = leadsSchema.table("complaints", {
   "closedAt": timestamp("closed_at", { withTimezone: true, mode: "date" }), // model: closedAt
   "createdAt": timestamp("created_at", { withTimezone: true, mode: "date" }), // model: createdAt
   "updatedAt": timestamp("updated_at", { withTimezone: true, mode: "date" }), // model: updatedAt
+  "feedbackRating": doublePrecision("feedback_rating"), // model: feedbackRating
+  "feedbackComment": text("feedback_comment"), // model: feedbackComment
+  "feedbackAt": timestamp("feedback_at", { withTimezone: true, mode: "date" }), // model: feedbackAt
+  "distributorId": text("distributor_id"), // model: distributorId
   _nulls: text("_nulls").array(),
   _extra: jsonb("_extra"),
 });
@@ -381,6 +393,7 @@ export const leadsDistributors = leadsSchema.table("distributors", {
   "createdBy": text("created_by"), // model: createdBy
   "createdAt": timestamp("created_at", { withTimezone: true, mode: "date" }), // model: createdAt
   "updatedAt": timestamp("updated_at", { withTimezone: true, mode: "date" }), // model: updatedAt
+  "partnerType": text("partner_type"), // model: partnerType
   _nulls: text("_nulls").array(),
   _extra: jsonb("_extra"),
 });
@@ -638,6 +651,7 @@ export const leadsProducts = leadsSchema.table("products", {
   "createdBy": text("created_by"), // model: createdBy
   "createdAt": timestamp("created_at", { withTimezone: true, mode: "date" }), // model: createdAt
   "updatedAt": timestamp("updated_at", { withTimezone: true, mode: "date" }), // model: updatedAt
+  "price": doublePrecision("price"), // model: price
   _nulls: text("_nulls").array(),
   _extra: jsonb("_extra"),
 });
@@ -757,6 +771,7 @@ export const leadsRoles = leadsSchema.table("roles", {
   "description": text("description"), // model: description
   "isSystem": boolean("is_system"), // model: isSystem
   "isActive": boolean("is_active"), // model: isActive
+  "parentRoleId": text("parent_role_id"), // model: parentRoleId
   "createdAt": timestamp("created_at", { withTimezone: true, mode: "date" }), // model: createdAt
   "updatedAt": timestamp("updated_at", { withTimezone: true, mode: "date" }), // model: updatedAt
   _nulls: text("_nulls").array(),
@@ -908,6 +923,268 @@ export const leadsMobileOtps = leadsSchema.table("mobile_otps", {
   "verifiedAt": timestamp("verified_at", { withTimezone: true, mode: "date" }), // model: verifiedAt
   "invalidatedAt": timestamp("invalidated_at", { withTimezone: true, mode: "date" }), // model: invalidatedAt
   "deliveryStatus": text("delivery_status"), // model: deliveryStatus
+  "createdAt": timestamp("created_at", { withTimezone: true, mode: "date" }), // model: createdAt
+  "updatedAt": timestamp("updated_at", { withTimezone: true, mode: "date" }), // model: updatedAt
+  _nulls: text("_nulls").array(),
+  _extra: jsonb("_extra"),
+});
+
+/** leads.push_devices */
+export const leadsPushDevices = leadsSchema.table("push_devices", {
+  id: text("id").primaryKey(), // model: _id
+  "companyId": text("company_id"), // model: companyId
+  "userId": text("user_id"), // model: userId
+  "token": text("token"), // model: token
+  "platform": text("platform"), // model: platform
+  "app": text("app"), // model: app
+  "lastSeenAt": timestamp("last_seen_at", { withTimezone: true, mode: "date" }), // model: lastSeenAt
+  "createdAt": timestamp("created_at", { withTimezone: true, mode: "date" }), // model: createdAt
+  "updatedAt": timestamp("updated_at", { withTimezone: true, mode: "date" }), // model: updatedAt
+  _nulls: text("_nulls").array(),
+  _extra: jsonb("_extra"),
+});
+
+/** leads.pharma_chemists */
+export const leadsPharmaChemists = leadsSchema.table("pharma_chemists", {
+  id: text("id").primaryKey(), // model: _id
+  "companyId": text("company_id"), // model: companyId
+  "firmName": text("firm_name"), // model: firmName
+  "contactPerson": text("contact_person"), // model: contactPerson
+  "mobile": text("mobile"), // model: mobile
+  "email": text("email"), // model: email
+  "drugLicenceNo": text("drug_licence_no"), // model: drugLicenceNo
+  "gstin": text("gstin"), // model: gstin
+  "address": text("address"), // model: address
+  "city": text("city"), // model: city
+  "state": text("state"), // model: state
+  "pin": text("pin"), // model: pin
+  "lat": doublePrecision("lat"), // model: lat
+  "lng": doublePrecision("lng"), // model: lng
+  "category": text("category"), // model: category
+  "stockistId": text("stockist_id"), // model: stockistId
+  "assignedEmployeeId": text("assigned_employee_id"), // model: assignedEmployeeId
+  "notes": text("notes"), // model: notes
+  "isActive": boolean("is_active"), // model: isActive
+  "createdBy": text("created_by"), // model: createdBy
+  "createdAt": timestamp("created_at", { withTimezone: true, mode: "date" }), // model: createdAt
+  "updatedAt": timestamp("updated_at", { withTimezone: true, mode: "date" }), // model: updatedAt
+  _nulls: text("_nulls").array(),
+  _extra: jsonb("_extra"),
+});
+
+/** leads.pharma_dcrs */
+export const leadsPharmaDcrs = leadsSchema.table("pharma_dcrs", {
+  id: text("id").primaryKey(), // model: _id
+  "companyId": text("company_id"), // model: companyId
+  "employeeId": text("employee_id"), // model: employeeId
+  "reportDate": text("report_date"), // model: reportDate
+  "workType": text("work_type"), // model: workType
+  "area": text("area"), // model: area
+  "remarks": text("remarks"), // model: remarks
+  "doctorCalls": doublePrecision("doctor_calls"), // model: doctorCalls
+  "chemistCalls": doublePrecision("chemist_calls"), // model: chemistCalls
+  "stockistCalls": doublePrecision("stockist_calls"), // model: stockistCalls
+  "status": text("status"), // model: status
+  "submittedAt": timestamp("submitted_at", { withTimezone: true, mode: "date" }), // model: submittedAt
+  "reviewedBy": text("reviewed_by"), // model: reviewedBy
+  "reviewedAt": timestamp("reviewed_at", { withTimezone: true, mode: "date" }), // model: reviewedAt
+  "reviewNote": text("review_note"), // model: reviewNote
+  "createdAt": timestamp("created_at", { withTimezone: true, mode: "date" }), // model: createdAt
+  "updatedAt": timestamp("updated_at", { withTimezone: true, mode: "date" }), // model: updatedAt
+  _nulls: text("_nulls").array(),
+  _extra: jsonb("_extra"),
+});
+
+/** leads.pharma_doctors */
+export const leadsPharmaDoctors = leadsSchema.table("pharma_doctors", {
+  id: text("id").primaryKey(), // model: _id
+  "companyId": text("company_id"), // model: companyId
+  "name": text("name"), // model: name
+  "qualification": text("qualification"), // model: qualification
+  "specialization": text("specialization"), // model: specialization
+  "clinicName": text("clinic_name"), // model: clinicName
+  "registrationNo": text("registration_no"), // model: registrationNo
+  "mobile": text("mobile"), // model: mobile
+  "email": text("email"), // model: email
+  "address": text("address"), // model: address
+  "city": text("city"), // model: city
+  "state": text("state"), // model: state
+  "pin": text("pin"), // model: pin
+  "lat": doublePrecision("lat"), // model: lat
+  "lng": doublePrecision("lng"), // model: lng
+  "category": text("category"), // model: category
+  "visitsPerMonth": doublePrecision("visits_per_month"), // model: visitsPerMonth
+  "preferredTime": text("preferred_time"), // model: preferredTime
+  "assignedEmployeeId": text("assigned_employee_id"), // model: assignedEmployeeId
+  "notes": text("notes"), // model: notes
+  "isActive": boolean("is_active"), // model: isActive
+  "createdBy": text("created_by"), // model: createdBy
+  "createdAt": timestamp("created_at", { withTimezone: true, mode: "date" }), // model: createdAt
+  "updatedAt": timestamp("updated_at", { withTimezone: true, mode: "date" }), // model: updatedAt
+  _nulls: text("_nulls").array(),
+  _extra: jsonb("_extra"),
+});
+
+/** leads.pharma_products */
+export const leadsPharmaProducts = leadsSchema.table("pharma_products", {
+  id: text("id").primaryKey(), // model: _id
+  "companyId": text("company_id"), // model: companyId
+  "productCode": text("product_code"), // model: productCode
+  "name": text("name"), // model: name
+  "composition": text("composition"), // model: composition
+  "strength": text("strength"), // model: strength
+  "dosageForm": text("dosage_form"), // model: dosageForm
+  "therapeuticCategory": text("therapeutic_category"), // model: therapeuticCategory
+  "packSize": text("pack_size"), // model: packSize
+  "mrp": doublePrecision("mrp"), // model: mrp
+  "ptr": doublePrecision("ptr"), // model: ptr
+  "description": text("description"), // model: description
+  "isActive": boolean("is_active"), // model: isActive
+  "createdBy": text("created_by"), // model: createdBy
+  "createdAt": timestamp("created_at", { withTimezone: true, mode: "date" }), // model: createdAt
+  "updatedAt": timestamp("updated_at", { withTimezone: true, mode: "date" }), // model: updatedAt
+  _nulls: text("_nulls").array(),
+  _extra: jsonb("_extra"),
+});
+
+/** leads.pharma_stockists */
+export const leadsPharmaStockists = leadsSchema.table("pharma_stockists", {
+  id: text("id").primaryKey(), // model: _id
+  "companyId": text("company_id"), // model: companyId
+  "firmName": text("firm_name"), // model: firmName
+  "kind": text("kind"), // model: kind
+  "contactPerson": text("contact_person"), // model: contactPerson
+  "mobile": text("mobile"), // model: mobile
+  "email": text("email"), // model: email
+  "gstin": text("gstin"), // model: gstin
+  "drugLicenceNo": text("drug_licence_no"), // model: drugLicenceNo
+  "address": text("address"), // model: address
+  "city": text("city"), // model: city
+  "state": text("state"), // model: state
+  "pin": text("pin"), // model: pin
+  "territory": text("territory"), // model: territory
+  "lat": doublePrecision("lat"), // model: lat
+  "lng": doublePrecision("lng"), // model: lng
+  "assignedEmployeeId": text("assigned_employee_id"), // model: assignedEmployeeId
+  "notes": text("notes"), // model: notes
+  "isActive": boolean("is_active"), // model: isActive
+  "createdBy": text("created_by"), // model: createdBy
+  "createdAt": timestamp("created_at", { withTimezone: true, mode: "date" }), // model: createdAt
+  "updatedAt": timestamp("updated_at", { withTimezone: true, mode: "date" }), // model: updatedAt
+  _nulls: text("_nulls").array(),
+  _extra: jsonb("_extra"),
+});
+
+/** leads.pharma_tour_plan_days */
+export const leadsPharmaTourPlanDays = leadsSchema.table("pharma_tour_plan_days", {
+  id: text("id").primaryKey(), // model: _id
+  "companyId": text("company_id"), // model: companyId
+  "planId": text("plan_id"), // model: planId
+  "planDate": text("plan_date"), // model: planDate
+  "workType": text("work_type"), // model: workType
+  "area": text("area"), // model: area
+  "doctorIds": text("doctor_ids").array(), // model: doctorIds
+  "chemistIds": text("chemist_ids").array(), // model: chemistIds
+  "stockistIds": text("stockist_ids").array(), // model: stockistIds
+  "jointEmployeeId": text("joint_employee_id"), // model: jointEmployeeId
+  "notes": text("notes"), // model: notes
+  "createdAt": timestamp("created_at", { withTimezone: true, mode: "date" }), // model: createdAt
+  "updatedAt": timestamp("updated_at", { withTimezone: true, mode: "date" }), // model: updatedAt
+  _nulls: text("_nulls").array(),
+  _extra: jsonb("_extra"),
+});
+
+/** leads.pharma_tour_plans */
+export const leadsPharmaTourPlans = leadsSchema.table("pharma_tour_plans", {
+  id: text("id").primaryKey(), // model: _id
+  "companyId": text("company_id"), // model: companyId
+  "employeeId": text("employee_id"), // model: employeeId
+  "month": text("month"), // model: month
+  "status": text("status"), // model: status
+  "submittedAt": timestamp("submitted_at", { withTimezone: true, mode: "date" }), // model: submittedAt
+  "reviewedBy": text("reviewed_by"), // model: reviewedBy
+  "reviewedAt": timestamp("reviewed_at", { withTimezone: true, mode: "date" }), // model: reviewedAt
+  "reviewNote": text("review_note"), // model: reviewNote
+  "createdAt": timestamp("created_at", { withTimezone: true, mode: "date" }), // model: createdAt
+  "updatedAt": timestamp("updated_at", { withTimezone: true, mode: "date" }), // model: updatedAt
+  _nulls: text("_nulls").array(),
+  _extra: jsonb("_extra"),
+});
+
+/** leads.pharma_visits */
+export const leadsPharmaVisits = leadsSchema.table("pharma_visits", {
+  id: text("id").primaryKey(), // model: _id
+  "companyId": text("company_id"), // model: companyId
+  "employeeId": text("employee_id"), // model: employeeId
+  "visitDate": text("visit_date"), // model: visitDate
+  "partyType": text("party_type"), // model: partyType
+  "doctorId": text("doctor_id"), // model: doctorId
+  "chemistId": text("chemist_id"), // model: chemistId
+  "stockistId": text("stockist_id"), // model: stockistId
+  "lat": doublePrecision("lat"), // model: lat
+  "lng": doublePrecision("lng"), // model: lng
+  "accuracy": doublePrecision("accuracy"), // model: accuracy
+  "distanceM": doublePrecision("distance_m"), // model: distanceM
+  "checkinAt": timestamp("checkin_at", { withTimezone: true, mode: "date" }), // model: checkinAt
+  "productsDetailed": text("products_detailed").array(), // model: productsDetailed
+  "samples": jsonb("samples"), // model: samples
+  "jointEmployeeId": text("joint_employee_id"), // model: jointEmployeeId
+  "feedback": text("feedback"), // model: feedback
+  "nextFollowupDate": text("next_followup_date"), // model: nextFollowupDate
+  "clientRef": text("client_ref"), // model: clientRef
+  "createdBy": text("created_by"), // model: createdBy
+  "createdAt": timestamp("created_at", { withTimezone: true, mode: "date" }), // model: createdAt
+  "updatedAt": timestamp("updated_at", { withTimezone: true, mode: "date" }), // model: updatedAt
+  _nulls: text("_nulls").array(),
+  _extra: jsonb("_extra"),
+});
+
+/** leads.shipment_logs */
+export const leadsShipmentLogs = leadsSchema.table("shipment_logs", {
+  id: text("id").primaryKey(), // model: _id
+  "companyId": text("company_id"), // model: companyId
+  "shipmentId": text("shipment_id"), // model: shipmentId
+  "action": text("action"), // model: action
+  "fromStatus": text("from_status"), // model: fromStatus
+  "toStatus": text("to_status"), // model: toStatus
+  "actorId": text("actor_id"), // model: actorId
+  "note": text("note"), // model: note
+  "details": jsonb("details"), // model: details
+  "at": timestamp("at", { withTimezone: true, mode: "date" }), // model: at
+  "createdAt": timestamp("created_at", { withTimezone: true, mode: "date" }), // model: createdAt
+  "updatedAt": timestamp("updated_at", { withTimezone: true, mode: "date" }), // model: updatedAt
+  _nulls: text("_nulls").array(),
+  _extra: jsonb("_extra"),
+});
+
+/** leads.shipments */
+export const leadsShipments = leadsSchema.table("shipments", {
+  id: text("id").primaryKey(), // model: _id
+  "companyId": text("company_id"), // model: companyId
+  "shipmentNo": text("shipment_no"), // model: shipmentNo
+  "requestId": text("request_id"), // model: requestId
+  "distributorId": text("distributor_id"), // model: distributorId
+  "status": text("status"), // model: status
+  "assignedTo": text("assigned_to"), // model: assignedTo
+  "transporter": text("transporter"), // model: transporter
+  "vehicleNo": text("vehicle_no"), // model: vehicleNo
+  "driverName": text("driver_name"), // model: driverName
+  "driverPhone": text("driver_phone"), // model: driverPhone
+  "trackingNo": text("tracking_no"), // model: trackingNo
+  "expectedDate": text("expected_date"), // model: expectedDate
+  "dispatchNote": text("dispatch_note"), // model: dispatchNote
+  "dispatchedAt": timestamp("dispatched_at", { withTimezone: true, mode: "date" }), // model: dispatchedAt
+  "dispatchedBy": text("dispatched_by"), // model: dispatchedBy
+  "deliveredAt": timestamp("delivered_at", { withTimezone: true, mode: "date" }), // model: deliveredAt
+  "deliveredBy": text("delivered_by"), // model: deliveredBy
+  "receivedBy": text("received_by"), // model: receivedBy
+  "deliveryNote": text("delivery_note"), // model: deliveryNote
+  "rejectedAt": timestamp("rejected_at", { withTimezone: true, mode: "date" }), // model: rejectedAt
+  "rejectionReason": text("rejection_reason"), // model: rejectionReason
+  "cancelledAt": timestamp("cancelled_at", { withTimezone: true, mode: "date" }), // model: cancelledAt
+  "cancelledBy": text("cancelled_by"), // model: cancelledBy
+  "cancelReason": text("cancel_reason"), // model: cancelReason
+  "createdBy": text("created_by"), // model: createdBy
   "createdAt": timestamp("created_at", { withTimezone: true, mode: "date" }), // model: createdAt
   "updatedAt": timestamp("updated_at", { withTimezone: true, mode: "date" }), // model: updatedAt
   _nulls: text("_nulls").array(),

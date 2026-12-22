@@ -62,10 +62,30 @@ export const DEFAULT_LEAD_REGIONS = [
  * one - plotting it would draw a route through streets the agent never walked.
  */
 export const LEAD_TRACKING = {
-  /** Fixes less certain than this are discarded outright. */
-  maxAccuracyMetres: 100,
-  /** Below this, two fixes are the same place: GPS jitter, not movement. */
+  /**
+   * Fixes less certain than this are discarded outright. A satellite fix on a
+   * phone set to high accuracy is 3-20 m; 50+ m is a wifi or cell-tower guess,
+   * and those wander hundreds of metres (each one used to add a phantom leg).
+   */
+  maxAccuracyMetres: 50,
+  /**
+   * Below this, two fixes are the same place: GPS jitter, not movement. The
+   * real threshold is the larger of this and the two fixes' own accuracy
+   * radius: two readings 30 m apart with 30 m accuracy may be the same spot.
+   */
   minMovementMetres: 10,
+  /**
+   * A spike: a fix that jumps away and the next one comes straight back, i.e.
+   * both legs at least `spikeMinLegMetres` and together more than
+   * `spikeDetourRatio` times the direct distance, within `spikeWindowMinutes`.
+   * Driving (even a sharp turn) never looks like that at a 30 s fix interval;
+   * a bad fix does, and used to count its distance twice (there and back).
+   */
+  spikeMinLegMetres: 250,
+  spikeDetourRatio: 5,
+  /** The same, for a fix less accurate than the fixes either side of it. */
+  spikeDetourRatioWhenInaccurate: 2,
+  spikeWindowMinutes: 10,
   /**
    * Standing still, one fix this often is still kept (as zero distance), so a
    * stay is recorded as points and the agent's last-seen time stays current.
@@ -91,6 +111,13 @@ export const LEAD_TRACKING = {
   /** How long raw points are retained before the TTL sweep deletes them. */
   retentionDays: 180,
 } as const;
+
+/**
+ * When the current distance rules (accuracy-aware jitter, spike removal, 50 m
+ * accuracy cap) took effect. A shift total saved before this is measured again
+ * from its points (while they are kept), so old inflated totals correct themselves.
+ */
+export const DISTANCE_RULES_SINCE = new Date("2026-12-08T00:00:00.000Z");
 
 /**
  * Notes on the attendance row that signing in opens. Rows from before

@@ -1,4 +1,5 @@
 import { apiDownload, apiRequest, requestPage, type Query } from "../api";
+import type { Industry } from "../modules";
 
 /** A row from an /api/v1 list or detail (camelCase keys, as the API returns them). */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -10,16 +11,39 @@ export interface EcoUser {
   name: string;
   email: string;
   phone: string;
+  /** A built-in role code, or a custom role the Super Admin added (see roleName). */
   role: EcoRole;
+  /** The role's display name; missing from an older server. */
+  roleName?: string;
   permissions: string[];
+  /** The modules the company may use (see modules.ts); missing from an older server = every module. */
+  modules?: string[];
   companyId: string;
-  company: { id: string; name: string } | null;
+  /** industry decides the menus; logo is a data: URL ("" = none). Missing from an older server. */
+  company: { id: string; name: string; industry?: Industry; logo?: string } | null;
+  industry?: Industry;
   employeeId: string | null;
   distributorId: string | null;
   customerId: string | null;
 }
 
-export type EcoRole = "admin" | "sales_manager" | "tele_sales" | "field_sales" | "support_manager" | "field_support" | "hr" | "distributor" | "customer";
+export type EcoRole =
+  | "admin"
+  | "sales_manager"
+  | "tele_sales"
+  | "field_sales"
+  | "support_manager"
+  | "field_support"
+  | "hr"
+  | "logistics"
+  | "distributor"
+  | "customer"
+  // Pharma edition
+  | "nsm"
+  | "zsm"
+  | "rsm"
+  | "asm"
+  | "mr";
 
 export interface EcoSession {
   token: string;
@@ -52,7 +76,7 @@ export const eco = {
   forgotPassword: (identifier: string) => apiRequest<Row>(`${V}/auth/forgot-password`, { method: "POST", body: { identifier }, auth: false }),
   resetPassword: (identifier: string, otp: string, newPassword: string) => apiRequest<Row>(`${V}/auth/reset-password`, { method: "POST", body: { identifier, otp, newPassword }, auth: false }),
 
-  dashboard: (kind: "admin" | "sales-manager" | "tele-sales" | "support-manager" | "hr" | "distributor") => get(`/dashboard/${kind}`),
+  dashboard: (kind: "admin" | "sales-manager" | "tele-sales" | "support-manager" | "hr" | "distributor" | "orders") => get(`/dashboard/${kind}`),
 
   // people
   employees: (q: Query) => list("/employees", q),
@@ -61,6 +85,16 @@ export const eco = {
   updateEmployee: (id: string, body: Row) => patch(`/employees/${enc(id)}`, body),
   setEmployeeActive: (id: string, active: boolean, reason?: string) => post(`/employees/${enc(id)}/${active ? "activate" : "deactivate"}`, reason ? { reason } : {}),
   resetEmployeePassword: (id: string) => post<{ temporaryPassword: string }>(`/employees/${enc(id)}/reset-password`),
+
+  // roles and the chain of command (Super Admin)
+  roles: () => get<{ roles: Row[]; catalogue: Record<string, string> }>("/roles"),
+  roleHierarchy: () => get<{ roles: Row[]; employees: Row[]; catalogue: Record<string, string> }>("/roles/hierarchy"),
+  createRole: (body: { name: string; description?: string; parentRoleId?: string | null; copyFromRoleId?: string; permissions?: string[] }) => post("/roles", body),
+  updateRole: (id: string, body: { name?: string; description?: string; parentRoleId?: string | null }) => patch(`/roles/${enc(id)}`, body),
+  deleteRole: (id: string) => del(`/roles/${enc(id)}`),
+  setRolePermissions: (id: string, permissions: string[]) => put(`/roles/${enc(id)}/permissions`, { permissions }),
+  assignRole: (id: string, employeeIds: string[]) => post<{ roleId: string; assigned: number }>(`/roles/${enc(id)}/members`, { employeeIds }),
+  setReportingLine: (employeeId: string, managerId: string | null) => post("/roles/reporting-line", { employeeId, managerId }),
 
   // products
   products: (q: Query) => list("/products", q),
@@ -93,6 +127,17 @@ export const eco = {
   followupAction: (id: string, action: "complete" | "cancel") => post(`/sales/followups/${enc(id)}/${action}`),
   calls: (q: Query) => list("/sales/call-logs", q),
   createCall: (body: Row) => post("/sales/call-logs", body),
+  salesLeadAgents: () => get<Row[]>("/sales/leads/agents"),
+  salesLeads: (q: Query) => list("/sales/leads", q),
+  createSalesLead: (body: Row) => post("/sales/leads", body),
+  assignSalesLead: (id: string, employeeId: string, notes?: string) => post(`/sales/leads/${enc(id)}/assign`, { employeeId, ...(notes ? { notes } : {}) }),
+  updateSalesLeadStatus: (id: string, status: string, notes?: string) => patch(`/sales/leads/${enc(id)}/status`, { status, ...(notes ? { notes } : {}) }),
+  raiseLeadServiceComplaint: (id: string, body: Row) => post<{ complaintId: string; complaintNo: string; lead: Row }>(`/sales/leads/${enc(id)}/service-request`, body),
+  salesTargets: (q: Query) => get<Row>("/sales/targets", q),
+  saveSalesTarget: (body: Row) => post("/sales/targets", body),
+
+  weeklyPerformance: (to?: string) => get<WeeklyPerformance>("/performance/weekly", { to }),
+  savePerformanceTarget: (body: Row) => post("/performance/targets", body),
 
   // purchases and payments
   requests: (q: Query) => list("/purchase-requests", q),
@@ -106,18 +151,45 @@ export const eco = {
   paymentQueue: (q: Query) => list("/payments/verification-queue", q),
   proofUrl: (paymentId: string) => get<{ url: string; expiresAt: string }>(`/payments/${enc(paymentId)}/proof-url`),
 
+  // logistics
+  logisticsSummary: () => get<{ counts: Record<string, number>; trend: Row[] }>("/logistics/summary"),
+  logisticsStaff: () => get<Row[]>("/logistics/staff"),
+  logisticsAwaiting: () => get<Row[]>("/logistics/awaiting"),
+  shipments: (q: Query) => list("/logistics/shipments", q),
+  shipment: (id: string) => get(`/logistics/shipments/${enc(id)}`),
+  createShipment: (requestId: string, note?: string) => post("/logistics/shipments", { requestId, ...(note ? { note } : {}) }),
+  shipmentAction: (id: string, action: "dispatch" | "deliver" | "reject" | "redispatch" | "transfer" | "cancel", body: Row = {}) => post(`/logistics/shipments/${enc(id)}/${action}`, body),
+  updateDispatch: (id: string, body: Row) => patch(`/logistics/shipments/${enc(id)}/dispatch`, body),
+
   // service
+  customers: (q: Query) => list("/customers", q),
   complaints: (q: Query) => list("/complaints", q),
   complaint: (id: string) => get(`/complaints/${enc(id)}`),
+  /** A distributor or dealer raises a complaint for their customer. */
+  createCustomerComplaint: (body: Row, idempotencyKey: string) => post("/complaints/for-customer", body, { "Idempotency-Key": idempotencyKey }),
+  requestRating: (id: string) => post(`/complaints/${enc(id)}/request-rating`),
+  sendComplaintOtp: (id: string) => post(`/complaints/${enc(id)}/send-otp`),
+  verifyComplaintOtp: (id: string, otp: string) => post(`/complaints/${enc(id)}/verify-otp`, { otp }),
+  closeComplaint: (id: string) => post(`/complaints/${enc(id)}/close`),
+  // The public page behind the rating link (no sign-in).
+  ratingPage: (token: string) => apiRequest<Row>(`${V}/complaint-ratings/${enc(token)}`, { auth: false }),
+  submitRating: (token: string, rating: number, comment: string) => apiRequest<Row>(`${V}/complaint-ratings/${enc(token)}`, { method: "POST", body: { rating, ...(comment ? { comment } : {}) }, auth: false }),
+  resendRatingOtp: (token: string) => apiRequest<Row>(`${V}/complaint-ratings/${enc(token)}/resend-otp`, { method: "POST", body: {}, auth: false }),
   complaintAction: (id: string, action: "assign" | "reassign" | "reopen", body: Row) => post(`/complaints/${enc(id)}/${action}`, body),
 
   // HR
   attendance: (q: Query) => list("/attendance", q),
   correctAttendance: (body: Row) => post("/attendance/corrections", body),
+  /** One shift's recorded route: distance, stops, timeline and the points (check-in to check-out). */
+  attendanceRoute: (attendanceId: string) => get(`/attendance/${enc(attendanceId)}/route`),
+  /** Everyone on duty now with their latest point. */
+  liveStaff: () => get<Row[]>("/attendance/live"),
   expenses: (q: Query) => list("/expenses", q),
   expenseAction: (id: string, action: "approve" | "reject" | "reimburse", body: Row = {}) => post(`/expenses/${enc(id)}/${action}`, body),
   leaves: (q: Query) => list("/leaves", q),
   leaveAction: (id: string, action: "approve" | "reject", body: Row = {}) => post(`/leaves/${enc(id)}/${action}`, body),
+  leaveMessages: (id: string) => get<Row[]>(`/leaves/${enc(id)}/messages`),
+  messageLeave: (id: string, message: string) => post(`/leaves/${enc(id)}/message`, { message }),
   holidays: (year?: string) => get<Row[]>("/holidays", { year }),
   createHoliday: (body: Row) => post("/holidays", body),
   deleteHoliday: (id: string) => del(`/holidays/${enc(id)}`),
@@ -130,6 +202,36 @@ export const eco = {
   report: (kind: string, q: Query) => list(`/reports/${kind}`, q),
   reportCsv: (kind: string, q: Query) => apiDownload(`${V}/reports/${kind}`, { ...q, format: "csv" }, `${kind}-${q.section ?? "report"}-${new Date().toISOString().slice(0, 10)}.csv`),
   auditLogs: (q: Query) => list("/audit-logs", q),
+  uploadPhoto: (file: File) => upload<{ key: string }>("/uploads", { scope: "photo" }, file),
   fileUrl: (key: string) => get<{ url: string; expiresAt: string }>("/uploads/url", { key }),
+  registerPushDevice: (token: string) => post("/notifications/device", { token, platform: "web", app: "web" }),
   put,
 };
+
+export type PerformanceMetric = "units" | "amount" | "visits" | "leads" | "calls" | "jobs" | "attendance";
+
+/** One employee's 7 days: `pct` is the average of `results` (each capped at 100), null without a target. */
+export interface PerformanceRow {
+  employeeId: string;
+  employeeName: string;
+  employeeCode: string;
+  role: string;
+  roleName: string;
+  hasTarget: boolean;
+  pct: number | null;
+  low: boolean;
+  results: { metric: PerformanceMetric; target: number; actual: number; pct: number }[];
+  process: { daysPresent: number; leaveDays: number; workingMinutes: number; visitsPlanned: number; visitsDone: number; calls: number; followupsDue: number; followupsDone: number };
+  output: { orders: number; units: number; amount: number; leads: number; jobs: number };
+  metrics: PerformanceMetric[];
+  monthlyTarget: Partial<Record<PerformanceMetric, number>>;
+}
+
+export interface WeeklyPerformance {
+  from: string;
+  to: string;
+  threshold: number;
+  lowCount: number;
+  noTargetCount: number;
+  rows: PerformanceRow[];
+}

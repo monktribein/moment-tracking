@@ -1,4 +1,5 @@
 /** Shapes returned by the Movement Tracking API (only the fields the dashboard uses). */
+import type { Industry, ModuleKey } from "./modules";
 
 export type StaffRole = "field_agent" | "field_supervisor" | "lead_executive" | "document_verifier";
 export type StaffStatus = "active" | "suspended";
@@ -23,9 +24,21 @@ export interface AdminProfile {
   status: string;
   /** The company a Super Admin runs; null for the platform owner. */
   companyId: string | null;
-  company: { id: string; name: string; status: string } | null;
+  /** `modules`: what the company may use (see modules.ts); missing from an older server = every module. */
+  company: { id: string; name: string; status: string; modules?: string[]; industry?: Industry; logo?: string } | null;
+  /** Every company this Super Admin may switch to (the session's `company` among them). Missing from an older server. */
+  companies?: AdminCompanyChoice[];
   lastLoginAt: string | null;
   createdAt?: string;
+}
+
+/** One of the companies a Super Admin runs, for the company switcher. */
+export interface AdminCompanyChoice {
+  id: string;
+  name: string;
+  status: string;
+  industry?: Industry;
+  logo?: string;
 }
 
 export interface CompanyCounts {
@@ -44,6 +57,16 @@ export interface Company {
   contactEmail: string;
   contactPhone: string;
   notes: string;
+  /** The modules the company may use; the platform owner switches the rest off. */
+  modules: ModuleKey[];
+  /** What the company does; fixed at creation. */
+  industry?: Industry;
+  /** The logo as a data: URL, or "" for none. */
+  logo?: string;
+  /** The web name: its own sign-in page is the dashboard address + /<slug>. Missing before migration 0016. */
+  slug?: string;
+  /** The company's own domain (e.g. indopride.com), "" for none. Missing before migration 0017. */
+  customDomain?: string;
   createdByAdminName: string;
   createdAt?: string;
   updatedAt?: string;
@@ -57,9 +80,17 @@ export interface CompanyAdmin {
   email: string;
   role: string;
   status: "active" | "suspended";
+  /** Their own company (the one they were created for). */
   companyId: string;
+  /** Every company they run: their own first, then the ones added later. Missing from an older server. */
+  companyIds?: string[];
   lastLoginAt: string | null;
   createdAt?: string;
+}
+
+/** A Super Admin with the names of the companies they run (the "existing Super Admin" picker). */
+export interface SuperAdminChoice extends CompanyAdmin {
+  companies: { id: string; name: string }[];
 }
 
 export interface CompanyDetail extends Company {
@@ -125,6 +156,17 @@ export interface Region {
   source: "builtin" | "custom";
 }
 
+/** The field agent's proof of finishing a lead: when, where and the photos taken there. */
+export interface LeadCompletion {
+  completedAt: string;
+  byId: string;
+  byName: string;
+  byCode: string;
+  location: { lat: number; lng: number; accuracy: number | null };
+  images: string[];
+  note: string;
+}
+
 export interface Lead {
   _id: string;
   name: string;
@@ -160,6 +202,7 @@ export interface Lead {
   fieldVerifiedByName?: string;
   lastUpdatedByName?: string;
   lastUpdatedByRole?: string;
+  completion?: LeadCompletion | null;
   reviewedByAdminName: string;
   reviewedAt: string | null;
   reviewNote: string;

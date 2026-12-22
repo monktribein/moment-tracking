@@ -1,6 +1,7 @@
-import { lazy, Suspense } from "react";
-import { Navigate, Route, Routes } from "react-router-dom";
+import { lazy, Suspense, useEffect } from "react";
+import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import {
+  BarChart3,
   Building2,
   CalendarCheck,
   ClipboardList,
@@ -11,7 +12,10 @@ import {
   Users,
 } from "lucide-react";
 import { useAuth } from "./auth";
+import { COMPANY_DOMAIN, applyDocumentBrand, domainBrand, rememberBrand, storedBrand } from "./brand";
 import { Layout, type NavItem } from "./components/Layout";
+import { CompanySwitcher } from "./components/CompanySwitcher";
+import { WeeklyReportPopup } from "./components/WeeklyReportPopup";
 import { Spinner } from "./components/ui";
 import { place, roleLabel } from "./format";
 import Login from "./pages/Login";
@@ -20,6 +24,7 @@ import Leads from "./pages/admin/Leads";
 import StaffPage from "./pages/admin/Staff";
 import Attendance from "./pages/admin/Attendance";
 import Regions from "./pages/admin/Regions";
+import FieldReports from "./pages/admin/FieldReports";
 import Account from "./pages/admin/Account";
 import MyLeads from "./pages/staff/MyLeads";
 import FieldAgents from "./pages/staff/FieldAgents";
@@ -27,9 +32,11 @@ import Companies from "./pages/platform/Companies";
 import { ForgotPassword, ResetPassword } from "./pages/PasswordReset";
 import EcoAccount from "./pages/EcoAccount";
 import Portal from "./pages/portal/Portal";
-import { ACCOUNT_ICON, ECO_ROUTES, allowed, ecoNav } from "./eco/routes";
-import { ROLE_NAMES, SUPER_ADMIN_VIEWER, homeFor, viewerFromEco, type Viewer } from "./eco/access";
-import { NoAccess } from "./eco/ui";
+import RateService from "./pages/RateService";
+import { ACCOUNT_ICON, ECO_ROUTES, allowed, ecoNav, landingFor } from "./eco/routes";
+import { ROLE_NAMES, SUPER_ADMIN_VIEWER, hasMod, viewerFromEco, type Viewer } from "./eco/access";
+import { ModuleOff, NoAccess } from "./eco/ui";
+import { initWebPush } from "./eco/webPush";
 
 // The map library loads only when Live tracking is opened.
 const Tracking = lazy(() => import("./pages/admin/Tracking"));
@@ -41,6 +48,7 @@ const ADMIN_NAV: NavItem[] = [
   { to: "/attendance", label: "Attendance", icon: <CalendarCheck size={18} /> },
   { to: "/tracking", label: "Live tracking", icon: <MapPin size={18} /> },
   { to: "/regions", label: "Regions", icon: <MapIcon size={18} /> },
+  { to: "/field-reports", label: "Reports", icon: <BarChart3 size={18} /> },
   { to: "/account", label: "My account", icon: <UserCog size={18} /> },
 ];
 
@@ -55,14 +63,61 @@ const STAFF_NAV: NavItem[] = [
   { to: "/agents", label: "Field agents", icon: <Users size={18} /> },
 ];
 
-/** Every Eco Sor route; pages the viewer may not open show "no access" instead. */
+/** Every Eco Sor route; pages the viewer may not open show "no access" (or "module switched off") instead. */
 const ecoRoutes = (viewer: Viewer) =>
   ECO_ROUTES.map((r) => (
-    <Route key={r.path} path={r.path} element={allowed(viewer, r) ? <Suspense fallback={<Spinner />}>{r.element}</Suspense> : <NoAccess />} />
+    <Route
+      key={r.path}
+      path={r.path}
+      element={
+        allowed(viewer, r) ? (
+          <Suspense fallback={<Spinner />}>{r.element}</Suspense>
+        ) : r.modules && !hasMod(viewer, ...r.modules) ? (
+          <ModuleOff modules={r.modules} />
+        ) : (
+          <NoAccess />
+        )
+      }
+    />
   ));
 
 export default function App() {
-  const { state } = useAuth();
+  const { state, signOut } = useAuth();
+  const { pathname } = useLocation();
+
+  useEffect(() => {
+    if (state.status === "eco") void initWebPush();
+  }, [state.status]);
+
+  // On a company's own domain only that company's accounts may stay signed in (not the platform
+  // owner, not another company's people). Lead staff carry no company and are let through.
+  useEffect(() => {
+    if (!COMPANY_DOMAIN || (state.status !== "eco" && state.status !== "admin")) return;
+    const companyId = state.status === "eco" ? state.user.company?.id : state.admin.company?.id;
+    let live = true;
+    domainBrand().then((owner) => {
+      if (live && owner && owner.id !== companyId) signOut(`This account does not belong to ${owner.name}.`);
+    });
+    return () => {
+      live = false;
+    };
+  }, [state, signOut]);
+
+  // White label: a company's people see its name and logo (sidebar, tab title, the sign-in page
+  // after logout); the platform owner sees the platform's. Lead staff keep the remembered brand.
+  useEffect(() => {
+    if (state.status === "eco") rememberBrand(state.user.company);
+    else if (state.status === "admin") rememberBrand(state.admin.company);
+    if (state.status === "eco" || state.status === "admin" || state.status === "staff") applyDocumentBrand(storedBrand());
+  }, [state]);
+
+  // The rating link customers get on WhatsApp: the same page whether or not someone is signed in here.
+  if (/^\/rate\/[^/]+\/?$/.test(pathname))
+    return (
+      <Routes>
+        <Route path="/rate/:token" element={<RateService />} />
+      </Routes>
+    );
 
   if (state.status === "loading")
     return (
@@ -85,9 +140,9 @@ export default function App() {
   if (state.status === "eco") {
     const user = state.user;
     const viewer = viewerFromEco(user);
-    const home = homeFor(user.role);
+    const home = landingFor(viewer);
     return (
-      <Layout notifications nav={ecoNav(viewer, [{ to: "/my-account", label: "My account", icon: ACCOUNT_ICON, section: "Account" }])} userName={user.name} userLine={`${ROLE_NAMES[user.role]}${user.company ? ` · ${user.company.name}` : ""}`}>
+      <Layout notifications company={user.company} nav={ecoNav(viewer, [{ to: "/my-account", label: "My account", icon: ACCOUNT_ICON, section: "Account" }])} userName={user.name} userLine={`${ROLE_NAMES[user.role] ?? user.roleName ?? user.role}${user.company ? ` · ${user.company.name}` : ""}`}>
         <Routes>
           {ecoRoutes(viewer)}
           <Route path="/my-account" element={<EcoAccount user={user} />} />
@@ -100,7 +155,7 @@ export default function App() {
 
   if (state.status === "admin" && state.admin.role === "platform_owner")
     return (
-      <Layout nav={PLATFORM_NAV} userName={state.admin.name || state.admin.email} userLine="Platform Owner">
+      <Layout company={null} nav={PLATFORM_NAV} userName={state.admin.name || state.admin.email} userLine="Platform Owner">
         <Routes>
           <Route path="/" element={<Companies />} />
           <Route path="/account" element={<Account />} />
@@ -109,28 +164,44 @@ export default function App() {
       </Layout>
     );
 
-  if (state.status === "admin")
+  if (state.status === "admin") {
+    const viewer = SUPER_ADMIN_VIEWER(state.admin.name, state.admin.company?.modules, state.admin.company?.industry);
+    // Field tracking (the lead pages) is a module too: when the platform owner switches it off (or the
+    // company is a pharma one, which never has it), its pages go.
+    const fieldTracking = hasMod(viewer, "field_tracking");
+    const fieldNav = ADMIN_NAV.filter((n) => fieldTracking || n.to === "/account");
     return (
       <Layout
         notifications
+        company={state.admin.company}
+        companySwitcher={<CompanySwitcher admin={state.admin} />}
         // The company Super Admin runs both: Eco Sor operations and the existing field tracking pages.
-        nav={ecoNav(SUPER_ADMIN_VIEWER(state.admin.name), ADMIN_NAV.map((n, i) => ({ ...n, section: n.to === "/account" ? "Account" : i === 0 ? "Field tracking" : undefined })))}
+        nav={ecoNav(viewer, fieldNav.map((n, i) => ({ ...n, section: n.to === "/account" ? "Account" : i === 0 ? "Field tracking" : undefined })))}
         userName={state.admin.name || state.admin.email}
         userLine={state.admin.company ? `Super Admin · ${state.admin.company.name}` : "Super Admin"}
       >
+        <WeeklyReportPopup />
         <Routes>
-          <Route path="/" element={<Overview />} />
-          <Route path="/leads" element={<Leads />} />
-          <Route path="/staff" element={<StaffPage />} />
-          <Route path="/attendance" element={<Attendance />} />
-          <Route path="/tracking" element={<Suspense fallback={<Spinner label="Loading map…" />}><Tracking /></Suspense>} />
-          <Route path="/regions" element={<Regions />} />
+          {fieldTracking ? (
+            <>
+              <Route path="/" element={<Overview />} />
+              <Route path="/leads" element={<Leads />} />
+              <Route path="/staff" element={<StaffPage />} />
+              <Route path="/attendance" element={<Attendance />} />
+              <Route path="/tracking" element={<Suspense fallback={<Spinner label="Loading map…" />}><Tracking /></Suspense>} />
+              <Route path="/regions" element={<Regions />} />
+              <Route path="/field-reports" element={<FieldReports />} />
+            </>
+          ) : (
+            <Route path="/" element={<Navigate to={landingFor(viewer)} replace />} />
+          )}
           <Route path="/account" element={<Account />} />
-          {ecoRoutes(SUPER_ADMIN_VIEWER(state.admin.name))}
+          {ecoRoutes(viewer)}
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </Layout>
     );
+  }
 
   const user = state.user;
   return (

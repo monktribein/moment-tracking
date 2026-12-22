@@ -53,6 +53,7 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
               query: {'limit': 50, 'sort': 'expenseDate'},
             ),
         isEmpty: (p) => p.items.isEmpty,
+<<<<<<< HEAD
         empty: const EmptyView(
           text: 'No expense claims yet',
           icon: Icons.receipt_long_outlined,
@@ -116,6 +117,32 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
                     ),
                   ),
               ],
+=======
+        empty: const EmptyView(text: 'No expense claims yet', icon: Icons.receipt_long_outlined),
+        builder: (context, p, reload) => ListView(padding: const EdgeInsets.fromLTRB(14, 14, 14, 90), children: [
+          for (final x in p.items)
+            EcoCard(
+              child: Row(children: [
+                const CircleAvatar(backgroundColor: Color(0xFFF1EBFF), child: Icon(Icons.receipt_long, color: EcoColors.violet)),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text('${x['category']}', style: const TextStyle(fontWeight: FontWeight.w700)),
+                    Text('${inDate(x['expenseDate'])}${(x['description'] ?? '').toString().isEmpty ? '' : ' · ${x['description']}'}', style: const TextStyle(color: EcoColors.muted), maxLines: 2),
+                    if (((x['remainingAmount'] as num?) ?? 0) > 0)
+                      Text('Claimed ${inr(x['claimedAmount'])} · Approved ${inr(x['amount'])} · ${inr(x['remainingAmount'])} remaining', style: const TextStyle(color: EcoColors.orange, fontSize: 12)),
+                    if (x['approvalReason'] != null && x['approvalReason'].toString().isNotEmpty)
+                      Text('Note: ${x['approvalReason']}', style: const TextStyle(color: EcoColors.muted, fontSize: 12)),
+                    if (x['rejectionReason'] != null) Text('Reason: ${x['rejectionReason']}', style: const TextStyle(color: EcoColors.red, fontSize: 12)),
+                  ]),
+                ),
+                Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                  Text(inr(x['amount']), style: const TextStyle(fontWeight: FontWeight.w800)),
+                  const SizedBox(height: 4),
+                  StatusChip('${x['status']}'),
+                ]),
+              ]),
+>>>>>>> 3c508a1989760d6e445f8e9c15c98cbefa461cdd
             ),
       ),
     );

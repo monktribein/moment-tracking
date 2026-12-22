@@ -12,12 +12,42 @@ export const WHATSAPP_EVENTS = [
   "complaint_registered",
   "complaint_status_changed",
   "complaint_closed",
+  // Variables: customer name, complaint number, rating link.
+  "complaint_rating_request",
   "engineer_assigned",
   "service_otp",
   "registration_otp",
   "password_reset_otp",
 ] as const;
 export type WhatsAppEvent = (typeof WHATSAPP_EVENTS)[number];
+
+/** Events for staff in the apps only (in-app notification and push, never WhatsApp). */
+export const IN_APP_EVENTS = [
+  "job_assigned",
+  // The customer rated the service and has the closing OTP: the engineer, distributor or dealer enters it.
+  "complaint_rated",
+  "visit_assigned",
+  "lead_assigned",
+  "leave_message",
+  // Pharma edition: a manager reviewed a DCR or tour plan.
+  "pharma_dcr_approved",
+  "pharma_dcr_rejected",
+  "pharma_tour_plan_approved",
+  "pharma_tour_plan_rejected",
+  // Movement Tracking and HR: staff hear about leads, leave decisions, announcements and reminders.
+  "lead_assigned",
+  "lead_reassigned",
+  "lead_completed",
+  "leave_approved",
+  "leave_rejected",
+  "admin_announcement",
+  "attendance_reminder",
+  // Logistics: a shipment to handle (new or transferred), and the distributor hears it was dispatched or delivered.
+  "shipment_assigned",
+  "order_dispatched",
+  "order_delivered",
+] as const;
+export type InAppEvent = (typeof IN_APP_EVENTS)[number];
 
 export interface OutboundMessage {
   /** Digits with country code, no plus sign (e.g. 919876543210). */

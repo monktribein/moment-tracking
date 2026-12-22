@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../api/api_client.dart';
 import '../api/token_store.dart';
+import '../util/push.dart';
 
 /// The signed-in user, as GET /api/v1/auth/me returns them.
 class EcoUser {
@@ -19,9 +20,23 @@ class EcoUser {
   String? get employeeId => raw['employeeId'] as String?;
   String? get customerId => raw['customerId'] as String?;
   String get companyName => ((raw['company'] as Map?)?['name'] as String?) ?? '';
+
+  /// What the company does: 'marketing' or 'pharma' (an older server sends nothing: marketing).
+  String get industry => (raw['industry'] as String?) ?? ((raw['company'] as Map?)?['industry'] as String?) ?? 'marketing';
+
+  /// The company logo as a data: URL, or '' for none.
+  String get companyLogo => ((raw['company'] as Map?)?['logo'] as String?) ?? '';
   List<String> get permissions => ((raw['permissions'] as List?) ?? []).map((e) => e.toString()).toList();
 
+  /// The modules the company may use: sales, orders, service, hr, field_tracking. The platform
+  /// owner switches the rest off (the server refuses them). An older server sends no list: all on.
+  List<String> get modules => raw['modules'] is List
+      ? (raw['modules'] as List).map((e) => e.toString()).toList()
+      : const ['sales', 'orders', 'service', 'hr', 'field_tracking'];
+
   bool can(String permission) => permissions.contains('*') || permissions.contains(permission);
+
+  bool hasModule(String module) => modules.contains(module);
 }
 
 sealed class AuthState {
@@ -44,11 +59,18 @@ class SignedIn extends AuthState {
 
 /// Which roles may use this app, and what to tell everyone else. Each app overrides it.
 class AuthConfig {
-  const AuthConfig({required this.allowedRoles, required this.wrongAppMessage, this.tokenKey = 'eco_token'});
+  const AuthConfig({required this.allowedRoles, required this.wrongAppMessage, this.tokenKey = 'eco_token', this.app = 'employee', this.allowedIndustries});
 
   final Set<String> allowedRoles;
   final String wrongAppMessage;
   final String tokenKey;
+
+  /// The company types this app serves ('marketing', 'pharma'); null = any. Staff of the other
+  /// type are sent to their own app with [wrongAppMessage].
+  final Set<String>? allowedIndustries;
+
+  /// Which app this is when the phone registers for push: 'employee' or 'customer'.
+  final String app;
 }
 
 final authConfigProvider = Provider<AuthConfig>((ref) => throw UnimplementedError('Override authConfigProvider in main()'));
@@ -96,12 +118,14 @@ class AuthController extends StateNotifier<AuthState> {
 
   Future<void> _loadMe(String token) async {
     final me = EcoUser(((await _api.get('/v1/auth/me')) as Map).cast<String, dynamic>());
-    if (!_config.allowedRoles.contains(me.role)) {
+    if (!_config.allowedRoles.contains(me.role) || !(_config.allowedIndustries?.contains(me.industry) ?? true)) {
       await _api.tokens.clear();
       throw ApiException(_config.wrongAppMessage);
     }
     _scheduleExpiry(token);
     state = SignedIn(me);
+    // This phone receives the person's notifications as push messages (when Firebase is set up).
+    unawaited(PushSetup.register(_api, app: _config.app));
   }
 
   /// [identifier] is the 10-digit mobile number (or email).
@@ -109,11 +133,13 @@ class AuthController extends StateNotifier<AuthState> {
     final res = (await _api.post('/v1/auth/login', body: {'identifier': identifier.trim(), 'password': password}, auth: false)) as Map;
     final token = res['token'] as String;
     final role = ((res['user'] as Map?)?['role'] as String?) ?? '';
-    if (!_config.allowedRoles.contains(role)) throw ApiException(_config.wrongAppMessage);
+    final industry = EcoUser(((res['user'] as Map?) ?? {}).cast<String, dynamic>()).industry;
+    if (!_config.allowedRoles.contains(role) || !(_config.allowedIndustries?.contains(industry) ?? true)) throw ApiException(_config.wrongAppMessage);
     await _api.tokens.write(token);
     await _loadMe(token);
   }
 
+  /// The server ends every session of the person and forgets their phones for push.
   Future<void> logout() async {
     try {
       await _api.post('/v1/auth/logout');
@@ -144,6 +170,7 @@ class AuthController extends StateNotifier<AuthState> {
 
   Future<void> _end(String? message) async {
     _expiry?.cancel();
+    PushSetup.forget();
     await _api.tokens.clear();
     if (mounted) state = SignedOut(message);
   }

@@ -7,9 +7,13 @@ import '../../api/api_service.dart';
 import '../../models/lead.dart';
 import '../../theme/app_theme.dart';
 import 'field_create_lead_screen.dart';
+<<<<<<< HEAD
 import 'escalation_notice.dart';
 import 'lead_photo_strip.dart';
 import 'voice_notes_section.dart';
+=======
+import 'lead_details_sheet.dart';
+>>>>>>> 3c508a1989760d6e445f8e9c15c98cbefa461cdd
 
 class FieldLeadsScreen extends StatefulWidget {
   const FieldLeadsScreen({super.key});
@@ -68,8 +72,12 @@ class _FieldLeadsScreenState extends State<FieldLeadsScreen> {
           _loading = false;
         });
       }
-    } catch (_) {
-      if (mounted) setState(() => _loading = false);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _loading = false);
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Could not load leads: $e')));
     }
   }
 
@@ -169,6 +177,7 @@ class _FieldLeadsScreenState extends State<FieldLeadsScreen> {
     return 0;
   }
 
+<<<<<<< HEAD
   String _formatDate(DateTime dt) {
     final now = DateTime.now();
     final isToday =
@@ -391,6 +400,8 @@ class _FieldLeadsScreenState extends State<FieldLeadsScreen> {
     );
   }
 
+=======
+>>>>>>> 3c508a1989760d6e445f8e9c15c98cbefa461cdd
   @override
   Widget build(BuildContext context) {
     final filtered = _filteredLeads;
@@ -716,7 +727,7 @@ class _FieldLeadsScreenState extends State<FieldLeadsScreen> {
       elevation: 0,
       child: InkWell(
         borderRadius: BorderRadius.circular(12),
-        onTap: () => _showLeadDetails(lead),
+        onTap: () => showLeadDetails(context, lead, onChanged: _fetchLeads),
         child: Padding(
           padding: const EdgeInsets.all(14),
           child: Column(
@@ -745,15 +756,17 @@ class _FieldLeadsScreenState extends State<FieldLeadsScreen> {
                       vertical: 3,
                     ),
                     decoration: BoxDecoration(
-                      color: _statusBg(lead.status),
+                      color: leadStatusBg(lead.status),
                       borderRadius: BorderRadius.circular(6),
                     ),
                     child: Text(
-                      lead.status.toUpperCase(),
+                      lead.isCompleted && lead.status == 'pending'
+                          ? 'COMPLETED'
+                          : lead.status.toUpperCase(),
                       style: TextStyle(
                         fontSize: 10,
                         fontWeight: FontWeight.w800,
-                        color: _statusColor(lead.status),
+                        color: leadStatusColor(lead.status),
                       ),
                     ),
                   ),
@@ -866,7 +879,7 @@ class _FieldLeadsScreenState extends State<FieldLeadsScreen> {
                     ),
                   ),
                   Text(
-                    _formatDate(lead.capturedAt),
+                    formatLeadDate(lead.capturedAt),
                     style: const TextStyle(
                       fontSize: 11,
                       color: AppColors.muted,

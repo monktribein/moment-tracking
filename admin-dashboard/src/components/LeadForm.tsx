@@ -1,7 +1,9 @@
 import { useMemo, useState, type FormEvent } from "react";
 import { adminApi, staffApi } from "../api";
 import { place } from "../format";
+import { fillAddress, fullAddress, pinOf, withPin, type PincodePlace } from "../pincode";
 import type { Lead, LeadInterest, Region, SaveLead, Staff } from "../types";
+import { PincodeField } from "./PincodeField";
 import { Button, ErrorBox, Field, Modal, errorText, useFeedback } from "./ui";
 
 export type LeadMode = "admin" | "staff";
@@ -12,6 +14,8 @@ interface FormState {
   name: string;
   ownerName: string;
   ownerPhone: string;
+  /** Kept as part of the address (a lead has no PIN column). */
+  pin: string;
   address: string;
   city: string;
   region: string; // "state|district" (admin only)
@@ -34,6 +38,7 @@ function initialState(lead?: Lead): FormState {
     name: lead?.name ?? "",
     ownerName: lead?.contact?.ownerName ?? "",
     ownerPhone: lead?.contact?.phone ?? "",
+    pin: pinOf(lead?.location?.address),
     address: lead?.location?.address ?? "",
     city: lead?.location?.city ?? "",
     region: lead?.location?.state && lead?.location?.district ? regionKey(lead.location) : "",
@@ -138,6 +143,19 @@ export function LeadForm({
     return list;
   }, [regions, lead]);
 
+  const [pinNote, setPinNote] = useState<string>();
+  const fillPlace = (p: PincodePlace, before: PincodePlace | null) => {
+    const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+    const region = regionOptions.find((r) => same(r.district, p.district) && same(r.state, p.state));
+    setPinNote(mode === "admin" && !region ? `${p.district}, ${p.state} is not in your Regions. Choose the district yourself.` : undefined);
+    setF((s) => ({
+      ...s,
+      city: p.area || p.district,
+      region: mode === "admin" ? (region ? regionKey(region) : "") : s.region, // never keep a district the PIN is not in
+      address: fillAddress(s.address, before ? fullAddress(before) : "", fullAddress(p)),
+    }));
+  };
+
   const district = mode === "staff" ? fixedArea?.district : f.region.split("|")[1];
 
   const validate = (): boolean => {
@@ -164,7 +182,7 @@ export function LeadForm({
     const body: SaveLead = {
       name: f.name.trim(),
       location: {
-        address: f.address.trim(),
+        address: withPin(f.address, f.pin),
         city: f.city.trim(),
         googleMapsUrl: f.googleMapsUrl.trim(),
         coordinates: { lat: num(f.lat), lng: num(f.lng) },
@@ -224,6 +242,7 @@ export function LeadForm({
 
         <h3 className="form-section">Location</h3>
         <div className="grid-2">
+          <PincodeField className="span-2" value={f.pin} onChange={(v) => set("pin", v)} onPlace={fillPlace} note={pinNote} />
           {mode === "admin" ? (
             <Field label="District" required error={errors.region}>
               {(id) => (

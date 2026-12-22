@@ -170,6 +170,7 @@ export default function Leads() {
                       </td>
                       <td>
                         <LeadStatusBadge status={lead.status} />
+                        {lead.completion && <div className="cell-sub">Completed by {lead.completion.byName}</div>}
                       </td>
                     </tr>
                   ))}

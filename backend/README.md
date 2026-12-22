@@ -57,13 +57,32 @@ How companies are kept apart:
 - Suspending a company signs out its Super Admins and staff at once and blocks their sign-in until
   it is activated again. Nothing is deleted.
 
+Modules per company (companies pay for different parts):
+- The platform owner switches each module on or off per company: `sales` (distributors, visits,
+  follow-ups, calls), `orders` (purchase requests, payments, products, distributor portal),
+  `service` (complaints, customers, customer app), `hr` (attendance, route tracking, expenses,
+  leave, holidays, payroll) and `field_tracking` (the lead pages and the field-agent app). Dashboard,
+  employees, roles, reports of the modules that are on, notifications and the audit log are always on.
+- `PUT /api/platform/companies/:id` with `{ "modules": [...] }` lists every module the company may
+  use; `POST companies` takes the same list (leave it out for all). Stored as
+  `companies.disabled_modules` (migration 0012); NULL or empty means every module, so existing
+  companies keep everything.
+- It takes effect on the next request, without signing anyone out: a switched-off module answers
+  **403** with `"code": "MODULE_DISABLED"` for everyone in the company, the Super Admin too
+  (`@RequireModule(...)` on the `/api/v1` controllers; `FieldTrackingGuard` on
+  `/api/lead-collection/admin/*`). Distributors cannot sign in without `orders`, customers without
+  `service`, field agents without `field_tracking`. Nothing is deleted; switching it on again
+  restores access, open sessions included.
+- `GET /api/auth/me` (console) returns the company's `modules`, and `GET /api/v1/auth/me` returns
+  `modules`, so the dashboard and the apps show only what is on.
+
 Platform owner:
 - On first start, if no platform owner exists, one is created from `PLATFORM_OWNER_EMAIL`,
   `PLATFORM_OWNER_PASSWORD` and `PLATFORM_OWNER_NAME` in `.env`. Later edits to these never change
   the existing account. (`SUPER_ADMIN_*` settings are no longer used: Super Admins are created by
   the platform owner.)
 - Routes (platform owner token): `GET`/`POST companies`, `GET`/`PUT companies/:id`
-  (`{ name, status: "active" | "suspended", contactPerson, contactEmail, contactPhone, notes }`),
+  (`{ name, status: "active" | "suspended", contactPerson, contactEmail, contactPhone, notes, modules }`),
   `POST companies/:id/admins` (`{ name, email, password? }`), `PUT admins/:adminId`
   (`{ name, email, status }`), `POST admins/:adminId/reset-password` (`{ password? }`).
   `POST companies` takes `{ name, ..., adminName, adminEmail, adminPassword? }` and creates the
@@ -73,11 +92,11 @@ Platform owner:
 Sign-in (both kinds of admin):
 - `POST /api/auth/login` with `{ "email", "password" }` → `data.token` and `data.admin`, whose
   `role` is `platform_owner` or `super_admin`; a Super Admin's also carries `company`
-  (`{ id, name, status }`). Send the token as `Authorization: Bearer <token>`.
+  (`{ id, name, status, modules }`). Send the token as `Authorization: Bearer <token>`.
 - A Super Admin token gets 403 on `/api/platform/*`, and the platform owner's gets 403 on
   `/api/lead-collection/admin/*`.
 - Change the password after the first sign-in: `POST /api/auth/change-password` with
-  `{ "currentPassword", "newPassword" }` (10+ characters). This signs out every other session and
+  `{ "currentPassword", "newPassword" }` (6+ characters). This signs out every other session and
   returns a new token.
 - A Super Admin token never works on field-agent routes, and a field-agent token never works on
   admin routes (separate secrets, issuer, audience and scope).
@@ -106,7 +125,7 @@ are rejected.
 | Area | Routes |
 | --- | --- |
 | Sign-in | `POST /api/lead-collection/auth/login` (`{ phone, password }`), `GET /api/lead-collection/auth/me` |
-| Leads | `/api/lead-collection/agent/leads`: `GET`, `GET stats`, `GET field-agents`, `GET :id`, `POST`, `PUT :id`, `DELETE :id`, `POST :id/assign` (lead executives and supervisors) |
+| Leads | `/api/lead-collection/agent/leads`: `GET`, `GET stats`, `GET field-agents`, `GET :id`, `POST`, `PUT :id`, `DELETE :id`, `POST :id/assign` (lead executives and supervisors), `POST :id/complete` (field agents, after updating the lead: `{ location: { lat, lng, accuracy? }, images: [url], note? }`) |
 | Attendance | `/api/lead-collection/agent/attendance`: `POST check-in` (`{ coords: { lat, lng, accuracy } }`), `POST check-out`, `GET today`, `GET history` |
 | Tracking | `/api/lead-collection/agent/tracking`: `GET`/`POST consent`, `POST fixes` (batch of up to 100 GPS points, `recordedAt` in UTC ISO), `GET today`, `GET day`, `GET history` |
 | Uploads | `POST /api/lead-collection/agent/uploads` (multipart `file`) |
@@ -146,7 +165,10 @@ Distributors, purchase requests and payment verification, sales visits, customer
 - **Audit:** every state change calls `AuditService.log(...)` inside the same transaction; `audit_logs` is append-only (`GET /api/v1/audit-logs`, admin).
 - **Purchase requests:** state machine in `modules/purchases/domain/purchase-state.ts`. `Idempotency-Key` header on `POST /purchase-requests`; approval needs a verified payment and runs under a row lock; a verified UTR can never be allocated twice.
 - **Private files:** payment proofs and receipts go to private storage (`STORAGE_DRIVER=local|s3`) and are opened only through short-lived signed links (`GET /payments/:id/proof-url`, `GET /uploads/url`).
-- **WhatsApp:** `WHATSAPP_PROVIDER=log|meta|interakt|gupshup` (credentials in env only). Every message is saved in `whatsapp_logs`; failures are retried up to 3 times every minute. One-time codes are never stored or logged and are never retried.
+- **Route recording on duty:** the Employee app sends its points to `POST /api/v1/attendance/tracking/fixes` (batches of up to 100) between check-in and check-out, after the person agrees once (`POST /attendance/tracking/consent`; `GET /attendance/tracking` gives consent, duty and today's km). It reuses the field-agent tracking (`LeadTrackingService`, exported by `LeadCollectionModule`): same `lead_location_pings` table, filters, duplicate guard and distance rules, so points outside the shift are dropped and repeats ignored. Check-out saves the day's `distance_km`. HR, managers and admin read `GET /attendance/live` and `GET /attendance/:id/route` (the person can read their own route).
+- **WhatsApp:** `WHATSAPP_PROVIDER=log|meta|interakt|gupshup|aknexus` (credentials in env only; `aknexus` sends plain text with `WHATSAPP_INSTANCE_ID` and `WHATSAPP_API_KEY` = its Access Token; the words are `TEXT_MESSAGES` in `whatsapp-providers.ts`). Every message is saved in `whatsapp_logs`; failures are retried up to 3 times every minute. One-time codes are never stored or logged and are never retried.
+- **Complaints:** raised by the customer (`POST /complaints`), or by a distributor or dealer for their customer (`POST /complaints/for-customer`; a dealer is a distributor record with `partnerType: dealer`, same portal). Closing always goes: service report `resolved` -> the customer gets a rating request (app and WhatsApp link `DASHBOARD_URL/rate/<token>`, no sign-in) -> their rating (`POST /complaints/:id/feedback` or `POST /complaint-ratings/:token`) sends the OTP to their WhatsApp -> the engineer, support, distributor or dealer enters it (`verify-otp`, then `close`). Without a rating given after the last report no OTP is sent and `close` is refused. A rated complaint whose OTP is not given closes by itself after `COMPLAINT_AUTO_CLOSE_DAYS` (default 2, 0 = never; checked every 10 minutes); an unrated one stays open. See `ComplaintClosureService`.
+- **Push notifications:** the Employee and customer apps register their Firebase (FCM) token after sign-in with `POST /api/v1/notifications/devices` (`{ token, platform: android|ios, app: employee|customer }`; table `push_devices`, migration 0013); a phone can take itself off with `POST /api/v1/notifications/devices/remove`. A logout, password change or password reset ends every session and forgets all of the person's phones. Every in-app notification is then also pushed to the person's phones (FCM HTTP v1 with a service account, no SDK) once `FCM_SERVICE_ACCOUNT` is set; without it nothing is sent, and tokens are still saved. A failed push is not retried (the in-app notification is there either way); tokens Firebase reports as gone are deleted. Who gets one: customers about their complaints, the creator of a purchase request about its progress, an engineer about a new or reassigned job (`job_assigned`), and a sales executive about a new or rescheduled visit (`visit_assigned`).
 - **Tests:** `npm test` (rules), `npm run test:pg` (`test/eco-flow.pg-spec.ts` runs the whole API on a real Postgres).
 
 ## Deploying (separate server)
@@ -166,7 +188,7 @@ Distributors, purchase requests and payment verification, sales visits, customer
 
 ### Upgrading a server from before companies
 
-1. Add `PLATFORM_OWNER_EMAIL`, `PLATFORM_OWNER_PASSWORD` (10+ characters) and `PLATFORM_OWNER_NAME`
+1. Add `PLATFORM_OWNER_EMAIL`, `PLATFORM_OWNER_PASSWORD` (6+ characters) and `PLATFORM_OWNER_NAME`
    to the server's environment. Use an email that is **not** the existing Super Admin's.
 2. Deploy as usual. `npm run db:migrate` applies `0003_companies.sql`, which puts the existing
    Super Admin(s), staff, leads, regions, attendance and GPS points into one company called
@@ -176,51 +198,55 @@ Distributors, purchase requests and payment verification, sales visits, customer
 
 ## Push notifications (Firebase Cloud Messaging)
 
-Every notification goes through `NotificationCenterService`: it writes the history row in
-`leads.notifications` (what the app's notification list shows) and pushes it to every device
-of the user (`leads.device_tokens`). The outcome is recorded on the row: `push_status` =
-`sent` | `failed` | `no_device` | `disabled`. Tokens FCM rejects are deleted at once;
-devices unseen for `TOKEN_STALE_DAYS` are pruned nightly.
+One push system serves the Eco Sor Employee and Customer apps and the Movement Tracking field
+app: `PushService` + `FcmClient` (FCM HTTP v1, no SDK) and the `leads.push_devices` table
+(migrations 0013 and 0016). Every notification goes through `WhatsAppService.notify()`: it writes
+the in-app row in `leads.notifications` (what the app's notification list shows) and pushes it, in
+the background, to every phone of that person. A failed push is not retried (the in-app
+notification is there either way); tokens Firebase reports as gone are deleted at once. A phone
+can belong to one person at a time: registering a token again moves it.
 
 Sent automatically:
 
 | Event | When | To |
 |---|---|---|
-| `lead_assigned` | a lead is created with, assigned or reassigned to a field agent | the agent |
-| `task_assigned` | a service complaint is assigned or reassigned to an engineer | the engineer |
+| `lead_assigned` / `lead_reassigned` | a lead is created with, assigned or reassigned to a field agent (only when the agent actually changes) | the new agent |
+| `job_assigned` | a service complaint is assigned or reassigned to an engineer | the engineer |
+| `visit_assigned` | a sales visit is assigned or rescheduled | the sales executive |
 | `leave_approved` / `leave_rejected` | a leave is decided | the employee |
-| `attendance_reminder` | `ATTENDANCE_REMINDER_CRON` (default 09:30 Mon-Sat IST) | active staff with a device who have not checked in (not on company holidays; once a day) |
-| `admin_announcement` | an admin posts an announcement | every active user (or the given roles) |
-| existing WhatsApp events with a user (complaint registered, purchase request updates, ...) | as before | that user |
+| `attendance_reminder` | `ATTENDANCE_REMINDER_CRON` (default 09:30 Mon-Sat IST) | active staff with a phone who have not checked in (not on company holidays; once a day) |
+| `admin_announcement` | an admin posts an announcement | every active user, or only the given roles |
+| existing events with a user (complaint registered, purchase request progress, ...) | as before | that user |
 
 Endpoints:
 
 | Method | Path | Who |
 |---|---|---|
-| POST / PUT / DELETE | `/api/lead-collection/agent/device-token` | field app (register / refresh with `oldToken` / remove on logout) |
+| POST | `/api/v1/notifications/devices` (`{ token, platform, app: employee\|customer }`), `/devices/remove` | Eco Sor apps, after sign-in / at sign-out |
+| POST / PUT / DELETE | `/api/lead-collection/agent/device-token` (`{ fcmToken, platform?, oldToken? }`) | field app: register / refresh / remove on logout |
 | GET | `/api/lead-collection/agent/notifications` (`?unread=true&page=&limit=`) | field app history |
 | POST | `/api/lead-collection/agent/notifications/:id/read`, `.../read-all` | field app |
 | POST / GET | `/api/lead-collection/admin/announcements` | console: super_admin, hr, executive |
-| POST / PUT / DELETE | `/api/v1/notifications/device-token` | Eco Sor apps (staff, distributor, customer logins) |
 | POST / GET | `/api/v1/notifications/announcements` | Eco Sor company admin |
 
 ### Deploying push on Render
 
-1. Firebase console (the project the Android app's `google-services.json` comes from) >
-   Project settings > Service accounts > **Generate new private key**. Keep the file off git.
-2. Render > the API service > Environment: add `FIREBASE_SERVICE_ACCOUNT_JSON` = the file's
-   contents base64-encoded (`base64 -w0 key.json`; on Windows PowerShell:
-   `[Convert]::ToBase64String([IO.File]::ReadAllBytes("key.json"))`). Raw one-line JSON also works.
-   Optional: `ATTENDANCE_REMINDER_CRON`, `ATTENDANCE_REMINDER_ENABLED`, `PUSH_ENABLED`, `TOKEN_STALE_DAYS`.
-3. Apply the migration to the production database **before** the new code serves traffic:
-   `npm run db:migrate` (applies `0012_push_notifications.sql`), either from a machine with
-   `SUPABASE_MIGRATION_URL` set, or as part of the Render build command:
-   `npm ci && npm run build && npm run db:migrate`.
-4. Deploy. The log must show `Firebase Admin ready (project <id>)` and
-   `Attendance reminder scheduled`. Without credentials it logs a warning and push stays off.
-5. Check: sign in on the app, then `SELECT user_id, platform, last_seen_at FROM leads.device_tokens`
-   shows the device; post an announcement from the console and the phone shows it;
-   `SELECT event, push_status, push_error FROM leads.notifications ORDER BY created_at DESC LIMIT 5`.
+1. Firebase console > Project settings > Service accounts > **Generate new private key**. Keep the
+   file off git.
+2. Render > the API service > Environment: set `FCM_SERVICE_ACCOUNT` (or `FIREBASE_SERVICE_ACCOUNT_JSON`,
+   the same thing; `FCM_SERVICE_ACCOUNT` wins if both are set) to the file's contents, base64-encoded
+   (`base64 -w0 key.json`; PowerShell: `[Convert]::ToBase64String([IO.File]::ReadAllBytes("key.json"))`)
+   or as one line of JSON. Optional: `ATTENDANCE_REMINDER_CRON`, `ATTENDANCE_REMINDER_ENABLED`,
+   `PUSH_ENABLED=false` (kill switch), `FCM_PROJECT_ID`.
+3. Apply the migrations to the production database **before** the new code serves traffic:
+   `npm run db:migrate` (0012 announcements, 0016 lets `push_devices` hold the field app's phones
+   and carries over any phones saved in an earlier `leads.device_tokens`; nothing is dropped), either
+   from a machine with `SUPABASE_MIGRATION_URL` set, or in the build command:
+   `npm ci --include=dev && npm run build && npm run db:migrate`.
+4. Deploy. The log shows `Push notifications are on (Firebase project <id>)` and
+   `Attendance reminder scheduled`. Without a key push stays off and tokens are still saved.
+5. Check: sign in on a phone, then `SELECT user_id, app, last_seen_at FROM leads.push_devices`
+   shows it; assign a lead or post an announcement and the phone shows it.
 
 On the free Render plan the service sleeps when idle, so the 09:30 reminder only runs if the
 service is awake: use a paid instance (or an external ping) for reliable reminders.

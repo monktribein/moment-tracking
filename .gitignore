@@ -20,3 +20,8 @@ Thumbs.db
 # Built app files (about 50 MB each): share them outside Git
 *.apk
 *.aab
+.vercel
+.env*
+
+# Private files stored by a local API run (STORAGE_DRIVER=local): payment proofs, receipts
+backend/storage/

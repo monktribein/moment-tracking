@@ -1,13 +1,17 @@
-import { useState, type FormEvent } from "react";
+import { useMemo, useState, type FormEvent } from "react";
 import { useSearchParams } from "react-router-dom";
-import { KeyRound, Pencil, Plus, Search, UserCheck, UserX } from "lucide-react";
+import { BarChart3, Briefcase, KeyRound, Pencil, PieChart, Plus, Search, UserCheck, Users, UserX, Wallet } from "lucide-react";
 import { eco, type Row } from "../../eco/api";
-import { EMPLOYEE_ROLES, ROLE_NAMES } from "../../eco/access";
+import { EMPLOYEE_ROLES_BY_INDUSTRY, ROLE_NAMES } from "../../eco/access";
+import { CategoryBars, Donut, ECO_COLORS } from "../../eco/charts";
 import { inDate, inr } from "../../eco/format";
 import { DataTable, ReasonModal, StatusBadge, TempPasswordModal, useAction, usePaged } from "../../eco/ui";
 import { useViewer } from "../../eco/viewer";
+import { Kpi, Panel } from "../../eco/widgets";
 import { Badge, Button, ErrorBox, Field, Modal, PageHeader } from "../../components/ui";
 import { useAsync, useDebounced } from "../../hooks";
+
+type RoleOption = { code: string; name: string };
 
 const WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"];
 
@@ -29,7 +33,46 @@ export default function Employees() {
   const { run } = useAction();
 
   const list = usePaged((page) => eco.employees({ page, limit: 20, search: term, role, active, sort: "name", order: "asc" }), [term, role, active]);
-  const managers = useAsync(() => eco.employees({ limit: 100, active: true, sort: "name", order: "asc" }), []);
+  const allStaff = useAsync(() => eco.employees({ limit: 100, sort: "name", order: "asc" }), []);
+  const managers = useMemo(() => (allStaff.data?.items ?? []).filter((e) => e.isActive), [allStaff.data]);
+  // The company's staff roles, custom ones included (built-in list until they load).
+  const roleList = useAsync(() => eco.roles(), []);
+  const roles = useMemo<RoleOption[]>(() => {
+    const fromApi = (roleList.data?.roles ?? []).filter((r) => r.isActive && !["distributor", "customer"].includes(r.code)).map((r) => ({ code: String(r.code), name: String(r.name) }));
+    return fromApi.length ? fromApi : EMPLOYEE_ROLES_BY_INDUSTRY[viewer.industry].map((code) => ({ code, name: ROLE_NAMES[code] }));
+  }, [roleList.data, viewer.industry]);
+  const roleName = (code: unknown) => roles.find((r) => r.code === code)?.name ?? ROLE_NAMES[code as keyof typeof ROLE_NAMES] ?? String(code ?? "");
+
+  const stats = useMemo(() => {
+    const rows = allStaff.data?.items ?? [];
+    const total = allStaff.data?.meta.total ?? rows.length;
+    let activeCount = 0;
+    let inactiveCount = 0;
+    let payrollBase = 0;
+    const byRole = new Map<string, number>();
+    const byDept = new Map<string, number>();
+    for (const r of rows) {
+      if (r.isActive) {
+        activeCount++;
+        payrollBase += Number(r.fixedSalary) || 0;
+      } else {
+        inactiveCount++;
+      }
+      const roleKey = String(r.role ?? "other");
+      byRole.set(roleKey, (byRole.get(roleKey) ?? 0) + 1);
+      const deptKey = String(r.department || "Unassigned").trim() || "Unassigned";
+      byDept.set(deptKey, (byDept.get(deptKey) ?? 0) + 1);
+    }
+    const roleBars = Array.from(byRole.entries())
+      .map(([k, value]) => ({ key: k, label: roleName(k), value }))
+      .sort((a, b) => b.value - a.value)
+      .slice(0, 7);
+    const deptBars = Array.from(byDept.entries())
+      .map(([k, value]) => ({ key: k, label: k, value }))
+      .sort((a, b) => b.value - a.value)
+      .slice(0, 7);
+    return { total, activeCount, inactiveCount, payrollBase, roleCount: byRole.size, roleBars, deptBars };
+  }, [allStaff.data, roles]);
 
   const closeEditor = () => {
     setEditing(null);
@@ -49,6 +92,31 @@ export default function Employees() {
           )
         }
       />
+      <div className="kpi-grid kpi-grid-4">
+        <Kpi icon={<Users size={22} />} tone="blue" label="Total employees" value={allStaff.loading && !allStaff.data ? "—" : stats.total} />
+        <Kpi icon={<UserCheck size={22} />} tone="green" label="Active staff" value={allStaff.loading && !allStaff.data ? "—" : stats.activeCount} hint={`${stats.inactiveCount} inactive`} />
+        <Kpi icon={<Briefcase size={22} />} tone="violet" label="Active roles" value={allStaff.loading && !allStaff.data ? "—" : stats.roleCount} />
+        <Kpi icon={<Wallet size={22} />} tone="teal" label="Monthly salary base" value={allStaff.loading && !allStaff.data ? "—" : inr(stats.payrollBase)} hint="active employees" />
+      </div>
+      <div className="dash-grid">
+        <Panel title="Headcount by role" icon={<BarChart3 size={18} />}>
+          <CategoryBars items={stats.roleBars} />
+        </Panel>
+        <Panel title="Account status" icon={<PieChart size={18} />}>
+          <Donut
+            centerLabel="Employees"
+            center={stats.total}
+            parts={[
+              { key: "active", label: "Active", value: stats.activeCount, color: ECO_COLORS.green },
+              { key: "inactive", label: "Inactive", value: stats.inactiveCount, color: ECO_COLORS.gray },
+            ]}
+            empty="No employees yet."
+          />
+        </Panel>
+        <Panel title="Headcount by department" icon={<Briefcase size={18} />}>
+          <CategoryBars items={stats.deptBars} />
+        </Panel>
+      </div>
       <div className="card">
         <div className="toolbar">
           <div className="filters">
@@ -58,9 +126,9 @@ export default function Employees() {
             </div>
             <select value={role} onChange={(e) => (setRole(e.target.value), list.setPage(1))} aria-label="Role">
               <option value="">All roles</option>
-              {EMPLOYEE_ROLES.map((r) => (
-                <option key={r} value={r}>
-                  {ROLE_NAMES[r]}
+              {roles.map((r) => (
+                <option key={r.code} value={r.code}>
+                  {r.name}
                 </option>
               ))}
             </select>
@@ -77,7 +145,7 @@ export default function Employees() {
           emptyHint={isAdmin && !term ? "Add your first team member with Add employee." : undefined}
           columns={[
             { key: "name", label: "Employee", render: (r) => (<><div className="cell-title">{r.name}</div><div className="cell-sub">{r.employeeCode} · {r.mobile}</div></>) },
-            { key: "role", label: "Role", render: (r) => <Badge tone="blue">{ROLE_NAMES[r.role as keyof typeof ROLE_NAMES] ?? r.role}</Badge> },
+            { key: "role", label: "Role", render: (r) => <Badge tone="blue">{r.roleName || roleName(r.role)}</Badge> },
             { key: "designation", label: "Designation", render: (r) => (<><div>{r.designation || "—"}</div><div className="cell-sub">{r.department}</div></>) },
             { key: "managerName", label: "Manager", render: (r) => r.managerName || "—" },
             { key: "joiningDate", label: "Joined", render: (r) => inDate(r.joiningDate) },
@@ -113,13 +181,14 @@ export default function Employees() {
       {editing && (
         <EmployeeForm
           employee={editing === "new" ? null : editing}
-          managers={(managers.data?.items ?? []).filter((m) => editing === "new" || m.id !== editing.id)}
+          managers={managers.filter((m) => editing === "new" || m.id !== editing.id)}
+          roles={roles}
           canChangeRole={isAdmin}
           onClose={closeEditor}
           onSaved={(result) => {
             closeEditor();
             list.reload(true);
-            managers.reload(true);
+            allStaff.reload(true);
             if (result.temporaryPassword) setTemp({ who: result.employee.name, password: result.temporaryPassword });
           }}
         />
@@ -135,6 +204,7 @@ export default function Employees() {
           onSubmit={async (reason) => {
             await eco.setEmployeeActive(toggling.id, !toggling.isActive, reason || undefined);
             list.reload(true);
+            allStaff.reload(true);
           }}
         />
       )}
@@ -146,12 +216,14 @@ export default function Employees() {
 function EmployeeForm({
   employee,
   managers,
+  roles,
   canChangeRole,
   onClose,
   onSaved,
 }: {
   employee: Row | null;
   managers: Row[];
+  roles: RoleOption[];
   canChangeRole: boolean;
   onClose: () => void;
   onSaved: (result: { employee: Row; temporaryPassword?: string }) => void;
@@ -160,7 +232,7 @@ function EmployeeForm({
     name: employee?.name ?? "",
     mobile: employee?.mobile ?? "",
     email: employee?.email ?? "",
-    roleCode: employee?.role ?? "sales_manager",
+    roleCode: employee?.role ?? (roles.some((r) => r.code === "mr") ? "mr" : roles.some((r) => r.code === "sales_manager") ? "sales_manager" : (roles[0]?.code ?? "")),
     managerId: employee?.managerId ?? "",
     designation: employee?.designation ?? "",
     department: employee?.department ?? "",
@@ -223,9 +295,9 @@ function EmployeeForm({
           <Field label="Role" required hint={canChangeRole ? "Decides what they can see and do." : "Only the Super Admin changes roles."}>
             {(id) => (
               <select id={id} value={f.roleCode} disabled={!canChangeRole} onChange={(e) => set("roleCode", e.target.value)}>
-                {EMPLOYEE_ROLES.map((r) => (
-                  <option key={r} value={r}>
-                    {ROLE_NAMES[r]}
+                {roles.map((r) => (
+                  <option key={r.code} value={r.code}>
+                    {r.name}
                   </option>
                 ))}
               </select>
@@ -237,7 +309,7 @@ function EmployeeForm({
                 <option value="">— Nobody —</option>
                 {managers.map((m) => (
                   <option key={m.id} value={m.id}>
-                    {m.name} ({ROLE_NAMES[m.role as keyof typeof ROLE_NAMES] ?? m.role})
+                    {m.name} ({m.roleName || (roles.find((r) => r.code === m.role)?.name ?? m.role)})
                   </option>
                 ))}
               </select>

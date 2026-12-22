@@ -1,5 +1,5 @@
 import { withLocation, type LocationScope } from "../../../common/auth/location-scope";
-import { generateTemporaryPassword } from "../../../common/auth/temporary-password";
+import { generateStaffPassword } from "../../../common/auth/temporary-password";
 import { AGENT_LOCATION_FIELDS } from "../domain/lead-collection.constants";
 import {
   BadRequestException,
@@ -377,8 +377,8 @@ export class LeadUsersService {
     id: string,
     dto: ResetLeadUserPasswordDto,
   ): Promise<{ id: string; temporaryPassword?: string }> {
-    // No password given: a strong one is generated and returned once, for the admin to read out.
-    const temporaryPassword = dto.password ? undefined : generateTemporaryPassword();
+    // No password given: a 6-digit one is generated and returned once, for the admin to read out.
+    const temporaryPassword = dto.password ? undefined : generateStaffPassword();
     const row = await this.leadUsers.findOneAndUpdate(
       this.one(companyId, id),
       {

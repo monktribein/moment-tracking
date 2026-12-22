@@ -19,6 +19,11 @@ export const AdminUserSchema = new Schema(
     status: { type: String, enum: ADMIN_STATUSES, default: "active" },
     /** The company a Super Admin runs (companies._id); null for the platform owner. */
     companyId: { type: String, default: null, index: true },
+    /**
+     * Further companies the platform owner gave this Super Admin (companies._id). They switch
+     * between these and `companyId` from the dashboard; each token names the company it works in.
+     */
+    extraCompanyIds: { type: [String], default: [] },
     tokenVersion: { type: Number, default: 0 },
     lastLoginAt: { type: Date, default: null },
   },

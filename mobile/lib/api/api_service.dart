@@ -125,23 +125,82 @@ class ApiService {
     return Lead.fromJson(res as Map<String, dynamic>);
   }
 
+  /// The most leads the server returns in one page; asking for more is refused.
+  static const int leadPageSize = 100;
+
+  /// Every lead the agent added or was assigned, newest first.
   Future<List<Lead>> fieldGetLeads({String? search, String? status}) async {
-    final query = <String, dynamic>{'limit': 200};
+    final query = <String, dynamic>{'limit': leadPageSize};
     if (search != null && search.trim().isNotEmpty) {
       query['search'] = search.trim();
     }
     if (status != null && status != 'all') {
       query['status'] = status;
     }
-    final res = await client.get('/lead-collection/agent/leads', query: query);
-    if (res is Map<String, dynamic> && res['items'] is List) {
-      return (res['items'] as List)
-          .map((e) => Lead.fromJson(e as Map<String, dynamic>))
-          .toList();
+    final leads = <Lead>[];
+    for (var page = 1; ; page++) {
+      final res = await client.get(
+        '/lead-collection/agent/leads',
+        query: {...query, 'page': page},
+      );
+      final items = res is Map<String, dynamic> ? res['items'] : res;
+      if (items is! List) break;
+      leads.addAll(items.map((e) => Lead.fromJson(e as Map<String, dynamic>)));
+      final total = res is Map<String, dynamic> ? res['total'] : null;
+      if (items.length < leadPageSize ||
+          (total is num && leads.length >= total)) {
+        break;
+      }
     }
-    if (res is List) {
-      return res.map((e) => Lead.fromJson(e as Map<String, dynamic>)).toList();
+    return leads;
+  }
+
+  Future<Lead> fieldUpdateLead(String id, Map<String, dynamic> data) async {
+    final res = await client.put(
+      '/lead-collection/agent/leads/$id',
+      body: data,
+    );
+    return Lead.fromJson(res as Map<String, dynamic>);
+  }
+
+  /// Finishes a lead; the server refuses it without a position and a photo.
+  Future<Lead> fieldCompleteLead(
+    String id, {
+    required double latitude,
+    required double longitude,
+    double? accuracy,
+    required List<String> images,
+    String note = '',
+  }) async {
+    final res = await client.post(
+      '/lead-collection/agent/leads/$id/complete',
+      body: {
+        'location': {
+          'lat': latitude,
+          'lng': longitude,
+          'accuracy': ?accuracy,
+        },
+        'images': images,
+        if (note.isNotEmpty) 'note': note,
+      },
+    );
+    return Lead.fromJson(res as Map<String, dynamic>);
+  }
+
+  /// Uploads one photo and returns its address.
+  Future<String> fieldUploadPhoto(
+    String filePath, {
+    bool fromCamera = false,
+  }) async {
+    final res = await client.upload(
+      '/lead-collection/agent/uploads',
+      filePath,
+      fields: {'source': fromCamera ? 'camera' : 'picker'},
+    );
+    final url = res is Map<String, dynamic> ? res['url']?.toString() : null;
+    if (url == null || url.isEmpty) {
+      throw ApiException('The photo could not be uploaded. Please try again.');
     }
-    return [];
+    return url;
   }
 }

@@ -117,6 +117,23 @@ class ApiClient {
     );
   }
 
+  /// Sends the file at [filePath] as the form field "file".
+  Future<dynamic> upload(
+    String path,
+    String filePath, {
+    Map<String, String> fields = const {},
+  }) {
+    final uri = Uri.parse('$baseUrl$path');
+    return _send(() async {
+      final request = http.MultipartRequest('POST', uri);
+      // The multipart request sets its own Content-Type.
+      request.headers.addAll(_headers()..remove('Content-Type'));
+      request.fields.addAll(fields);
+      request.files.add(await http.MultipartFile.fromPath('file', filePath));
+      return http.Response.fromStream(await request.send());
+    });
+  }
+
   Future<dynamic> put(String path, {dynamic body}) {
     final uri = Uri.parse('$baseUrl$path');
     return _send(

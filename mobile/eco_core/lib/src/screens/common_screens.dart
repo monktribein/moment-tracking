@@ -177,7 +177,7 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
           if (_sent) ...[
             const SizedBox(height: 14),
             TextFormField(controller: _otp, keyboardType: TextInputType.number, maxLength: 6, decoration: const InputDecoration(labelText: 'Code'), validator: (v) => RegExp(r'^\d{6}$').hasMatch(v ?? '') ? null : 'Enter the 6-digit code'),
-            TextFormField(controller: _password, obscureText: true, decoration: const InputDecoration(labelText: 'New password (at least 8 characters)'), validator: (v) => (v ?? '').length >= 8 ? null : 'At least 8 characters'),
+            TextFormField(controller: _password, obscureText: true, decoration: const InputDecoration(labelText: 'New password (4 to 6 digits)'), validator: (v) { final n = (v ?? '').length; return n < 4 || n > 6 ? '4 to 6 digits or letters' : null; }),
           ],
           const SizedBox(height: 20),
           ElevatedButton(

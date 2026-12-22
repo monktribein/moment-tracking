@@ -20,8 +20,8 @@ const BACKEND = path.resolve(__dirname, "..");
 const OWNER = { email: "platform@example.test", password: "Owner-Pass-1234", name: "Test Platform Owner" };
 const ADMIN = { email: "owner@example.test", password: "First-Pass-1234", name: "Test Owner" };
 const ADMIN_B = { email: "beta-admin@example.test", name: "Beta Admin" };
-const AGENT = { name: "Test Agent", phone: "9876500001", password: "Agent-Pass-1", state: "Uttar Pradesh", district: "Mathura" };
-const EXEC = { ...AGENT, name: "Test Executive", phone: "9876500003", password: "Exec-Pass-12", role: "lead_executive" };
+const AGENT = { name: "Test Agent", phone: "9876500001", password: "1234", state: "Uttar Pradesh", district: "Mathura" };
+const EXEC = { ...AGENT, name: "Test Executive", phone: "9876500003", password: "12345", role: "lead_executive" };
 const POINT = { lat: 27.5, lng: 77.68, accuracy: 8 };
 
 describe("Movement Tracking API on a fresh database (real Postgres)", () => {
@@ -296,7 +296,7 @@ describe("Movement Tracking API on a fresh database (real Postgres)", () => {
   });
 
   it("lets a lead executive add a lead and assign it to a field agent of their district", async () => {
-    const FAR = { name: "Far Agent", phone: "9876500004", password: "Far-Pass-123", state: "Uttarakhand", district: "Dehradun" };
+    const FAR = { name: "Far Agent", phone: "9876500004", password: "4321", state: "Uttarakhand", district: "Dehradun" };
     const execId = String(ok(await asAdmin(http().post("/api/lead-collection/admin/users")).send(EXEC)).body.data._id);
     const farId = String(ok(await asAdmin(http().post("/api/lead-collection/admin/users")).send(FAR)).body.data._id);
     const execToken = await signIn(EXEC);
@@ -361,6 +361,48 @@ describe("Movement Tracking API on a fresh database (real Postgres)", () => {
     expect(back.body.data).toMatchObject({ assignedAgentName: AGENT.name, lastUpdatedByName: EXEC.name });
   });
 
+  it("lets the field agent complete a lead only after updating it, with a position and a photo", async () => {
+    const url = "/api/lead-collection/agent/leads";
+    const photo = "https://res.cloudinary.com/demo/image/upload/visit.jpg";
+    const proof = { location: { ...POINT, accuracy: 12 }, images: [photo], note: "Met the owner" };
+    const execToken = await signIn(EXEC);
+    const asExec = (req: request.Test) => req.set("Authorization", `Bearer ${execToken}`);
+
+    // Given by the executive: the agent must update it first.
+    const given = ok(await asExec(http().post(url)).send({ name: "Given Lodge", assignedAgentId: agentId })).body.data;
+    const complete = (id: string, body: object) => asAgent(http().post(`${url}/${id}/complete`)).send(body);
+    expect((await complete(given._id, proof).expect(400)).body.message).toContain("Update the lead");
+    ok(await asAgent(http().put(`${url}/${given._id}`)).send({ agentNotes: "Owner wants a demo" }));
+
+    // Position and photo are both required, and only a field agent completes.
+    await complete(given._id, { images: [photo] }).expect(400);
+    await complete(given._id, { location: proof.location, images: [] }).expect(400);
+    await complete(given._id, { location: proof.location }).expect(400);
+    await complete(given._id, { ...proof, images: ["javascript:alert(1)"] }).expect(400);
+    await asExec(http().post(`${url}/${given._id}/complete`)).send(proof).expect(403);
+
+    ok(await complete(given._id, proof));
+    const expected = { byId: agentId, byName: AGENT.name, location: { ...POINT, accuracy: 12 }, images: [photo], note: "Met the owner" };
+    // The agent, the executive who gave it and the Super Admin all see the proof.
+    for (const res of [
+      await asAgent(http().get(`${url}/${given._id}`)),
+      await asExec(http().get(`${url}/${given._id}`)),
+      await asAdmin(http().get(`/api/lead-collection/admin/leads/${given._id}`)),
+    ])
+      expect(ok(res).body.data.completion).toMatchObject(expected);
+
+    // Once only, and no more edits by the agent.
+    await complete(given._id, proof).expect(400);
+    await asAgent(http().put(`${url}/${given._id}`)).send({ agentNotes: "Changed" }).expect(403);
+
+    // The agent's own lead, with photos, shows in their list and carries their name for the Super Admin.
+    const own = ok(await asAgent(http().post(url)).send({ name: "Own Lodge", images: [photo] })).body.data;
+    expect(own).toMatchObject({ images: [photo], capturedByName: AGENT.name });
+    expect(ok(await asAgent(http().get(`${url}?limit=100`))).body.data.items.map((l: any) => l._id)).toContain(own._id);
+    expect(ok(await asAdmin(http().get(`/api/lead-collection/admin/leads/${own._id}`))).body.data.capturedByName).toBe(AGENT.name);
+    await complete(own._id, proof).expect(400);
+  });
+
   it("never shows or changes one company's staff, leads or tracking to another company", async () => {
     const leadA = assignedLeadId;
     const admin = "/api/lead-collection/admin";
@@ -412,7 +454,7 @@ describe("Movement Tracking API on a fresh database (real Postgres)", () => {
     await asAdminB(http().post(`${admin}/users`)).send({ ...AGENT, name: "Copy Of Agent" }).expect(409);
 
     // Company B's own field agent, in the same district as company A's.
-    const B_AGENT = { name: "Beta Agent", phone: "9876500011", password: "Beta-Pass-12", state: AGENT.state, district: AGENT.district };
+    const B_AGENT = { name: "Beta Agent", phone: "9876500011", password: "123456", state: AGENT.state, district: AGENT.district };
     const bAgentId = String(ok(await asAdminB(http().post(`${admin}/users`)).send(B_AGENT)).body.data._id);
     const bAgentToken = await signIn(B_AGENT);
     const asBAgent = bearer(bAgentToken);
@@ -448,12 +490,12 @@ describe("Movement Tracking API on a fresh database (real Postgres)", () => {
 
     // The platform owner sees each company's totals, never their records.
     const companies = ok(await asOwner(http().get("/api/platform/companies"))).body.data;
-    expect(companies.find((c: any) => c.id === companyAId).counts).toEqual({ superAdmins: 1, staff: 3, activeStaff: 3, leads: 2 });
+    expect(companies.find((c: any) => c.id === companyAId).counts).toEqual({ superAdmins: 1, staff: 3, activeStaff: 3, leads: 4 });
     expect(companies.find((c: any) => c.id === companyBId).counts).toEqual({ superAdmins: 1, staff: 1, activeStaff: 1, leads: 0 });
   });
 
   it("suspending a company signs out its Super Admins and staff and blocks their sign-in", async () => {
-    const bAgent = { phone: "9876500011", password: "Beta-Pass-12" };
+    const bAgent = { phone: "9876500011", password: "123456" };
     const bAgentToken = await signIn(bAgent);
 
     const suspended = ok(await asOwner(http().put(`/api/platform/companies/${companyBId}`)).send({ status: "suspended" }));
@@ -476,6 +518,62 @@ describe("Movement Tracking API on a fresh database (real Postgres)", () => {
     adminBToken = ok(await http().post("/api/auth/login").send({ email: ADMIN_B.email, password: adminBPassword })).body
       .data.token;
     await signIn(bAgent);
+  });
+
+  it("lets the platform owner switch a company's modules off and on; Field tracking off closes the lead pages and the field-agent app", async () => {
+    const ALL = ["sales", "orders", "service", "hr", "field_tracking"];
+    const bAgent = { phone: "9876500011", password: "123456" };
+    const bAgentToken = await signIn(bAgent);
+    expect(ok(await asOwner(http().get(`/api/platform/companies/${companyBId}`))).body.data.modules).toEqual(ALL);
+
+    // Only known modules, and only the platform owner may change them.
+    await asOwner(http().put(`/api/platform/companies/${companyBId}`)).send({ modules: ["payroll"] }).expect(400);
+    await asAdminB(http().put(`/api/platform/companies/${companyBId}`)).send({ modules: [] }).expect(403);
+
+    const off = ok(await asOwner(http().put(`/api/platform/companies/${companyBId}`)).send({ modules: ["sales", "orders", "service", "hr"] }));
+    expect(off.body.data.modules).toEqual(["sales", "orders", "service", "hr"]);
+    expect(off.body.message).toMatch(/Modules updated/);
+
+    // The Super Admin is still signed in, sees which modules are on, and every Field tracking route is refused.
+    expect(ok(await asAdminB(http().get("/api/auth/me"))).body.data.company.modules).toEqual(["sales", "orders", "service", "hr"]);
+    const refused = await asAdminB(http().get("/api/lead-collection/admin/users"));
+    expect(refused.status).toBe(403);
+    expect(refused.body).toMatchObject({ code: "MODULE_DISABLED" });
+    expect(refused.body.message).toMatch(/Field tracking module is not enabled for your company/);
+    await asAdminB(http().get("/api/lead-collection/admin/leads")).expect(403);
+    await asAdminB(http().get("/api/lead-collection/admin/tracking/live")).expect(403);
+    // The company's field agents: an open session is refused at once (401, so the app signs out), and a new sign-in too.
+    const agentSession = await bearer(bAgentToken)(http().get("/api/lead-collection/agent/leads"));
+    expect(agentSession.status).toBe(401);
+    expect(agentSession.body).toMatchObject({ code: "MODULE_DISABLED" });
+    const agentLogin = await http().post("/api/lead-collection/auth/login").send(bAgent);
+    expect(agentLogin.status).toBe(401);
+    expect(agentLogin.body.message).toMatch(/Field tracking module is not enabled/);
+    // Another company is not touched.
+    ok(await asAdmin(http().get("/api/lead-collection/admin/users")));
+    ok(await asAgent(http().get("/api/lead-collection/agent/leads")));
+
+    // On again: the same sessions work, and nothing was deleted.
+    expect(ok(await asOwner(http().put(`/api/platform/companies/${companyBId}`)).send({ modules: ALL })).body.data.modules).toEqual(ALL);
+    expect(ok(await asAdminB(http().get("/api/lead-collection/admin/users"))).body.data.total).toBe(1);
+    ok(await bearer(bAgentToken)(http().get("/api/lead-collection/agent/leads")));
+    await signIn(bAgent);
+
+    // A new company can start with only the modules it pays for.
+    const gamma = ok(
+      await asOwner(http().post("/api/platform/companies")).send({
+        name: "Gamma Works",
+        adminName: "Gamma Admin",
+        adminEmail: "gamma-admin@example.test",
+        modules: ["hr"],
+      }),
+    );
+    expect(gamma.body.data.company.modules).toEqual(["hr"]);
+    const gammaAdmin = ok(
+      await http().post("/api/auth/login").send({ email: "gamma-admin@example.test", password: gamma.body.data.temporaryPassword }),
+    ).body.data;
+    expect(gammaAdmin.admin.company.modules).toEqual(["hr"]);
+    await bearer(gammaAdmin.token)(http().get("/api/lead-collection/admin/users")).expect(403);
   });
 
   it("lets the platform owner add, suspend and reset a company's Super Admins", async () => {
@@ -519,5 +617,52 @@ describe("Movement Tracking API on a fresh database (real Postgres)", () => {
     ok(await asAdmin(http().get("/api/auth/me")));
     await http().post("/api/auth/login").send({ email: ADMIN.email, password: ADMIN.password }).expect(401);
     ok(await http().post("/api/auth/login").send({ email: ADMIN.email, password: "Second-Pass-5678" }));
+  });
+
+  it("lets one Super Admin run a second company and switch between the two from one sign-in", async () => {
+    const adminAId = ok(await asAdmin(http().get("/api/auth/me"))).body.data.id;
+    const choices = ok(await asOwner(http().get("/api/platform/admins"))).body.data;
+    expect(choices.find((a: any) => a.id === adminAId)).toMatchObject({ email: ADMIN.email, companies: [{ id: companyAId, name: "Alpha Stays" }] });
+    await asAdmin(http().get("/api/platform/admins")).expect(403);
+
+    // The platform owner creates the second company for the existing Super Admin: no new account, no password.
+    await asOwner(http().post("/api/platform/companies")).send({ name: "Delta Traders", existingAdminId: ownerId }).expect(404);
+    const created = ok(await asOwner(http().post("/api/platform/companies")).send({ name: "Delta Traders", existingAdminId: adminAId }));
+    const companyGId = created.body.data.company.id;
+    expect(created.body.data.admin).toMatchObject({ id: adminAId, companyId: companyAId, companyIds: [companyAId, companyGId] });
+    expect(created.body.data.temporaryPassword).toBeUndefined();
+    expect(ok(await asOwner(http().get(`/api/platform/companies/${companyGId}`))).body.data).toMatchObject({ counts: { superAdmins: 1 }, admins: [{ id: adminAId }] });
+
+    // Sign-in still opens the home company; the profile lists both.
+    const login = ok(await http().post("/api/auth/login").send({ email: ADMIN.email, password: "Second-Pass-5678" })).body.data;
+    expect(login.admin).toMatchObject({ companyId: companyAId, companies: [{ id: companyAId }, { id: companyGId, name: "Delta Traders" }] });
+    const homeToken = login.token as string;
+    const homeStaff = ok(await bearer(homeToken)(http().get("/api/lead-collection/admin/users"))).body.data.total;
+    expect(homeStaff).toBeGreaterThan(0);
+
+    // Switching gives a token for the other company: its own (empty) staff list, on both APIs.
+    await bearer(homeToken)(http().post("/api/auth/switch-company")).send({ companyId: companyBId }).expect(404);
+    await asOwner(http().post("/api/auth/switch-company")).send({ companyId: companyGId }).expect(403);
+    const switched = ok(await bearer(homeToken)(http().post("/api/auth/switch-company")).send({ companyId: companyGId })).body.data;
+    expect(switched.admin).toMatchObject({ companyId: companyGId, company: { id: companyGId, name: "Delta Traders" } });
+    const gammaToken = switched.token as string;
+    expect(ok(await bearer(gammaToken)(http().get("/api/lead-collection/admin/users"))).body.data.total).toBe(0);
+    expect(ok(await bearer(gammaToken)(http().get("/api/auth/me"))).body.data.company.id).toBe(companyGId);
+    // The home-company session is untouched.
+    expect(ok(await bearer(homeToken)(http().get("/api/lead-collection/admin/users"))).body.data.total).toBe(homeStaff);
+
+    // The home company cannot be taken away this way; the added one can, and that ends the sessions.
+    await asOwner(http().delete(`/api/platform/companies/${companyAId}/admins/${adminAId}/link`)).expect(400);
+    ok(await asOwner(http().delete(`/api/platform/companies/${companyGId}/admins/${adminAId}/link`)));
+    await bearer(gammaToken)(http().get("/api/auth/me")).expect(401);
+    const again = ok(await http().post("/api/auth/login").send({ email: ADMIN.email, password: "Second-Pass-5678" })).body.data;
+    expect(again.admin.companies.map((c: any) => c.id)).toEqual([companyAId]);
+    await bearer(again.token)(http().post("/api/auth/switch-company")).send({ companyId: companyGId }).expect(404);
+
+    // ...and it can be given back from the company page.
+    ok(await asOwner(http().post(`/api/platform/companies/${companyGId}/admins/link`)).send({ adminId: adminAId }));
+    await asOwner(http().post(`/api/platform/companies/${companyGId}/admins/link`)).send({ adminId: adminAId }).expect(409);
+    ok(await bearer(again.token)(http().post("/api/auth/switch-company")).send({ companyId: companyGId }));
+    adminToken = again.token;
   });
 });

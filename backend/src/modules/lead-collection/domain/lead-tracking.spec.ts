@@ -140,6 +140,64 @@ describe("filterFixes", () => {
     ]);
   });
 
+  it("drops a wild fix that jumps away and straight back, and measures past it", () => {
+    // Driving north 400 m every 30 s; the middle fix is a cell-tower guess 900 m east.
+    const EAST = 0.001 * (111 / 98.7);
+    const { accepted, rejected } = filterFixes([
+      fix(27.49, 77.67, 0),
+      fix(27.49 + NORTH * 3.6, 77.67, 0.5),
+      fix(27.49 + NORTH * 5.4, 77.67 + EAST * 9, 1, 40),
+      fix(27.49 + NORTH * 10.8, 77.67, 1.5),
+      fix(27.49 + NORTH * 14.4, 77.67, 2),
+    ]);
+
+    expect(rejected).toEqual([{ recordedAt: at(1), reason: "spike" }]);
+    const total = accepted.reduce((sum, f) => sum + f.metresFromPrevious, 0);
+    // The real drive is ~1.6 km; counting the spike added ~1.7 km more.
+    expect(total).toBeGreaterThan(1500);
+    expect(total).toBeLessThan(1700);
+  });
+
+  it("keeps a real turn, which never comes straight back", () => {
+    const EAST = 0.001 * (111 / 98.7);
+    const { accepted, rejected } = filterFixes([
+      fix(27.49, 77.67, 0),
+      fix(27.49 + NORTH * 4, 77.67, 0.5),
+      fix(27.49 + NORTH * 4, 77.67 + EAST * 4, 1),
+    ]);
+
+    expect(rejected).toHaveLength(0);
+    expect(accepted).toHaveLength(3);
+  });
+
+  it("finds a spike right after the stored fix a batch continues from", () => {
+    const { accepted, rejected } = filterFixes(
+      [fix(27.49 + NORTH * 8, 77.67, 10.5, 45), fix(27.49 + NORTH * 0.1, 77.67, 11)],
+      { lat: 27.49, lng: 77.67, recordedAt: at(10), accuracy: 8 },
+    );
+
+    expect(rejected.map((r) => r.reason)).toEqual(["spike"]);
+    expect(accepted).toHaveLength(1);
+    expect(accepted[0].metresFromPrevious).toBe(0);
+  });
+
+  it("does not count indoor drift within the fixes' own accuracy as travel", () => {
+    // Inside a shop for ten minutes: fixes wander ~30 m with 30-40 m accuracy.
+    const fixes = Array.from({ length: 21 }, (_, i) =>
+      fix(27.49 + (i % 3) * 0.000_25, 77.67 + (i % 2) * 0.000_2, i * 0.5, 30 + (i % 2) * 10),
+    );
+
+    const { accepted } = filterFixes(fixes);
+
+    expect(accepted.reduce((sum, f) => sum + f.metresFromPrevious, 0)).toBe(0);
+  });
+
+  it("drops a fix wider than 50 m: a wifi or tower estimate, not GPS", () => {
+    const { rejected } = filterFixes([fix(27.49, 77.67, 0), fix(27.49 + NORTH, 77.67, 2, 80)]);
+
+    expect(rejected[0].reason).toBe("inaccurate");
+  });
+
   it("rejects a repeated timestamp rather than dividing by no elapsed time", () => {
     const { rejected } = filterFixes([
       fix(27.49, 77.67, 0),

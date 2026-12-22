@@ -62,6 +62,8 @@ const TONES: Record<string, Tone> = {
   present: "green",
   half_day: "amber",
   absent: "red",
+  dispatched: "blue",
+  delivered: "green",
 };
 
 export const toneOf = (status: unknown): Tone => TONES[String(status)] ?? "gray";

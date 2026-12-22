@@ -79,7 +79,13 @@ export async function loadDetail(db: Db, companyId: string, id: string) {
     [id],
   );
   const submissions = await db.one<{ n: number }>(`SELECT count(*)::int AS n FROM leads.purchase_payments WHERE request_id = $1`, [id]);
-  return { ...header, items, payment, paymentSubmissions: submissions?.n ?? 0 };
+  // Where the order is in logistics (the latest shipment), or null before approval.
+  const shipment = await db.one(
+    `SELECT s.id, s.shipment_no, s.status, s.transporter, s.vehicle_no, s.tracking_no, s.expected_date, s.dispatched_at, s.delivered_at, s.received_by, s.rejection_reason, s.cancel_reason, e.name AS assigned_name
+       FROM leads.shipments s LEFT JOIN leads.employees e ON e.id = s.assigned_to WHERE s.request_id = $1 ORDER BY s.created_at DESC LIMIT 1`,
+    [id],
+  );
+  return { ...header, items, payment, paymentSubmissions: submissions?.n ?? 0, shipment };
 }
 
 const EVENT_TEXT: Partial<Record<WhatsAppEvent, string>> = {

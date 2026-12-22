@@ -4,11 +4,12 @@ import { memoryStorage } from "multer";
 import { ok, paged } from "../../../common/eco/http";
 import { IdParam } from "../../../common/eco/params";
 import type { Principal } from "../../rbac/domain/principal";
-import { Actor, Permissions } from "../../rbac/presentation/decorators";
+import { Actor, Permissions, RequireModule } from "../../rbac/presentation/decorators";
 import { EcoController } from "../../rbac/presentation/eco-controller.decorator";
 import { ProductsService } from "../application/products.service";
 import { CreateProductDto, ProductQueryDto, SetActiveDto, UpdateProductDto } from "./products.dto";
 
+@RequireModule("orders")
 @EcoController("products", "Eco Sor - Products")
 export class ProductsController {
   constructor(private readonly products: ProductsService) {}

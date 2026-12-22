@@ -15,19 +15,26 @@ import 'screens/sales/visits_screens.dart';
 import 'screens/support/ticket_screens.dart';
 
 /// Bottom navigation per role, like the design (Home · Visits · Orders · Profile for sales;
-/// Home · Tickets · Attendance · Profile for engineers).
-List<({String path, String label, IconData icon})> navFor(String role) {
+/// Home · Tickets · Attendance · Profile for engineers). A tab of a module the platform owner
+/// switched off for the company is left out.
+List<({String path, String label, IconData icon})> navFor(String role, List<String> modules) {
   const home = (path: '/', label: 'Home', icon: Icons.home_rounded);
   const profile = (path: '/profile', label: 'Profile', icon: Icons.person_outline);
   const attendance = (path: '/attendance', label: 'Attendance', icon: Icons.event_available_outlined);
+  final hr = modules.contains('hr');
   switch (role) {
     case 'field_sales':
     case 'tele_sales':
-      return [home, (path: '/visits', label: 'Visits', icon: Icons.location_on_outlined), (path: '/requests', label: 'Orders', icon: Icons.shopping_cart_outlined), profile];
+      return [
+        home,
+        if (modules.contains('sales')) (path: '/visits', label: 'Visits', icon: Icons.location_on_outlined),
+        if (modules.contains('orders')) (path: '/requests', label: 'Orders', icon: Icons.shopping_cart_outlined),
+        profile,
+      ];
     case 'field_support':
-      return [home, (path: '/tickets', label: 'Tickets', icon: Icons.confirmation_number_outlined), attendance, profile];
+      return [home, if (modules.contains('service')) (path: '/tickets', label: 'Tickets', icon: Icons.confirmation_number_outlined), if (hr) attendance, profile];
     default:
-      return [home, attendance, (path: '/notifications', label: 'Alerts', icon: Icons.notifications_none), profile];
+      return [home, if (hr) attendance, (path: '/notifications', label: 'Alerts', icon: Icons.notifications_none), profile];
   }
 }
 
@@ -99,7 +106,7 @@ class _Shell extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final auth = ref.watch(authControllerProvider);
     final role = auth is SignedIn ? auth.user.role : '';
-    final items = navFor(role);
+    final items = navFor(role, auth is SignedIn ? auth.user.modules : const []);
     var index = items.indexWhere((i) => i.path == location);
     if (index < 0) index = 0;
     return Scaffold(

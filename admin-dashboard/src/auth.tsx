@@ -1,7 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { ApiError, adminApi, getSession, onUnauthorized, setSession, staffApi } from "./api";
+import { ApiError, adminApi, getSession, onModuleDisabled, onUnauthorized, setSession, staffApi } from "./api";
 import { eco, type EcoUser } from "./eco/api";
-import { homeFor } from "./eco/access";
+import { viewerFromEco } from "./eco/access";
+import { landingFor } from "./eco/routes";
 import type { AdminProfile, StaffUser } from "./types";
 
 /** Lead users who may use the web workspace (field agents use the mobile app). */
@@ -33,7 +34,7 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 /** The expiry (ms) written in a JWT, or null. */
-function tokenExpiry(token: string): number | null {
+export function tokenExpiry(token: string): number | null {
   try {
     const payload = JSON.parse(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
     return typeof payload.exp === "number" ? payload.exp * 1000 : null;
@@ -54,8 +55,37 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    onUnauthorized(() => setState({ status: "signedOut", message: "Your session has ended. Please sign in again." }));
+    onUnauthorized((reason) => setState({ status: "signedOut", message: reason ?? "Your session has ended. Please sign in again." }));
     return () => onUnauthorized(null);
+  }, []);
+
+  // The platform owner can switch a company's modules on and off at any time. The server enforces
+  // it on every request; reloading the profile keeps the sidebar in step: at once when a request
+  // hits a module that is now off, and when the tab is opened again (a module may be back on).
+  useEffect(() => {
+    let busy = false;
+    let last = 0;
+    const reload = () => {
+      const stored = getSession();
+      if (busy || !stored || stored.kind === "staff") return;
+      busy = true;
+      last = Date.now();
+      const same = () => getSession()?.token === stored.token;
+      const next =
+        stored.kind === "admin"
+          ? adminApi.me().then((admin) => same() && setState({ status: "admin", admin }))
+          : eco.me().then((user) => same() && setState({ status: "eco", user }));
+      next.catch(() => undefined).finally(() => (busy = false));
+    };
+    const onVisible = () => {
+      if (document.visibilityState === "visible" && Date.now() - last > 30_000) reload();
+    };
+    onModuleDisabled(reload);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      onModuleDisabled(null);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
   }, []);
 
   // A stored session is checked with the server before anything is shown.
@@ -100,11 +130,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signInEco = useCallback(async (identifier: string, password: string): Promise<string> => {
     const result = await eco.login(identifier, password);
-    if (result.user.role === "customer") throw new Error("Customers use the Eco Sor mobile app.");
-    if (result.user.role === "field_support") throw new Error("Field engineers use the Eco Sor mobile app.");
+    if (result.user.role === "customer") throw new Error("Customers use the mobile app.");
+    if (result.user.role === "field_support") throw new Error("Field engineers use the mobile app.");
     setSession({ kind: "eco", token: result.token });
     setState({ status: "eco", user: result.user });
-    return homeFor(result.user.role);
+    return landingFor(viewerFromEco(result.user));
   }, []);
 
   const signIn = useCallback(
@@ -133,7 +163,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           await signInStaff(identifier, password);
           return "/";
         } catch (leadErr) {
-          throw /no Eco Sor role/i.test((ecoErr as Error).message) ? leadErr : ecoErr;
+          throw /no (Eco Sor )?role/i.test((ecoErr as Error).message) ? leadErr : ecoErr;
         }
       }
     },

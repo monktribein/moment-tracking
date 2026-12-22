@@ -108,7 +108,15 @@ export const hasFix = <T extends { lat?: unknown; lng?: unknown }>(c: T | null |
   return Number.isFinite(lat) && Number.isFinite(lng) && !(lat === 0 && lng === 0);
 };
 
-/** A strong random password for a new account (no look-alike characters). */
+/** The only rule for staff, distributor and customer passwords (Super Admins have their own: at least 6). */
+export const STAFF_PASSWORD_HINT = "4 to 6 digits or letters.";
+export const staffPasswordOk = (password: string): boolean => password.length >= 4 && password.length <= 6;
+
+/** A random 6-digit password for a staff account. */
+export const generateStaffPassword = (): string =>
+  Array.from(crypto.getRandomValues(new Uint32Array(6)), (n) => n % 10).join("");
+
+/** A strong random password for a Super Admin account (no look-alike characters). */
 export function generatePassword(length = 12): string {
   const sets = ["ABCDEFGHJKLMNPQRSTUVWXYZ", "abcdefghijkmnopqrstuvwxyz", "23456789", "@#$%&*"];
   const all = sets.join("");

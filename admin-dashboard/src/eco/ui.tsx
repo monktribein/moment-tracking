@@ -5,6 +5,7 @@ import { Badge, Button, Empty, ErrorBox, Field, Modal, Pagination, Spinner, erro
 import { useAsync, type AsyncState } from "../hooks";
 import { toneOf, words } from "./format";
 import type { Row } from "./api";
+import { moduleLabel } from "../modules";
 
 export function StatusBadge({ status, label }: { status: unknown; label?: string }) {
   if (status === null || status === undefined || status === "") return <span className="muted">—</span>;
@@ -220,6 +221,15 @@ export function NoAccess() {
   return (
     <Empty icon={<Lock size={28} />} title="You do not have access to this page">
       Ask your administrator if you need it.
+    </Empty>
+  );
+}
+
+/** A page of a module the platform owner has switched off for this company. */
+export function ModuleOff({ modules }: { modules: string[] }) {
+  return (
+    <Empty icon={<Lock size={28} />} title={`${modules.map(moduleLabel).join(" / ")} is not enabled for your company`}>
+      The platform owner has switched this module off. Contact them to use it again.
     </Empty>
   );
 }

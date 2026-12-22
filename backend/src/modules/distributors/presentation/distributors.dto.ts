@@ -1,10 +1,14 @@
 import { Transform } from "class-transformer";
-import { IsBoolean, IsEmail, IsNotEmpty, IsOptional, IsString, Matches, MaxLength } from "class-validator";
+import { IsBoolean, IsEmail, IsIn, IsNotEmpty, IsOptional, IsString, Matches, MaxLength } from "class-validator";
 import { IsEntityId } from "../../../common/decorators/is-entity-id.decorator";
 import { PageQueryDto } from "../../../common/eco/pagination";
 import { Trim } from "../../../common/eco/params";
 
+export const PARTNER_TYPES = ["distributor", "dealer"] as const;
+
 export class CreateDistributorDto {
+  /** A dealer uses the same portal as a distributor. Default: distributor. */
+  @IsOptional() @IsIn([...PARTNER_TYPES]) partnerType?: (typeof PARTNER_TYPES)[number];
   @Trim() @IsOptional() @IsString() @IsNotEmpty() @MaxLength(40) distributorCode?: string;
   @Trim() @IsString() @IsNotEmpty() @MaxLength(160) firmName!: string;
   @Trim() @IsString() @IsNotEmpty() @MaxLength(120) contactPerson!: string;
@@ -16,11 +20,13 @@ export class CreateDistributorDto {
   @Trim() @IsOptional() @IsString() @MaxLength(80) city?: string;
   @Trim() @IsOptional() @IsString() @MaxLength(80) state?: string;
   @Trim() @IsOptional() @Matches(/^\d{6}$/, { message: "pin must be 6 digits" }) pin?: string;
+  @Trim() @IsOptional() @IsString() @MaxLength(500) termsAndConditions?: string;
   @Trim() @IsOptional() @IsString() @MaxLength(500) remarks?: string;
   @IsOptional() @IsEntityId() assignedExecutiveId?: string;
 }
 
 export class UpdateDistributorDto {
+  @IsOptional() @IsIn([...PARTNER_TYPES]) partnerType?: (typeof PARTNER_TYPES)[number];
   @Trim() @IsOptional() @IsString() @IsNotEmpty() @MaxLength(160) firmName?: string;
   @Trim() @IsOptional() @IsString() @IsNotEmpty() @MaxLength(120) contactPerson?: string;
   @Trim() @IsOptional() @IsString() @IsNotEmpty() @MaxLength(20) mobile?: string;
@@ -31,6 +37,7 @@ export class UpdateDistributorDto {
   @Trim() @IsOptional() @IsString() @MaxLength(80) city?: string;
   @Trim() @IsOptional() @IsString() @MaxLength(80) state?: string;
   @Trim() @IsOptional() @Matches(/^\d{6}$/, { message: "pin must be 6 digits" }) pin?: string;
+  @Trim() @IsOptional() @IsString() @MaxLength(500) termsAndConditions?: string;
   @Trim() @IsOptional() @IsString() @MaxLength(500) remarks?: string;
   @IsOptional() @IsBoolean() isActive?: boolean;
 }
@@ -45,6 +52,7 @@ export class PortalAccessDto {
 }
 
 export class DistributorQueryDto extends PageQueryDto {
+  @IsOptional() @IsIn([...PARTNER_TYPES]) partnerType?: string;
   @IsOptional() @Transform(({ value }) => (value === undefined ? undefined : value === true || value === "true")) @IsBoolean() active?: boolean;
   @IsOptional() @Transform(({ value }) => (value === undefined ? undefined : value === true || value === "true")) @IsBoolean() portal?: boolean;
   @IsOptional() @IsString() @MaxLength(80) state?: string;

@@ -1,15 +1,17 @@
 import { useEffect, useState } from "react";
 import { NavLink, Navigate, Route, Routes, useLocation, useNavigate, useParams } from "react-router-dom";
-import { ArrowLeft, Check, CheckCircle2, ClipboardList, Clock, FileCheck2, History, Home, LogOut, Package, PackageCheck, Plus, Search, ShoppingCart, Trash2, UserRound } from "lucide-react";
+import { ArrowLeft, Check, CheckCircle2, ClipboardList, Clock, FileCheck2, History, Home, LogOut, Package, PackageCheck, Plus, Search, ShoppingCart, Trash2, UserRound, Wrench } from "lucide-react";
 import { useAuth } from "../../auth";
+import { BrandMark } from "../../brand";
 import { eco, type EcoUser, type Row } from "../../eco/api";
-import { viewerFromEco } from "../../eco/access";
+import { can, hasMod, viewerFromEco } from "../../eco/access";
 import { inDateTime, words } from "../../eco/format";
 import { PurchaseForm } from "../../eco/PurchaseForm";
 import { RequestDetail } from "../../eco/RequestDetail";
 import { KV, StatusBadge, usePaged } from "../../eco/ui";
 import { Button, Empty, ErrorBox, Pagination, PageHeader, Spinner, Tabs } from "../../components/ui";
 import { useAsync, useDebounced } from "../../hooks";
+import { NewPortalComplaint, PortalComplaint, PortalComplaints } from "./PortalComplaints";
 
 // ── Cart: products picked on the product list, carried into New request (this tab only) ──
 
@@ -34,15 +36,15 @@ function useCart() {
   };
 }
 
-/** The distributor portal (design page 5): own requests and payments only, mobile first with a bottom bar. */
+/** The portal of a distributor or dealer (design page 5): own requests and payments, and complaints of their customers; mobile first. */
 export default function Portal({ user }: { user: EcoUser }) {
   const { signOut } = useAuth();
+  const viewer = viewerFromEco(user);
+  const service = hasMod(viewer, "service") && can(viewer, "complaints.view");
   return (
     <div className="portal">
       <header className="portal-top">
-        <span className="eco-wordmark" style={{ color: "#fff", fontSize: 20 }}>
-          <span className="eco-bolt">⚡</span>ECO <span className="eco-accent">SOR</span>
-        </span>
+        <BrandMark brand={user.company} light />
         <span className="spacer" />
         <span className="brand-sub" style={{ color: "#dbe4ff" }}>{user.name}</span>
         <button type="button" className="icon-btn" onClick={() => signOut()} aria-label="Sign out" title="Sign out">
@@ -54,6 +56,7 @@ export default function Portal({ user }: { user: EcoUser }) {
         <NavLink to="/portal/requests"><History size={18} /> Orders</NavLink>
         <NavLink to="/portal/products"><Package size={18} /> Products</NavLink>
         <NavLink to="/portal/new"><Plus size={18} /> New</NavLink>
+        {service && <NavLink to="/portal/complaints"><Wrench size={18} /> Complaints</NavLink>}
         <NavLink to="/portal/profile"><UserRound size={18} /> Profile</NavLink>
       </nav>
       <main className="portal-main">
@@ -64,6 +67,13 @@ export default function Portal({ user }: { user: EcoUser }) {
           <Route path="/portal/requests" element={<MyRequests />} />
           <Route path="/portal/requests/:id" element={<PortalRequest user={user} />} />
           <Route path="/portal/products" element={<PortalProducts />} />
+          {service && (
+            <>
+              <Route path="/portal/complaints" element={<PortalComplaints />} />
+              <Route path="/portal/complaints/new" element={<NewPortalComplaint />} />
+              <Route path="/portal/complaints/:id" element={<PortalComplaint />} />
+            </>
+          )}
           <Route path="/portal/profile" element={<Profile user={user} />} />
           <Route path="*" element={<Navigate to="/portal" replace />} />
         </Routes>
@@ -81,7 +91,7 @@ function PortalHome({ user }: { user: EcoUser }) {
     <>
       <div className="glance-hero">
         <h2>Welcome, {firm.data?.firmName ?? user.name}</h2>
-        <p>Distributor{firm.data?.city ? ` · ${firm.data.city}` : ""}</p>
+        <p>{words(firm.data?.partnerType ?? "distributor")}{firm.data?.city ? ` · ${firm.data.city}` : ""}</p>
       </div>
       {d.error ? (
         <ErrorBox error={d.error} onRetry={() => d.reload()} />
@@ -302,13 +312,14 @@ function Profile({ user }: { user: EcoUser }) {
   const d = useAsync(() => (user.distributorId ? eco.distributor(user.distributorId) : Promise.reject(new Error("This login is not linked to a distributor."))), [user.distributorId]);
   return (
     <>
-      <PageHeader title="Profile" subtitle="To change these details, contact your Eco Sor executive." />
+      <PageHeader title="Profile" subtitle="To change these details, contact your sales executive." />
       <div className="card">
         {d.error ? <ErrorBox error={d.error} /> : !d.data ? <Spinner /> : (
           <KV
             items={[
               ["Firm", d.data.firmName],
-              ["Distributor code", d.data.distributorCode],
+              ["Type", words(d.data.partnerType ?? "distributor")],
+              ["Code", d.data.distributorCode],
               ["Contact person", d.data.contactPerson],
               ["Mobile", d.data.mobile],
               ["Email", d.data.email],

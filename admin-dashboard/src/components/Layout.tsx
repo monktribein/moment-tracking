@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { NavLink, useLocation } from "react-router-dom";
 import { Bell, CalendarDays, LogOut, Menu, Phone, X } from "lucide-react";
 import { useAuth } from "../auth";
+import { BrandMark, storedBrand } from "../brand";
 import { requestPage, apiRequest } from "../api";
 import { useInterval } from "../hooks";
 
@@ -102,16 +103,26 @@ export function Layout({
   userLine,
   children,
   notifications,
+  company,
+  companySwitcher,
 }: {
+  /** Shown under the brand: the company switcher of a Super Admin with more than one company. */
+  companySwitcher?: ReactNode;
   nav: NavItem[];
   userName: string;
   userLine: string;
   children: ReactNode;
   /** Show the notification bell (Eco Sor sessions). */
   notifications?: boolean;
+  /**
+   * The signed-in person's company: its name and logo (a data: URL) replace the platform wordmark.
+   * null = the platform owner (platform brand). Left out = the brand remembered in this browser.
+   */
+  company?: { name: string; logo?: string | null } | null;
 }) {
   const { signOut } = useAuth();
   const [open, setOpen] = useState(false);
+  const brand = company === undefined ? storedBrand() : company;
   const location = useLocation();
 
   // Close the mobile menu after navigating.
@@ -128,13 +139,12 @@ export function Layout({
     <div className={`shell${open ? " menu-open" : ""}`}>
       <aside className="sidebar">
         <div className="brand">
-          <span className="eco-wordmark" aria-label="Eco Sor">
-            <span className="eco-bolt" aria-hidden="true">⚡</span>ECO <span className="eco-accent">SOR</span>
-          </span>
+          <BrandMark brand={brand} />
           <button type="button" className="icon-btn menu-close" onClick={() => setOpen(false)} aria-label="Close menu">
             <X size={18} />
           </button>
         </div>
+        {companySwitcher}
         <nav className="nav">
           {nav.map((item) => (
             <div key={item.to} className="nav-entry">

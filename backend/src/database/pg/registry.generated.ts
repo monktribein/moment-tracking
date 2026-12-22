@@ -169,6 +169,11 @@ export const REGISTRY: Registry = {
      "field": "companyId",
      "column": "company_id",
      "kind": "string"
+    },
+    {
+     "field": "distanceSource",
+     "column": "distance_source",
+     "kind": "string"
     }
    ],
    "indexes": [
@@ -858,6 +863,11 @@ export const REGISTRY: Registry = {
      "field": "companyId",
      "column": "company_id",
      "kind": "string"
+    },
+    {
+     "field": "completion",
+     "column": "completion",
+     "kind": "json"
     }
    ],
    "indexes": [
@@ -1031,6 +1041,11 @@ export const REGISTRY: Registry = {
      "field": "companyId",
      "column": "company_id",
      "kind": "string"
+    },
+    {
+     "field": "extraCompanyIds",
+     "column": "extra_company_ids",
+     "kind": "string[]"
     }
    ],
    "indexes": [
@@ -1107,6 +1122,31 @@ export const REGISTRY: Registry = {
      "field": "updatedAt",
      "column": "updated_at",
      "kind": "date"
+    },
+    {
+     "field": "disabledModules",
+     "column": "disabled_modules",
+     "kind": "string[]"
+    },
+    {
+     "field": "industry",
+     "column": "industry",
+     "kind": "string"
+    },
+    {
+     "field": "logo",
+     "column": "logo",
+     "kind": "string"
+    },
+    {
+     "field": "slug",
+     "column": "slug",
+     "kind": "string"
+    },
+    {
+     "field": "customDomain",
+     "column": "custom_domain",
+     "kind": "string"
     }
    ],
    "indexes": [
@@ -1521,6 +1561,26 @@ export const REGISTRY: Registry = {
      "field": "updatedAt",
      "column": "updated_at",
      "kind": "date"
+    },
+    {
+     "field": "feedbackRating",
+     "column": "feedback_rating",
+     "kind": "number"
+    },
+    {
+     "field": "feedbackComment",
+     "column": "feedback_comment",
+     "kind": "string"
+    },
+    {
+     "field": "feedbackAt",
+     "column": "feedback_at",
+     "kind": "date"
+    },
+    {
+     "field": "distributorId",
+     "column": "distributor_id",
+     "kind": "string"
     }
    ],
    "indexes": []
@@ -1835,6 +1895,11 @@ export const REGISTRY: Registry = {
      "field": "updatedAt",
      "column": "updated_at",
      "kind": "date"
+    },
+    {
+     "field": "partnerType",
+     "column": "partner_type",
+     "kind": "string"
     }
    ],
    "indexes": []
@@ -2784,6 +2849,11 @@ export const REGISTRY: Registry = {
      "field": "updatedAt",
      "column": "updated_at",
      "kind": "date"
+    },
+    {
+     "field": "price",
+     "column": "price",
+     "kind": "number"
     }
    ],
    "indexes": []
@@ -3211,6 +3281,11 @@ export const REGISTRY: Registry = {
      "field": "isActive",
      "column": "is_active",
      "kind": "boolean"
+    },
+    {
+     "field": "parentRoleId",
+     "column": "parent_role_id",
+     "kind": "string"
     },
     {
      "field": "createdAt",
@@ -3773,6 +3848,1052 @@ export const REGISTRY: Registry = {
     {
      "field": "deliveryStatus",
      "column": "delivery_status",
+     "kind": "string"
+    },
+    {
+     "field": "createdAt",
+     "column": "created_at",
+     "kind": "date"
+    },
+    {
+     "field": "updatedAt",
+     "column": "updated_at",
+     "kind": "date"
+    }
+   ],
+   "indexes": []
+  },
+  {
+   "database": "movement_tracking",
+   "collection": "push_devices",
+   "schema": "leads",
+   "table": "push_devices",
+   "idKind": "objectId",
+   "managedBy": "sql",
+   "columns": [
+    {
+     "field": "companyId",
+     "column": "company_id",
+     "kind": "string"
+    },
+    {
+     "field": "userId",
+     "column": "user_id",
+     "kind": "string"
+    },
+    {
+     "field": "token",
+     "column": "token",
+     "kind": "string"
+    },
+    {
+     "field": "platform",
+     "column": "platform",
+     "kind": "string"
+    },
+    {
+     "field": "app",
+     "column": "app",
+     "kind": "string"
+    },
+    {
+     "field": "lastSeenAt",
+     "column": "last_seen_at",
+     "kind": "date"
+    },
+    {
+     "field": "createdAt",
+     "column": "created_at",
+     "kind": "date"
+    },
+    {
+     "field": "updatedAt",
+     "column": "updated_at",
+     "kind": "date"
+    }
+   ],
+   "indexes": []
+  },
+  {
+   "database": "movement_tracking",
+   "collection": "pharma_chemists",
+   "schema": "leads",
+   "table": "pharma_chemists",
+   "idKind": "objectId",
+   "managedBy": "sql",
+   "columns": [
+    {
+     "field": "companyId",
+     "column": "company_id",
+     "kind": "string"
+    },
+    {
+     "field": "firmName",
+     "column": "firm_name",
+     "kind": "string"
+    },
+    {
+     "field": "contactPerson",
+     "column": "contact_person",
+     "kind": "string"
+    },
+    {
+     "field": "mobile",
+     "column": "mobile",
+     "kind": "string"
+    },
+    {
+     "field": "email",
+     "column": "email",
+     "kind": "string"
+    },
+    {
+     "field": "drugLicenceNo",
+     "column": "drug_licence_no",
+     "kind": "string"
+    },
+    {
+     "field": "gstin",
+     "column": "gstin",
+     "kind": "string"
+    },
+    {
+     "field": "address",
+     "column": "address",
+     "kind": "string"
+    },
+    {
+     "field": "city",
+     "column": "city",
+     "kind": "string"
+    },
+    {
+     "field": "state",
+     "column": "state",
+     "kind": "string"
+    },
+    {
+     "field": "pin",
+     "column": "pin",
+     "kind": "string"
+    },
+    {
+     "field": "lat",
+     "column": "lat",
+     "kind": "number"
+    },
+    {
+     "field": "lng",
+     "column": "lng",
+     "kind": "number"
+    },
+    {
+     "field": "category",
+     "column": "category",
+     "kind": "string"
+    },
+    {
+     "field": "stockistId",
+     "column": "stockist_id",
+     "kind": "string"
+    },
+    {
+     "field": "assignedEmployeeId",
+     "column": "assigned_employee_id",
+     "kind": "string"
+    },
+    {
+     "field": "notes",
+     "column": "notes",
+     "kind": "string"
+    },
+    {
+     "field": "isActive",
+     "column": "is_active",
+     "kind": "boolean"
+    },
+    {
+     "field": "createdBy",
+     "column": "created_by",
+     "kind": "string"
+    },
+    {
+     "field": "createdAt",
+     "column": "created_at",
+     "kind": "date"
+    },
+    {
+     "field": "updatedAt",
+     "column": "updated_at",
+     "kind": "date"
+    }
+   ],
+   "indexes": []
+  },
+  {
+   "database": "movement_tracking",
+   "collection": "pharma_dcrs",
+   "schema": "leads",
+   "table": "pharma_dcrs",
+   "idKind": "objectId",
+   "managedBy": "sql",
+   "columns": [
+    {
+     "field": "companyId",
+     "column": "company_id",
+     "kind": "string"
+    },
+    {
+     "field": "employeeId",
+     "column": "employee_id",
+     "kind": "string"
+    },
+    {
+     "field": "reportDate",
+     "column": "report_date",
+     "kind": "string"
+    },
+    {
+     "field": "workType",
+     "column": "work_type",
+     "kind": "string"
+    },
+    {
+     "field": "area",
+     "column": "area",
+     "kind": "string"
+    },
+    {
+     "field": "remarks",
+     "column": "remarks",
+     "kind": "string"
+    },
+    {
+     "field": "doctorCalls",
+     "column": "doctor_calls",
+     "kind": "number"
+    },
+    {
+     "field": "chemistCalls",
+     "column": "chemist_calls",
+     "kind": "number"
+    },
+    {
+     "field": "stockistCalls",
+     "column": "stockist_calls",
+     "kind": "number"
+    },
+    {
+     "field": "status",
+     "column": "status",
+     "kind": "string"
+    },
+    {
+     "field": "submittedAt",
+     "column": "submitted_at",
+     "kind": "date"
+    },
+    {
+     "field": "reviewedBy",
+     "column": "reviewed_by",
+     "kind": "string"
+    },
+    {
+     "field": "reviewedAt",
+     "column": "reviewed_at",
+     "kind": "date"
+    },
+    {
+     "field": "reviewNote",
+     "column": "review_note",
+     "kind": "string"
+    },
+    {
+     "field": "createdAt",
+     "column": "created_at",
+     "kind": "date"
+    },
+    {
+     "field": "updatedAt",
+     "column": "updated_at",
+     "kind": "date"
+    }
+   ],
+   "indexes": []
+  },
+  {
+   "database": "movement_tracking",
+   "collection": "pharma_doctors",
+   "schema": "leads",
+   "table": "pharma_doctors",
+   "idKind": "objectId",
+   "managedBy": "sql",
+   "columns": [
+    {
+     "field": "companyId",
+     "column": "company_id",
+     "kind": "string"
+    },
+    {
+     "field": "name",
+     "column": "name",
+     "kind": "string"
+    },
+    {
+     "field": "qualification",
+     "column": "qualification",
+     "kind": "string"
+    },
+    {
+     "field": "specialization",
+     "column": "specialization",
+     "kind": "string"
+    },
+    {
+     "field": "clinicName",
+     "column": "clinic_name",
+     "kind": "string"
+    },
+    {
+     "field": "registrationNo",
+     "column": "registration_no",
+     "kind": "string"
+    },
+    {
+     "field": "mobile",
+     "column": "mobile",
+     "kind": "string"
+    },
+    {
+     "field": "email",
+     "column": "email",
+     "kind": "string"
+    },
+    {
+     "field": "address",
+     "column": "address",
+     "kind": "string"
+    },
+    {
+     "field": "city",
+     "column": "city",
+     "kind": "string"
+    },
+    {
+     "field": "state",
+     "column": "state",
+     "kind": "string"
+    },
+    {
+     "field": "pin",
+     "column": "pin",
+     "kind": "string"
+    },
+    {
+     "field": "lat",
+     "column": "lat",
+     "kind": "number"
+    },
+    {
+     "field": "lng",
+     "column": "lng",
+     "kind": "number"
+    },
+    {
+     "field": "category",
+     "column": "category",
+     "kind": "string"
+    },
+    {
+     "field": "visitsPerMonth",
+     "column": "visits_per_month",
+     "kind": "number"
+    },
+    {
+     "field": "preferredTime",
+     "column": "preferred_time",
+     "kind": "string"
+    },
+    {
+     "field": "assignedEmployeeId",
+     "column": "assigned_employee_id",
+     "kind": "string"
+    },
+    {
+     "field": "notes",
+     "column": "notes",
+     "kind": "string"
+    },
+    {
+     "field": "isActive",
+     "column": "is_active",
+     "kind": "boolean"
+    },
+    {
+     "field": "createdBy",
+     "column": "created_by",
+     "kind": "string"
+    },
+    {
+     "field": "createdAt",
+     "column": "created_at",
+     "kind": "date"
+    },
+    {
+     "field": "updatedAt",
+     "column": "updated_at",
+     "kind": "date"
+    }
+   ],
+   "indexes": []
+  },
+  {
+   "database": "movement_tracking",
+   "collection": "pharma_products",
+   "schema": "leads",
+   "table": "pharma_products",
+   "idKind": "objectId",
+   "managedBy": "sql",
+   "columns": [
+    {
+     "field": "companyId",
+     "column": "company_id",
+     "kind": "string"
+    },
+    {
+     "field": "productCode",
+     "column": "product_code",
+     "kind": "string"
+    },
+    {
+     "field": "name",
+     "column": "name",
+     "kind": "string"
+    },
+    {
+     "field": "composition",
+     "column": "composition",
+     "kind": "string"
+    },
+    {
+     "field": "strength",
+     "column": "strength",
+     "kind": "string"
+    },
+    {
+     "field": "dosageForm",
+     "column": "dosage_form",
+     "kind": "string"
+    },
+    {
+     "field": "therapeuticCategory",
+     "column": "therapeutic_category",
+     "kind": "string"
+    },
+    {
+     "field": "packSize",
+     "column": "pack_size",
+     "kind": "string"
+    },
+    {
+     "field": "mrp",
+     "column": "mrp",
+     "kind": "number"
+    },
+    {
+     "field": "ptr",
+     "column": "ptr",
+     "kind": "number"
+    },
+    {
+     "field": "description",
+     "column": "description",
+     "kind": "string"
+    },
+    {
+     "field": "isActive",
+     "column": "is_active",
+     "kind": "boolean"
+    },
+    {
+     "field": "createdBy",
+     "column": "created_by",
+     "kind": "string"
+    },
+    {
+     "field": "createdAt",
+     "column": "created_at",
+     "kind": "date"
+    },
+    {
+     "field": "updatedAt",
+     "column": "updated_at",
+     "kind": "date"
+    }
+   ],
+   "indexes": []
+  },
+  {
+   "database": "movement_tracking",
+   "collection": "pharma_stockists",
+   "schema": "leads",
+   "table": "pharma_stockists",
+   "idKind": "objectId",
+   "managedBy": "sql",
+   "columns": [
+    {
+     "field": "companyId",
+     "column": "company_id",
+     "kind": "string"
+    },
+    {
+     "field": "firmName",
+     "column": "firm_name",
+     "kind": "string"
+    },
+    {
+     "field": "kind",
+     "column": "kind",
+     "kind": "string"
+    },
+    {
+     "field": "contactPerson",
+     "column": "contact_person",
+     "kind": "string"
+    },
+    {
+     "field": "mobile",
+     "column": "mobile",
+     "kind": "string"
+    },
+    {
+     "field": "email",
+     "column": "email",
+     "kind": "string"
+    },
+    {
+     "field": "gstin",
+     "column": "gstin",
+     "kind": "string"
+    },
+    {
+     "field": "drugLicenceNo",
+     "column": "drug_licence_no",
+     "kind": "string"
+    },
+    {
+     "field": "address",
+     "column": "address",
+     "kind": "string"
+    },
+    {
+     "field": "city",
+     "column": "city",
+     "kind": "string"
+    },
+    {
+     "field": "state",
+     "column": "state",
+     "kind": "string"
+    },
+    {
+     "field": "pin",
+     "column": "pin",
+     "kind": "string"
+    },
+    {
+     "field": "territory",
+     "column": "territory",
+     "kind": "string"
+    },
+    {
+     "field": "lat",
+     "column": "lat",
+     "kind": "number"
+    },
+    {
+     "field": "lng",
+     "column": "lng",
+     "kind": "number"
+    },
+    {
+     "field": "assignedEmployeeId",
+     "column": "assigned_employee_id",
+     "kind": "string"
+    },
+    {
+     "field": "notes",
+     "column": "notes",
+     "kind": "string"
+    },
+    {
+     "field": "isActive",
+     "column": "is_active",
+     "kind": "boolean"
+    },
+    {
+     "field": "createdBy",
+     "column": "created_by",
+     "kind": "string"
+    },
+    {
+     "field": "createdAt",
+     "column": "created_at",
+     "kind": "date"
+    },
+    {
+     "field": "updatedAt",
+     "column": "updated_at",
+     "kind": "date"
+    }
+   ],
+   "indexes": []
+  },
+  {
+   "database": "movement_tracking",
+   "collection": "pharma_tour_plan_days",
+   "schema": "leads",
+   "table": "pharma_tour_plan_days",
+   "idKind": "objectId",
+   "managedBy": "sql",
+   "columns": [
+    {
+     "field": "companyId",
+     "column": "company_id",
+     "kind": "string"
+    },
+    {
+     "field": "planId",
+     "column": "plan_id",
+     "kind": "string"
+    },
+    {
+     "field": "planDate",
+     "column": "plan_date",
+     "kind": "string"
+    },
+    {
+     "field": "workType",
+     "column": "work_type",
+     "kind": "string"
+    },
+    {
+     "field": "area",
+     "column": "area",
+     "kind": "string"
+    },
+    {
+     "field": "doctorIds",
+     "column": "doctor_ids",
+     "kind": "string[]"
+    },
+    {
+     "field": "chemistIds",
+     "column": "chemist_ids",
+     "kind": "string[]"
+    },
+    {
+     "field": "stockistIds",
+     "column": "stockist_ids",
+     "kind": "string[]"
+    },
+    {
+     "field": "jointEmployeeId",
+     "column": "joint_employee_id",
+     "kind": "string"
+    },
+    {
+     "field": "notes",
+     "column": "notes",
+     "kind": "string"
+    },
+    {
+     "field": "createdAt",
+     "column": "created_at",
+     "kind": "date"
+    },
+    {
+     "field": "updatedAt",
+     "column": "updated_at",
+     "kind": "date"
+    }
+   ],
+   "indexes": []
+  },
+  {
+   "database": "movement_tracking",
+   "collection": "pharma_tour_plans",
+   "schema": "leads",
+   "table": "pharma_tour_plans",
+   "idKind": "objectId",
+   "managedBy": "sql",
+   "columns": [
+    {
+     "field": "companyId",
+     "column": "company_id",
+     "kind": "string"
+    },
+    {
+     "field": "employeeId",
+     "column": "employee_id",
+     "kind": "string"
+    },
+    {
+     "field": "month",
+     "column": "month",
+     "kind": "string"
+    },
+    {
+     "field": "status",
+     "column": "status",
+     "kind": "string"
+    },
+    {
+     "field": "submittedAt",
+     "column": "submitted_at",
+     "kind": "date"
+    },
+    {
+     "field": "reviewedBy",
+     "column": "reviewed_by",
+     "kind": "string"
+    },
+    {
+     "field": "reviewedAt",
+     "column": "reviewed_at",
+     "kind": "date"
+    },
+    {
+     "field": "reviewNote",
+     "column": "review_note",
+     "kind": "string"
+    },
+    {
+     "field": "createdAt",
+     "column": "created_at",
+     "kind": "date"
+    },
+    {
+     "field": "updatedAt",
+     "column": "updated_at",
+     "kind": "date"
+    }
+   ],
+   "indexes": []
+  },
+  {
+   "database": "movement_tracking",
+   "collection": "pharma_visits",
+   "schema": "leads",
+   "table": "pharma_visits",
+   "idKind": "objectId",
+   "managedBy": "sql",
+   "columns": [
+    {
+     "field": "companyId",
+     "column": "company_id",
+     "kind": "string"
+    },
+    {
+     "field": "employeeId",
+     "column": "employee_id",
+     "kind": "string"
+    },
+    {
+     "field": "visitDate",
+     "column": "visit_date",
+     "kind": "string"
+    },
+    {
+     "field": "partyType",
+     "column": "party_type",
+     "kind": "string"
+    },
+    {
+     "field": "doctorId",
+     "column": "doctor_id",
+     "kind": "string"
+    },
+    {
+     "field": "chemistId",
+     "column": "chemist_id",
+     "kind": "string"
+    },
+    {
+     "field": "stockistId",
+     "column": "stockist_id",
+     "kind": "string"
+    },
+    {
+     "field": "lat",
+     "column": "lat",
+     "kind": "number"
+    },
+    {
+     "field": "lng",
+     "column": "lng",
+     "kind": "number"
+    },
+    {
+     "field": "accuracy",
+     "column": "accuracy",
+     "kind": "number"
+    },
+    {
+     "field": "distanceM",
+     "column": "distance_m",
+     "kind": "number"
+    },
+    {
+     "field": "checkinAt",
+     "column": "checkin_at",
+     "kind": "date"
+    },
+    {
+     "field": "productsDetailed",
+     "column": "products_detailed",
+     "kind": "string[]"
+    },
+    {
+     "field": "samples",
+     "column": "samples",
+     "kind": "json"
+    },
+    {
+     "field": "jointEmployeeId",
+     "column": "joint_employee_id",
+     "kind": "string"
+    },
+    {
+     "field": "feedback",
+     "column": "feedback",
+     "kind": "string"
+    },
+    {
+     "field": "nextFollowupDate",
+     "column": "next_followup_date",
+     "kind": "string"
+    },
+    {
+     "field": "clientRef",
+     "column": "client_ref",
+     "kind": "string"
+    },
+    {
+     "field": "createdBy",
+     "column": "created_by",
+     "kind": "string"
+    },
+    {
+     "field": "createdAt",
+     "column": "created_at",
+     "kind": "date"
+    },
+    {
+     "field": "updatedAt",
+     "column": "updated_at",
+     "kind": "date"
+    }
+   ],
+   "indexes": []
+  },
+  {
+   "database": "movement_tracking",
+   "collection": "shipment_logs",
+   "schema": "leads",
+   "table": "shipment_logs",
+   "idKind": "objectId",
+   "managedBy": "sql",
+   "columns": [
+    {
+     "field": "companyId",
+     "column": "company_id",
+     "kind": "string"
+    },
+    {
+     "field": "shipmentId",
+     "column": "shipment_id",
+     "kind": "string"
+    },
+    {
+     "field": "action",
+     "column": "action",
+     "kind": "string"
+    },
+    {
+     "field": "fromStatus",
+     "column": "from_status",
+     "kind": "string"
+    },
+    {
+     "field": "toStatus",
+     "column": "to_status",
+     "kind": "string"
+    },
+    {
+     "field": "actorId",
+     "column": "actor_id",
+     "kind": "string"
+    },
+    {
+     "field": "note",
+     "column": "note",
+     "kind": "string"
+    },
+    {
+     "field": "details",
+     "column": "details",
+     "kind": "json"
+    },
+    {
+     "field": "at",
+     "column": "at",
+     "kind": "date"
+    },
+    {
+     "field": "createdAt",
+     "column": "created_at",
+     "kind": "date"
+    },
+    {
+     "field": "updatedAt",
+     "column": "updated_at",
+     "kind": "date"
+    }
+   ],
+   "indexes": []
+  },
+  {
+   "database": "movement_tracking",
+   "collection": "shipments",
+   "schema": "leads",
+   "table": "shipments",
+   "idKind": "objectId",
+   "managedBy": "sql",
+   "columns": [
+    {
+     "field": "companyId",
+     "column": "company_id",
+     "kind": "string"
+    },
+    {
+     "field": "shipmentNo",
+     "column": "shipment_no",
+     "kind": "string"
+    },
+    {
+     "field": "requestId",
+     "column": "request_id",
+     "kind": "string"
+    },
+    {
+     "field": "distributorId",
+     "column": "distributor_id",
+     "kind": "string"
+    },
+    {
+     "field": "status",
+     "column": "status",
+     "kind": "string"
+    },
+    {
+     "field": "assignedTo",
+     "column": "assigned_to",
+     "kind": "string"
+    },
+    {
+     "field": "transporter",
+     "column": "transporter",
+     "kind": "string"
+    },
+    {
+     "field": "vehicleNo",
+     "column": "vehicle_no",
+     "kind": "string"
+    },
+    {
+     "field": "driverName",
+     "column": "driver_name",
+     "kind": "string"
+    },
+    {
+     "field": "driverPhone",
+     "column": "driver_phone",
+     "kind": "string"
+    },
+    {
+     "field": "trackingNo",
+     "column": "tracking_no",
+     "kind": "string"
+    },
+    {
+     "field": "expectedDate",
+     "column": "expected_date",
+     "kind": "string"
+    },
+    {
+     "field": "dispatchNote",
+     "column": "dispatch_note",
+     "kind": "string"
+    },
+    {
+     "field": "dispatchedAt",
+     "column": "dispatched_at",
+     "kind": "date"
+    },
+    {
+     "field": "dispatchedBy",
+     "column": "dispatched_by",
+     "kind": "string"
+    },
+    {
+     "field": "deliveredAt",
+     "column": "delivered_at",
+     "kind": "date"
+    },
+    {
+     "field": "deliveredBy",
+     "column": "delivered_by",
+     "kind": "string"
+    },
+    {
+     "field": "receivedBy",
+     "column": "received_by",
+     "kind": "string"
+    },
+    {
+     "field": "deliveryNote",
+     "column": "delivery_note",
+     "kind": "string"
+    },
+    {
+     "field": "rejectedAt",
+     "column": "rejected_at",
+     "kind": "date"
+    },
+    {
+     "field": "rejectionReason",
+     "column": "rejection_reason",
+     "kind": "string"
+    },
+    {
+     "field": "cancelledAt",
+     "column": "cancelled_at",
+     "kind": "date"
+    },
+    {
+     "field": "cancelledBy",
+     "column": "cancelled_by",
+     "kind": "string"
+    },
+    {
+     "field": "cancelReason",
+     "column": "cancel_reason",
+     "kind": "string"
+    },
+    {
+     "field": "createdBy",
+     "column": "created_by",
      "kind": "string"
     },
     {

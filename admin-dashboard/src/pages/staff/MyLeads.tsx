@@ -158,7 +158,11 @@ export default function MyLeads({ user }: { user: StaffUser }) {
                       </td>
                       <td>{lead.assignedAgentName ? lead.assignedAgentName : <Badge tone="amber">Not assigned</Badge>}</td>
                       <td>
-                        {!lead.assignedAgentName ? (
+                        {lead.completion ? (
+                          <span className="inline-gap text-green">
+                            <CheckCircle2 size={15} /> Completed
+                          </span>
+                        ) : !lead.assignedAgentName ? (
                           <span className="muted">—</span>
                         ) : lead.fieldVerified ? (
                           <span className="inline-gap text-green">

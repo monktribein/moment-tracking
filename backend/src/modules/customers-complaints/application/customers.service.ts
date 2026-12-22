@@ -9,9 +9,11 @@ import { RbacService } from "../../rbac/application/rbac.service";
 import type { Principal } from "../../rbac/domain/principal";
 import { AccountService, NEW_ID } from "../../users-employees/application/account.service";
 import { categoryFitsProduct } from "../domain/complaint-state";
-import type { ComplaintQueryDto, CreateComplaintDto, CustomerProductDto, CustomerProductQueryDto, CustomerQueryDto, RegisterCustomerDto, WarrantyReviewDto } from "../presentation/customers.dto";
+import type { ComplaintFeedbackDto, ComplaintQueryDto, CreateComplaintDto, CreateCustomerComplaintDto, CustomerProductDto, CustomerProductQueryDto, CustomerQueryDto, RegisterCustomerDto, WarrantyReviewDto } from "../presentation/customers.dto";
+import { ComplaintClosureService } from "./complaint-closure.service";
 import { assertCanSeeComplaint, complaintDetail, loadComplaint, logComplaintStatus } from "./complaint-ledger";
 import { checkIdempotencyKey, findIdempotent, rememberIdempotent } from "../../../common/eco/idempotency";
+import { enabledModules, moduleDisabled } from "../../platform/domain/company-modules";
 
 const SYSTEM = { id: "", name: "Customer registration" };
 
@@ -24,6 +26,7 @@ export class CustomersService {
     private readonly otp: MobileOtpService,
     private readonly rbac: RbacService,
     private readonly whatsapp: WhatsAppService,
+    private readonly closure: ComplaintClosureService,
   ) {}
 
   private async resolveCompany(requested?: string): Promise<string> {
@@ -46,6 +49,9 @@ export class CustomersService {
   async register(dto: RegisterCustomerDto) {
     const mobile = this.accounts.mobile(dto.mobile);
     const companyId = await this.resolveCompany(dto.companyId);
+    // The customer app is part of the Service module.
+    const company = await this.sql.one<{ disabledModules: string[] | null; industry: string | null }>(`SELECT disabled_modules, industry FROM leads.companies WHERE id = $1`, [companyId]);
+    if (!enabledModules(company?.disabledModules, company?.industry).includes("service")) throw moduleDisabled("service");
     await this.rbac.ensureCompanyRoles(companyId);
     const customerId = await guarded(
       () =>
@@ -56,6 +62,11 @@ export class CustomersService {
           if (existing) {
             await db.exec(`UPDATE leads.customers SET name = $2, email = coalesce($3, email), address = coalesce($4, address), city = coalesce($5, city), state = coalesce($6, state), pin = coalesce($7, pin) WHERE id = $1`, [existing.id, dto.name, dto.email ?? null, dto.address ?? null, dto.city ?? null, dto.state ?? null, dto.pin ?? null]);
             if (existing.userId) await this.accounts.setPassword(db, existing.userId, dto.password);
+            else {
+              // Known from a complaint a dealer or staff member raised for them: now they get their own login.
+              const userId = await this.accounts.createLogin(db, { companyId, name: dto.name, mobile, email: dto.email, password: dto.password, roleCode: "customer", createdBy: { ...SYSTEM, id: "self-registration" }, active: false });
+              await db.exec(`UPDATE leads.customers SET user_id = $2 WHERE id = $1`, [existing.id, userId]);
+            }
             return existing.id;
           }
           const userId = await this.accounts.createLogin(db, { companyId, name: dto.name, mobile, email: dto.email, password: dto.password, roleCode: "customer", createdBy: { ...SYSTEM, id: "self-registration" }, active: false });
@@ -97,16 +108,41 @@ export class CustomersService {
     return { ...profile, ...counts };
   }
 
-  listCustomers(actor: Principal, query: CustomerQueryDto) {
+  async listCustomers(actor: Principal, query: CustomerQueryDto) {
     const where = new Where().eq("c.company_id = ?", actor.companyId).search(["c.name", "c.mobile", "c.email"], query.search);
-    return paginate(this.sql, {
-      select: `c.id, c.name, c.mobile, c.mobile_verified, c.email, c.city, c.state, c.created_at, (SELECT count(*)::int FROM leads.customer_products p WHERE p.customer_id = c.id) AS product_count, (SELECT count(*)::int FROM leads.complaints k WHERE k.customer_id = c.id) AS complaint_count`,
-      from: "leads.customers c",
-      where,
-      sorts: { createdAt: "c.created_at", name: "c.name" },
-      query,
-      tiebreak: "c.id",
-    });
+    const [page, counts, byCity] = await Promise.all([
+      paginate(this.sql, {
+        select: `c.id, c.name, c.mobile, c.mobile_verified, c.email, c.city, c.state, c.created_at, (SELECT count(*)::int FROM leads.customer_products p WHERE p.customer_id = c.id) AS product_count, (SELECT count(*)::int FROM leads.complaints k WHERE k.customer_id = c.id) AS complaint_count`,
+        from: "leads.customers c",
+        where,
+        sorts: { createdAt: "c.created_at", name: "c.name" },
+        query,
+        tiebreak: "c.id",
+      }),
+      this.sql.one<{ total: number; verified: number; withProducts: number; withComplaints: number }>(
+        `SELECT count(*)::int AS total,
+                count(*) FILTER (WHERE c.mobile_verified)::int AS verified,
+                count(*) FILTER (WHERE EXISTS (SELECT 1 FROM leads.customer_products p WHERE p.customer_id = c.id))::int AS with_products,
+                count(*) FILTER (WHERE EXISTS (SELECT 1 FROM leads.complaints k WHERE k.customer_id = c.id))::int AS with_complaints
+           FROM leads.customers c ${where.sql}`,
+        where.params,
+      ),
+      this.sql.all<{ key: string; n: number }>(
+        `SELECT coalesce(nullif(c.city, ''), nullif(c.state, ''), 'Other') AS key, count(*)::int AS n
+           FROM leads.customers c ${where.sql} GROUP BY 1 ORDER BY n DESC, key ASC LIMIT 8`,
+        where.params,
+      ),
+    ]);
+    return {
+      ...page,
+      summary: {
+        total: counts?.total ?? page.total,
+        verified: counts?.verified ?? 0,
+        withProducts: counts?.withProducts ?? 0,
+        withComplaints: counts?.withComplaints ?? 0,
+        byCity,
+      },
+    };
   }
 
   /** Active distributors a customer can name as the seller of a product (name and city only). */
@@ -165,13 +201,15 @@ export class CustomersService {
     const where = new Where().eq("c.company_id = ?", actor.companyId).eq("c.status = ?", query.status).eq("c.category = ?", query.category);
     where.eq("c.created_at >= (?::date)::timestamptz", query.from).eq("c.created_at < ((?::date) + 1)::timestamptz", query.to);
     if (actor.role === "customer") where.eq("c.customer_id = ?", actor.customerId ?? "none");
+    else if (actor.role === "distributor") where.eq("? IN (c.distributor_id, cp.distributor_id)", actor.distributorId ?? "none").eq("a.engineer_id = ?", query.engineerId);
     else if (actor.role === "field_support") where.eq("a.engineer_id = ?", actor.employeeId ?? "none");
     else where.eq("c.customer_id = ?", query.customerId).eq("a.engineer_id = ?", query.engineerId);
     where.eq("a.scheduled_date = ?", query.scheduledDate);
     where.search(["c.complaint_no", "cu.name", "cp.model", "cp.serial_no"], query.search);
     return paginate(this.sql, {
-      select: `c.id, c.complaint_no, c.customer_id, cu.name AS customer_name, cu.city, cp.category AS product_category, cp.model, cp.serial_no, c.category, c.status, c.service_address, a.engineer_id, en.name AS engineer_name, a.scheduled_date, c.created_at, c.updated_at`,
+      select: `c.id, c.complaint_no, c.customer_id, cu.name AS customer_name, cu.city, cp.category AS product_category, cp.model, cp.serial_no, c.category, c.status, c.service_address, a.engineer_id, en.name AS engineer_name, a.scheduled_date, c.feedback_rating, c.distributor_id, d.firm_name AS distributor_name, coalesce(d.partner_type, 'distributor') AS distributor_type, c.created_at, c.updated_at`,
       from: `leads.complaints c JOIN leads.customers cu ON cu.id = c.customer_id JOIN leads.customer_products cp ON cp.id = c.customer_product_id
+             LEFT JOIN leads.distributors d ON d.id = c.distributor_id
              LEFT JOIN leads.complaint_assignments a ON a.complaint_id = c.id AND a.is_current LEFT JOIN leads.employees en ON en.id = a.engineer_id`,
       where,
       sorts: { createdAt: "c.created_at", status: "c.status", complaintNo: "c.complaint_no" },
@@ -184,6 +222,16 @@ export class CustomersService {
     const c = await loadComplaint(db, actor.companyId, id);
     assertCanSeeComplaint(actor, c);
     return complaintDetail(db, actor.companyId, id);
+  }
+
+  /**
+   * The customer rates the finished service (1-5 stars and a few lines). On a resolved complaint this
+   * sends the closing OTP to their WhatsApp (`otp` says whether it went out); on a closed one it
+   * only changes the review.
+   */
+  async saveFeedback(actor: Principal, id: string, dto: ComplaintFeedbackDto) {
+    const otp = await this.closure.rateAsCustomer(actor, id, dto.rating, dto.comment);
+    return { ...(await this.getComplaint(actor, id)), otp };
   }
 
   /** Only a signed-in customer can raise a complaint, for one of their own registered products. */
@@ -212,6 +260,61 @@ export class CustomersService {
       return { id: row!.id, complaintNo: no!.n, mobile: product.mobile as string, replayed: false };
     });
     if (!out.replayed) await this.whatsapp.notify({ companyId: actor.companyId, event: "complaint_registered", mobile: out.mobile, userId: actor.id, title: "Complaint registered", body: out.complaintNo, params: [out.complaintNo], entity: "complaint", entityId: out.id });
+    return this.getComplaint(actor, out.id);
+  }
+
+  /**
+   * A distributor or dealer raises a complaint for their customer (or for their own stock, with their
+   * own details). The customer is found by mobile number or added; the product by model and serial
+   * number. The rating request and the closing OTP go to that mobile number.
+   */
+  async createForCustomer(actor: Principal, dto: CreateCustomerComplaintDto, idempotencyKey?: string) {
+    if (actor.role !== "distributor" || !actor.distributorId) throw new ForbiddenException("Only a distributor or dealer can raise a complaint for a customer");
+    const { companyId, distributorId } = actor;
+    const key = checkIdempotencyKey(idempotencyKey);
+    const mobile = this.accounts.mobile(dto.customerMobile);
+    if (!categoryFitsProduct(dto.category, dto.productCategory)) throw new BadRequestException(`This issue category does not apply to a ${dto.productCategory}`);
+    if (dto.purchaseDate && dto.purchaseDate > todayIst()) throw new BadRequestException("The purchase date cannot be in the future");
+    for (const k of dto.photos ?? []) if (!k.startsWith(`${companyId}/`)) throw new BadRequestException("A file key is not valid");
+    const out = await guarded(
+      () =>
+        this.sql.tx(async (db) => {
+          const replay = await findIdempotent(db, "complaints", "distributor_id", distributorId, key);
+          if (replay) return { id: replay, complaintNo: "", customerUserId: null, replayed: true };
+          const customer =
+            (await db.one<{ id: string; userId: string | null }>(`SELECT id, user_id FROM leads.customers WHERE company_id = $1 AND mobile = $2 FOR UPDATE`, [companyId, mobile])) ??
+            (await db.one<{ id: string; userId: string | null }>(
+              `INSERT INTO leads.customers (id, company_id, name, mobile, mobile_verified, address, city, state, pin) VALUES (${NEW_ID}, $1, $2, $3, false, $4, $5, $6, $7) RETURNING id, user_id`,
+              [companyId, dto.customerName, mobile, dto.serviceAddress, dto.city ?? null, dto.state ?? null, dto.pin ?? null],
+            ))!;
+          const known = await db.one<{ id: string; customerId: string; category: string }>(`SELECT id, customer_id, category FROM leads.customer_products WHERE company_id = $1 AND model = $2 AND serial_no = $3`, [companyId, dto.model, dto.serialNo]);
+          if (known && known.customerId !== customer.id) throw new ConflictException("This product (model and serial number) is registered to a different mobile number. Use that customer's number, or contact support.");
+          if (known && known.category !== dto.productCategory) throw new BadRequestException(`This product is registered as a ${known.category}`);
+          const productId =
+            known?.id ??
+            (await db.one<{ id: string }>(
+              `INSERT INTO leads.customer_products (id, company_id, customer_id, category, model, serial_no, purchase_date, distributor_id) VALUES (${NEW_ID}, $1, $2, $3, $4, $5, $6, $7) RETURNING id`,
+              [companyId, customer.id, dto.productCategory, dto.model, dto.serialNo, dto.purchaseDate ?? null, distributorId],
+            ))!.id;
+          const no = (await db.one<{ n: string }>(`SELECT leads.next_doc_no($1, 'CMP') AS n`, [companyId]))!.n;
+          const row = await db.one<{ id: string }>(
+            `INSERT INTO leads.complaints (id, company_id, complaint_no, customer_id, customer_product_id, category, description, photos, service_address, contact, status, distributor_id)
+             VALUES (${NEW_ID}, $1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9, 'open', $10) RETURNING id`,
+            [companyId, no, customer.id, productId, dto.category, dto.description, JSON.stringify(dto.photos ?? []), dto.serviceAddress, dto.contact ?? mobile, distributorId],
+          );
+          await rememberIdempotent(db, "complaints", row!.id, key);
+          await logComplaintStatus(db, actor, { id: row!.id, companyId }, null, "open", `Raised by ${actor.name} for the customer`);
+          await this.audit.log(actor, "complaint.created", "complaint", row!.id, null, { complaintNo: no, category: dto.category, customerProductId: productId, distributorId }, null, db);
+          return { id: row!.id, complaintNo: no, customerUserId: customer.userId, replayed: false };
+        }),
+      "This customer or product was just added by someone else. Try again.",
+    );
+    if (!out.replayed) {
+      const about = { companyId, event: "complaint_registered" as const, entity: "complaint", entityId: out.id };
+      await this.whatsapp.notify({ ...about, mobile, userId: out.customerUserId, title: "Complaint registered", body: out.complaintNo, params: [out.complaintNo] });
+      const managers = await this.sql.all<{ id: string }>(`SELECT u.id FROM leads.lead_users u JOIN leads.roles r ON r.id = u.role_id WHERE u.company_id = $1 AND u.is_active AND r.code = 'support_manager'`, [companyId]);
+      await this.whatsapp.notifyUsers(managers.map((m) => m.id), { ...about, title: `New complaint: ${out.complaintNo}`, body: `Raised by ${actor.name}. Assign an engineer.` });
+    }
     return this.getComplaint(actor, out.id);
   }
 }

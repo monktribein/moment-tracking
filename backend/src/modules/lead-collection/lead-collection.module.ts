@@ -16,6 +16,7 @@ import { LeadAttendanceAgentController } from "./presentation/lead-attendance-ag
 import { LeadTrackingAgentController } from "./presentation/lead-tracking-agent.controller";
 import { LeadAgentGuard } from "./presentation/guards/lead-agent.guard";
 import { LeadSupervisorGuard } from "./presentation/guards/lead-supervisor.guard";
+import { FieldTrackingGuard } from "./presentation/guards/field-tracking.guard";
 import { LeadRateLimitIdentityMiddleware } from "./presentation/lead-rate-limit-identity.middleware";
 import { UploadsModule } from "../uploads/uploads.module";
 // The Super Admin module supplies the admin area scope (AdminScopeService).
@@ -62,8 +63,11 @@ import { LeadAutoCheckoutService } from "./application/lead-auto-checkout.servic
     LeadAutoCheckoutService,
     LeadAgentGuard,
     LeadSupervisorGuard,
+    FieldTrackingGuard,
     LeadRateLimitIdentityMiddleware,
   ],
+  // The Eco Sor employee app records routes with the same rules (HrModule).
+  exports: [LeadTrackingService],
 })
 export class LeadCollectionModule implements NestModule {
   configure(consumer: MiddlewareConsumer): void {

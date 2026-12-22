@@ -1,13 +1,13 @@
 import { useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { Plus, RefreshCw, Search } from "lucide-react";
-import { eco } from "../../eco/api";
+import { CheckCircle2, FileCheck2, RefreshCw, Search } from "lucide-react";
+import { eco, type Row } from "../../eco/api";
 import { can } from "../../eco/access";
-import { inDateTime, words } from "../../eco/format";
+import { inDate, inDateTime, inr, words } from "../../eco/format";
 import { PurchaseForm } from "../../eco/PurchaseForm";
-import { DataTable, StatusBadge, usePaged } from "../../eco/ui";
+import { DataTable, KV, SignedImageButton, StatusBadge, useAction, usePaged } from "../../eco/ui";
 import { useViewer } from "../../eco/viewer";
-import { Button, Field, PageHeader } from "../../components/ui";
+import { Button, ErrorBox, Field, Modal, PageHeader, Spinner, useFeedback } from "../../components/ui";
 import { useAsync, useDebounced } from "../../hooks";
 
 export const PR_STATUSES = ["draft", "submitted", "under_review", "correction_required", "approved", "processed", "rejected", "cancelled"];
@@ -32,16 +32,26 @@ export default function PurchaseRequests() {
     }, { replace: true });
   const distributors = useAsync(() => eco.distributors({ limit: 100, sort: "firmName", order: "asc" }), []);
   const list = usePaged((page) => eco.requests({ page, limit: 20, search: term, status, source, distributorId, from, to }), [term, status, source, distributorId, from, to]);
+  const [verifying, setVerifying] = useState<Row | null>(null);
+  const { confirm } = useFeedback();
+  const { busy, run } = useAction();
+  const canVerify = can(viewer, "payments.verify");
+  const canApprove = can(viewer, "purchases.approve");
+  const showActions = canVerify || canApprove;
+
+  const approve = async (r: Row) => {
+    if (!(await confirm({ title: `Approve ${r.requestNo}?`, message: "The payment is verified. Approved requests can no longer be edited.", confirmLabel: "Approve" }))) return;
+    if (await run(() => eco.requestAction(r.id, "approve"), "Request approved")) list.reload(true);
+  };
 
   return (
     <>
       <PageHeader
-        title="Purchase requests"
-        subtitle="Requests from the portal, the field app and the office. Approve once the payment is verified."
+        title="Order approvals"
+        subtitle="New orders from the portal, the field app and the office. Approve once the payment is verified; approved orders go to logistics for dispatch."
         actions={
           <>
             <Button icon={<RefreshCw size={16} />} onClick={() => list.reload(true)}>Refresh</Button>
-            {can(viewer, "purchases.create") && <Button variant="primary" icon={<Plus size={16} />} onClick={() => navigate("/purchase-requests/new")}>Create request for distributor</Button>}
           </>
         }
       />
@@ -82,10 +92,96 @@ export default function PurchaseRequests() {
             { key: "totalQuantity", label: "Units", className: "num" },
             { key: "paymentStatus", label: "Payment", render: (r) => <StatusBadge status={r.paymentStatus} /> },
             { key: "status", label: "Status", render: (r) => <StatusBadge status={r.status} /> },
+            ...(showActions
+              ? [
+                  {
+                    key: "actions",
+                    label: "",
+                    render: (r: Row) => {
+                      const payable = canVerify && ["submitted", "under_review"].includes(r.status) && r.paymentStatus === "pending";
+                      const approvable = canApprove && (r.status === "under_review" || (r.status === "submitted" && r.paymentStatus === "pending"));
+                      if (!payable && !approvable) return null;
+                      return (
+                        <div className="row-actions" onClick={(e) => e.stopPropagation()}>
+                          {payable && (
+                            <Button size="sm" variant="success" icon={<CheckCircle2 size={14} />} onClick={() => setVerifying(r)}>
+                              Verify
+                            </Button>
+                          )}
+                          {approvable && (
+                            <Button
+                              size="sm"
+                              variant="primary"
+                              icon={<FileCheck2 size={14} />}
+                              busy={busy}
+                              disabled={r.status !== "under_review" || r.paymentStatus !== "verified"}
+                              title={r.paymentStatus !== "verified" ? "Verify the payment first" : undefined}
+                              onClick={() => approve(r)}
+                            >
+                              Approve
+                            </Button>
+                          )}
+                        </div>
+                      );
+                    },
+                  },
+                ]
+              : []),
           ]}
         />
       </div>
+      {verifying && <VerifyPaymentModal request={verifying} onClose={() => setVerifying(null)} onDone={() => (setVerifying(null), list.reload(true))} />}
     </>
+  );
+}
+
+function VerifyPaymentModal({ request, onClose, onDone }: { request: Row; onClose: () => void; onDone: () => void }) {
+  const detail = useAsync(() => eco.request(request.id), [request.id]);
+  const [note, setNote] = useState("");
+  const { busy, run } = useAction();
+  const p = detail.data?.payment;
+
+  const submit = async () => {
+    if (await run(() => eco.requestAction(request.id, "verify-payment", note.trim() ? { note: note.trim() } : {}), "Payment verified")) onDone();
+  };
+
+  return (
+    <Modal
+      title={`Verify payment · ${request.requestNo}`}
+      onClose={onClose}
+      footer={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button variant="primary" busy={busy} disabled={!p || p.status !== "pending"} onClick={submit}>
+            Mark verified
+          </Button>
+        </>
+      }
+    >
+      {detail.error ? (
+        <ErrorBox error={detail.error} onRetry={() => detail.reload()} />
+      ) : !detail.data ? (
+        <Spinner />
+      ) : !p ? (
+        <p className="muted">No payment submitted for this request yet.</p>
+      ) : (
+        <div className="form">
+          <KV
+            items={[
+              ["Distributor", detail.data.distributorName],
+              ["Amount", <b>{inr(p.amount)}</b>],
+              ["Method", String(p.method).toUpperCase()],
+              ["Payment date", inDate(p.paymentDate)],
+              ["UTR", <span className="mono">{p.utrNormalized || p.utrRaw}</span>],
+            ]}
+          />
+          {p.proof && <SignedImageButton label="View payment proof" load={() => eco.proofUrl(p.id)} />}
+          <Field label="Note (optional)">
+            {(id) => <input id={id} maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} />}
+          </Field>
+        </div>
+      )}
+    </Modal>
   );
 }
 

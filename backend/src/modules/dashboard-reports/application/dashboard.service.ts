@@ -2,7 +2,7 @@ import { ForbiddenException, Injectable } from "@nestjs/common";
 import { addDays, todayIst } from "../../../common/eco/http";
 import { SqlService } from "../../../database/sql/sql.service";
 import type { Principal } from "../../rbac/domain/principal";
-import { adminExtras, hrExtras, salesManagerExtras, supportExtras, teleSalesExtras } from "./dashboard-extras";
+import { adminExtras, hrExtras, ordersExtras, salesManagerExtras, supportExtras, teleSalesExtras } from "./dashboard-extras";
 
 const counts = (rows: { key: string; n: number }[]): Record<string, number> => Object.fromEntries(rows.map((r) => [r.key, r.n]));
 
@@ -64,18 +64,27 @@ export class DashboardService {
   }
 
   async teleSales(actor: Principal) {
-    if (!actor.employeeId) throw new ForbiddenException("This dashboard is for employee accounts");
+    if (!actor.employeeId && actor.role !== "admin") throw new ForbiddenException("This dashboard is for employee accounts");
     const me = actor.employeeId;
+    const scopeCol = me ? "employee_id" : "company_id";
+    const scopeVal = me ?? actor.companyId;
     const today = todayIst();
     const [distributors, visitsToday, followupsDue, overdue, callsToday, requests] = await Promise.all([
-      this.n(`SELECT count(*)::int AS n FROM leads.distributors WHERE assigned_executive_id = $1 AND is_active`, [me]),
-      this.n(`SELECT count(*)::int AS n FROM leads.sales_visits WHERE employee_id = $1 AND visit_date = $2 AND status IN ('scheduled','checked_in','report_submitted')`, [me, today]),
-      this.n(`SELECT count(*)::int AS n FROM leads.followups WHERE employee_id = $1 AND status = 'pending' AND due_date <= $2`, [me, today]),
-      this.n(`SELECT count(*)::int AS n FROM leads.followups WHERE employee_id = $1 AND status = 'pending' AND due_date < $2`, [me, today]),
-      this.n(`SELECT count(*)::int AS n FROM leads.call_logs WHERE employee_id = $1 AND called_at >= ((now() AT TIME ZONE 'Asia/Kolkata')::date)::timestamp AT TIME ZONE 'Asia/Kolkata'`, [me]),
-      this.sql.all<{ key: string; n: number }>(`SELECT status AS key, count(*)::int AS n FROM leads.purchase_requests WHERE creator_user_id = $1 GROUP BY status`, [actor.id]).then(counts),
+      me
+        ? this.n(`SELECT count(*)::int AS n FROM leads.distributors WHERE assigned_executive_id = $1 AND is_active`, [me])
+        : this.n(`SELECT count(*)::int AS n FROM leads.distributors WHERE company_id = $1 AND is_active`, [actor.companyId]),
+      this.n(`SELECT count(*)::int AS n FROM leads.sales_visits WHERE ${scopeCol} = $1 AND visit_date = $2 AND status IN ('scheduled','checked_in','report_submitted')`, [scopeVal, today]),
+      this.n(`SELECT count(*)::int AS n FROM leads.followups WHERE ${scopeCol} = $1 AND status = 'pending' AND due_date <= $2`, [scopeVal, today]),
+      this.n(`SELECT count(*)::int AS n FROM leads.followups WHERE ${scopeCol} = $1 AND status = 'pending' AND due_date < $2`, [scopeVal, today]),
+      this.n(`SELECT count(*)::int AS n FROM leads.call_logs WHERE ${scopeCol} = $1 AND called_at >= ((now() AT TIME ZONE 'Asia/Kolkata')::date)::timestamp AT TIME ZONE 'Asia/Kolkata'`, [scopeVal]),
+      this.sql
+        .all<{ key: string; n: number }>(
+          `SELECT status AS key, count(*)::int AS n FROM leads.purchase_requests WHERE ${me ? "creator_user_id" : "company_id"} = $1 GROUP BY status`,
+          [me ? actor.id : actor.companyId],
+        )
+        .then(counts),
     ]);
-    return { ...(await teleSalesExtras(this.sql, me, actor.id, today)), date: today, assignedDistributors: distributors, visitsToday, followupsDueToday: followupsDue, overdueFollowups: overdue, callsToday, myPurchaseRequests: requests };
+    return { ...(await teleSalesExtras(this.sql, actor.companyId, me, actor.id, today)), date: today, assignedDistributors: distributors, visitsToday, followupsDueToday: followupsDue, overdueFollowups: overdue, callsToday, myPurchaseRequests: requests };
   }
 
   async supportManager(actor: Principal) {
@@ -124,5 +133,42 @@ export class DashboardService {
     const total = Object.values(byStatus).reduce((a, b) => a + b, 0);
     const pending = (byStatus.submitted ?? 0) + (byStatus.under_review ?? 0) + (byStatus.correction_required ?? 0) + (byStatus.draft ?? 0);
     return { totalRequests: total, pending, approved: byStatus.approved ?? 0, processed: byStatus.processed ?? 0, rejected: byStatus.rejected ?? 0, cancelled: byStatus.cancelled ?? 0, byStatus, paymentsAwaitingVerification: awaitingPayment, recent };
+  }
+
+  async orders(actor: Principal) {
+    const c = actor.companyId;
+    const [requestsByStatus, paymentTotals, unitsRow, extras] = await Promise.all([
+      this.grouped("purchase_requests", "status", c),
+      this.sql.one<{
+        verifiedCount: number;
+        pendingCount: number;
+        rejectedCount: number;
+        verifiedAmount: number;
+        pendingAmount: number;
+      }>(
+        `SELECT count(*) FILTER (WHERE p.status = 'verified')::int AS verified_count,
+                count(*) FILTER (WHERE p.status = 'pending' AND r.status IN ('submitted','under_review'))::int AS pending_count,
+                count(*) FILTER (WHERE p.status = 'rejected')::int AS rejected_count,
+                coalesce(sum(p.amount) FILTER (WHERE p.status = 'verified'), 0)::float AS verified_amount,
+                coalesce(sum(p.amount) FILTER (WHERE p.status = 'pending' AND r.status IN ('submitted','under_review')), 0)::float AS pending_amount
+           FROM leads.purchase_payments p JOIN leads.purchase_requests r ON r.id = p.request_id
+          WHERE p.company_id = $1 AND p.is_active`,
+        [c],
+      ),
+      this.sql.one<{ n: number }>(`SELECT coalesce(sum(i.quantity), 0)::int AS n FROM leads.purchase_request_items i JOIN leads.purchase_requests r ON r.id = i.request_id WHERE r.company_id = $1 AND r.status <> 'cancelled'`, [c]),
+      ordersExtras(this.sql, c),
+    ]);
+    return {
+      ...extras,
+      requestsByStatus,
+      totalUnits: unitsRow?.n ?? 0,
+      payments: {
+        verifiedCount: paymentTotals?.verifiedCount ?? 0,
+        pendingCount: paymentTotals?.pendingCount ?? 0,
+        rejectedCount: paymentTotals?.rejectedCount ?? 0,
+        verifiedAmount: paymentTotals?.verifiedAmount ?? 0,
+        pendingAmount: paymentTotals?.pendingAmount ?? 0,
+      },
+    };
   }
 }

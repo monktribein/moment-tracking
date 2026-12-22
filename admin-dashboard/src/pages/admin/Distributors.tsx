@@ -1,12 +1,19 @@
 import { useState, type FormEvent } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { FileUp, Plus, Search } from "lucide-react";
+import { CheckCircle2, ClipboardList, FileUp, KeyRound, MapPin, PieChart, Plus, Search, Store, UserCheck, Users } from "lucide-react";
 import { eco, type Row } from "../../eco/api";
 import { can } from "../../eco/access";
+import { CategoryBars, Donut, ECO_COLORS } from "../../eco/charts";
 import { DataTable, StatusBadge, useAction, usePaged } from "../../eco/ui";
 import { useViewer } from "../../eco/viewer";
+import { Kpi, Panel } from "../../eco/widgets";
 import { Badge, Button, ErrorBox, Field, Modal, PageHeader } from "../../components/ui";
+import { PincodeField } from "../../components/PincodeField";
 import { useAsync, useDebounced } from "../../hooks";
+import { fillAddress } from "../../pincode";
+import { GenerateLeadModal } from "../sales/SalesLeads";
+
+const EXEC_COLORS = [ECO_COLORS.blueBright, ECO_COLORS.green, ECO_COLORS.orange, ECO_COLORS.violet, ECO_COLORS.teal, ECO_COLORS.amber, ECO_COLORS.gray];
 
 export default function Distributors() {
   const viewer = useViewer();
@@ -16,19 +23,36 @@ export default function Distributors() {
   const [search, setSearch] = useState("");
   const [active, setActive] = useState("");
   const [portal, setPortal] = useState("");
+  const [partnerType, setPartnerType] = useState("");
   const [state, setState] = useState("");
   const [executiveId, setExecutiveId] = useState("");
   const term = useDebounced(search.trim());
   const [editing, setEditing] = useState<Row | "new" | null>(params.get("new") && manage ? "new" : null);
   const [importing, setImporting] = useState(false);
-  const list = usePaged((page) => eco.distributors({ page, limit: 20, search: term, active, portal, state, executiveId, sort: "firmName", order: "asc" }), [term, active, portal, state, executiveId]);
+  const [generatingLead, setGeneratingLead] = useState<Row | null>(null);
+  const canCreateLead = can(viewer, "leads.create");
+  const list = usePaged((page) => eco.distributors({ page, limit: 20, search: term, active, portal, partnerType, state, executiveId, sort: "firmName", order: "asc" }), [term, active, portal, partnerType, state, executiveId]);
   const executives = useSalesExecutives(manage);
+  const summary = (list.data?.summary as Row | undefined) ?? null;
+  const total = Number(summary?.total ?? list.data?.meta?.total ?? 0);
+  const activeCount = Number(summary?.active ?? 0);
+  const inactiveCount = Number(summary?.inactive ?? 0);
+  const portalOn = Number(summary?.portalOn ?? 0);
+  const assigned = Number(summary?.assigned ?? 0);
+  const unassigned = Number(summary?.unassigned ?? 0);
+  const cityBars = ((summary?.byCity as Row[] | undefined) ?? []).map((c) => ({ key: String(c.key), label: String(c.key), value: Number(c.n) || 0 }));
+  const execParts = ((summary?.byExecutive as Row[] | undefined) ?? []).map((e, i) => ({
+    key: String(e.key),
+    label: String(e.key),
+    value: Number(e.n) || 0,
+    color: e.key === "Unassigned" ? ECO_COLORS.gray : EXEC_COLORS[i % EXEC_COLORS.length],
+  }));
 
   return (
     <>
       <PageHeader
         title="Distributors"
-        subtitle="Distributor master: contact details, assigned executive and portal access."
+        subtitle="Distributors and dealers: contact details, assigned executive and portal access."
         actions={
           manage && (
             <>
@@ -44,6 +68,56 @@ export default function Distributors() {
           )
         }
       />
+      <div className="kpi-grid kpi-grid-4">
+        <Kpi
+          icon={<Store size={22} />}
+          tone="blue"
+          label="Total distributors"
+          value={list.loading && !list.data ? "—" : total}
+          hint={summary ? `${inactiveCount} inactive` : undefined}
+        />
+        <Kpi
+          icon={<CheckCircle2 size={22} />}
+          tone="green"
+          label="Active distributors"
+          value={list.loading && !list.data ? "—" : activeCount}
+          hint={total ? `${Math.round((activeCount / total) * 100)}% active` : undefined}
+        />
+        <Kpi
+          icon={<KeyRound size={22} />}
+          tone="violet"
+          label="Portal enabled"
+          value={list.loading && !list.data ? "—" : portalOn}
+          hint={summary ? `${Math.max(0, total - portalOn)} portal off` : undefined}
+        />
+        <Kpi
+          icon={<UserCheck size={22} />}
+          tone="orange"
+          label="Assigned to executive"
+          value={list.loading && !list.data ? "—" : assigned}
+          hint={summary ? `${unassigned} unassigned` : undefined}
+        />
+      </div>
+
+      <div className="dash-grid">
+        <Panel title="Distributors by city" icon={<MapPin size={18} />}>
+          <CategoryBars items={cityBars} />
+        </Panel>
+        <Panel title="Distributors by executive" icon={<Users size={18} />}>
+          <Donut parts={execParts} centerLabel="Distributors" empty="No distributors yet." />
+        </Panel>
+        <Panel title="Portal access" icon={<PieChart size={18} />}>
+          <Donut
+            center={total ? `${Math.round((portalOn / total) * 100)}%` : "0%"}
+            centerLabel="Portal on"
+            empty="No distributors yet."
+            parts={[
+              { key: "on", label: "Portal on", value: portalOn, color: ECO_COLORS.green },
+              { key: "off", label: "Portal off", value: Math.max(0, total - portalOn), color: ECO_COLORS.gray },
+            ]}
+          />
+        </Panel>
+      </div>
       <div className="card">
         <div className="toolbar">
           <div className="filters">
@@ -60,6 +134,11 @@ export default function Distributors() {
                 ))}
               </select>
             )}
+            <select value={partnerType} onChange={(e) => (setPartnerType(e.target.value), list.setPage(1))} aria-label="Type">
+              <option value="">Distributors and dealers</option>
+              <option value="distributor">Distributors</option>
+              <option value="dealer">Dealers</option>
+            </select>
             <select value={active} onChange={(e) => (setActive(e.target.value), list.setPage(1))} aria-label="Status">
               <option value="">Active and inactive</option>
               <option value="true">Active</option>
@@ -77,31 +156,58 @@ export default function Distributors() {
           empty="No distributors"
           onRow={(r) => navigate(`/distributors/${r.id}`)}
           columns={[
-            { key: "firmName", label: "Firm", render: (r) => (<><div className="cell-title">{r.firmName}</div><div className="cell-sub">{r.distributorCode}</div></>) },
+            { key: "firmName", label: "Firm", render: (r) => (<><div className="cell-title">{r.firmName} {r.partnerType === "dealer" && <Badge tone="blue">Dealer</Badge>}</div><div className="cell-sub">{r.distributorCode}</div></>) },
             { key: "contact", label: "Contact", render: (r) => (<><div>{r.contactPerson}</div><div className="cell-sub">{r.mobile}</div></>) },
             { key: "city", label: "City", render: (r) => [r.city, r.state].filter(Boolean).join(", ") || "—" },
             { key: "executiveName", label: "Executive", render: (r) => r.executiveName || <Badge>Unassigned</Badge> },
             { key: "portalAccess", label: "Portal", render: (r) => (r.portalAccess ? <Badge tone="green">On</Badge> : <Badge>Off</Badge>) },
             { key: "isActive", label: "Status", render: (r) => <StatusBadge status={r.isActive ? "active" : "inactive"} /> },
+            ...(canCreateLead
+              ? [{
+                  key: "actions",
+                  label: "",
+                  render: (r: Row) => (
+                    <div className="row-actions" onClick={(e) => e.stopPropagation()}>
+                      <Button size="sm" icon={<ClipboardList size={14} />} onClick={() => setGeneratingLead(r)}>
+                        Generate lead
+                      </Button>
+                    </div>
+                  ),
+                }]
+              : []),
           ]}
         />
       </div>
       {editing && <DistributorForm distributor={editing === "new" ? null : editing} executives={executives} onClose={() => (setEditing(null), params.get("new") && setParams({}, { replace: true }))} onSaved={(d) => (setEditing(null), list.reload(true), editing === "new" && navigate(`/distributors/${d.id}`))} />}
       {importing && <ImportModal onClose={() => setImporting(false)} onDone={() => list.reload(true)} />}
+      {generatingLead && <GenerateLeadModal distributor={generatingLead} onClose={() => setGeneratingLead(null)} onSaved={() => (setGeneratingLead(null), navigate("/sales/leads"))} />}
     </>
   );
 }
 
 /** Active sales staff who can own distributors. */
 export function useSalesExecutives(enabled = true): Row[] {
-  const x = useAsync(() => (enabled ? eco.employees({ limit: 100, active: true, sort: "name", order: "asc" }) : Promise.resolve({ items: [], meta: { page: 1, limit: 0, total: 0, pages: 1 } })), [enabled]);
+  const viewer = useViewer();
+  const useEmp = can(viewer, "employees.manage");
+  const x = useAsync(
+    () =>
+      !enabled
+        ? Promise.resolve({ items: [], meta: { page: 1, limit: 0, total: 0, pages: 1 } })
+        : useEmp
+          ? eco.employees({ limit: 100, active: true, sort: "name", order: "asc" })
+          : eco.salesLeadAgents().then((items) => ({ items, meta: { page: 1, limit: items.length, total: items.length, pages: 1 } })),
+    [enabled, useEmp],
+  );
   return (x.data?.items ?? []).filter((e) => ["tele_sales", "field_sales", "sales_manager"].includes(e.role));
 }
 
 export function DistributorForm({ distributor, executives, onClose, onSaved }: { distributor: Row | null; executives: Row[]; onClose: () => void; onSaved: (d: Row) => void }) {
-  const fields = ["firmName", "contactPerson", "mobile", "altMobile", "email", "gstin", "address", "city", "state", "pin", "remarks"] as const;
-  const [f, setF] = useState<Record<string, string>>(() => Object.fromEntries(fields.map((k) => [k, distributor?.[k] ?? ""])));
+  const fields = ["firmName", "contactPerson", "mobile", "altMobile", "email", "gstin", "address", "city", "state", "pin", "termsAndConditions"] as const;
+  const [f, setF] = useState<Record<string, string>>(() =>
+    Object.fromEntries(fields.map((k) => [k, k === "termsAndConditions" ? (distributor?.termsAndConditions ?? distributor?.remarks ?? "") : (distributor?.[k] ?? "")])),
+  );
   const [executive, setExecutive] = useState("");
+  const [partnerType, setPartnerType] = useState<string>(distributor?.partnerType ?? "distributor");
   const [error, setError] = useState("");
   const { busy, run } = useAction();
   const set = (k: string, v: string) => setF((x) => ({ ...x, [k]: v }));
@@ -112,6 +218,7 @@ export function DistributorForm({ distributor, executives, onClose, onSaved }: {
     if (f.gstin && !/^[0-9A-Z]{15}$/i.test(f.gstin)) return setError("GSTIN must be 15 letters/digits.");
     if (f.pin && !/^\d{6}$/.test(f.pin)) return setError("PIN must be 6 digits.");
     const body: Row = Object.fromEntries(Object.entries(f).filter(([, v]) => v.trim()).map(([k, v]) => [k, v.trim()]));
+    body.partnerType = partnerType;
     if (!distributor && executive) body.assignedExecutiveId = executive;
     await run(async () => onSaved(distributor ? await eco.updateDistributor(distributor.id, body) : await eco.createDistributor(body)), "Distributor saved");
   };
@@ -131,15 +238,27 @@ export function DistributorForm({ distributor, executives, onClose, onSaved }: {
     >
       <form id="distributor-form" className="form" onSubmit={submit}>
         <div className="grid-2">
+          <Field label="Type" hint="Both get the same portal: orders and customer complaints.">
+            {(id) => (
+              <select id={id} value={partnerType} onChange={(e) => setPartnerType(e.target.value)}>
+                <option value="distributor">Distributor</option>
+                <option value="dealer">Dealer</option>
+              </select>
+            )}
+          </Field>
           {input("firmName", "Firm name", true, { maxLength: 160 })}
           {input("contactPerson", "Contact person", true, { maxLength: 120 })}
           {input("mobile", "Mobile", true, { inputMode: "numeric" })}
           {input("altMobile", "Alternate mobile", false, { inputMode: "numeric" })}
           {input("email", "Email", false, { type: "email" })}
           {input("gstin", "GSTIN", false, { maxLength: 15, style: { textTransform: "uppercase" } })}
-          {input("city", "City")}
-          {input("state", "State")}
-          {input("pin", "PIN", false, { inputMode: "numeric", maxLength: 6 })}
+          <PincodeField
+            value={f.pin}
+            onChange={(v) => set("pin", v)}
+            onPlace={(p, before) => setF((x) => ({ ...x, city: p.district, state: p.state, address: fillAddress(x.address, before?.area ?? "", p.area) }))}
+          />
+          {input("city", "City", false, { maxLength: 80 })}
+          {input("state", "State", false, { maxLength: 80 })}
           {!distributor && (
             <Field label="Assigned executive">
               {(id) => (
@@ -152,7 +271,7 @@ export function DistributorForm({ distributor, executives, onClose, onSaved }: {
           )}
         </div>
         <Field label="Address">{(id) => <textarea id={id} rows={2} maxLength={300} value={f.address} onChange={(e) => set("address", e.target.value)} />}</Field>
-        <Field label="Remarks">{(id) => <textarea id={id} rows={2} maxLength={500} value={f.remarks} onChange={(e) => set("remarks", e.target.value)} />}</Field>
+        <Field label="Terms and conditions">{(id) => <textarea id={id} rows={2} maxLength={500} value={f.termsAndConditions} onChange={(e) => set("termsAndConditions", e.target.value)} />}</Field>
         {error && <ErrorBox error={error} />}
       </form>
     </Modal>
@@ -186,7 +305,7 @@ function ImportModal({ onClose, onDone }: { onClose: () => void; onDone: () => v
       <div className="form">
         <p className="muted">
           Header row needed. Columns: <span className="mono">firm_name, contact_person, mobile</span> (required) and optional{" "}
-          <span className="mono">distributor_code, alt_mobile, email, gstin, address, city, state, pin, remarks, executive_code</span>. Up to 2000 rows, 1 MB.
+          <span className="mono">distributor_code, alt_mobile, email, gstin, address, city, state, pin, terms_and_conditions, executive_code</span>. Up to 2000 rows, 1 MB.
         </p>
         <input type="file" accept=".csv,text/csv" onChange={(e) => (setFile(e.target.files?.[0] ?? null), setReport(null))} />
         {report && (

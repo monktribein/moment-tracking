@@ -37,7 +37,11 @@ class _FieldShellState extends State<FieldShell> {
         onLeadCaptured: () => setState(() => _leadsVersion++),
       ),
       FieldLeadsScreen(key: ValueKey('leads-$_leadsVersion')),
-      FieldProfileScreen(key: ValueKey('profile-$_profileVersion')),
+      FieldProfileScreen(
+        key: ValueKey('profile-$_profileVersion'),
+        onNavigateToLeads: () => _goToTab(1),
+        onLeadChanged: () => setState(() => _leadsVersion++),
+      ),
     ];
 
     return Scaffold(

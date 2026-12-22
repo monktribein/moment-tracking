@@ -1,10 +1,12 @@
 import { useMemo, useState, type FormEvent } from "react";
-import { Copy, KeyRound, Pencil, Plus, Power, RefreshCw, Search, Trash2, Users, Wand2 } from "lucide-react";
+import { BarChart3, ClipboardList, Copy, KeyRound, MapPin, Pencil, PieChart, Plus, Power, RefreshCw, Search, Trash2, UserCheck, Users, Wand2 } from "lucide-react";
 import { adminApi, type StaffInput } from "../../api";
 import { RoleBadge, StaffStatusBadge } from "../../components/badges";
 import { regionKey } from "../../components/LeadForm";
+import { CategoryBars, Donut, ECO_COLORS } from "../../eco/charts";
+import { Kpi, Panel } from "../../eco/widgets";
 import { Button, Empty, ErrorBox, Field, Modal, PageHeader, Pagination, Spinner, Tabs, errorText, useFeedback } from "../../components/ui";
-import { fmtDateTime, generatePassword, place, ROLE_LABELS } from "../../format";
+import { fmtDateTime, generateStaffPassword, place, ROLE_LABELS, roleLabel, STAFF_PASSWORD_HINT, staffPasswordOk } from "../../format";
 import { useAsync } from "../../hooks";
 import type { Region, Staff, StaffRole } from "../../types";
 
@@ -46,6 +48,35 @@ export default function StaffPage() {
     const c: Record<string, number> = { all: staff.length };
     for (const s of staff) c[s.role] = (c[s.role] ?? 0) + 1;
     return c;
+  }, [staff]);
+
+  const stats = useMemo(() => {
+    let activeCount = 0;
+    let suspendedCount = 0;
+    let totalLeads = 0;
+    let signedInCount = 0;
+    const byRole = new Map<string, number>();
+    const byDistrict = new Map<string, number>();
+    const districts = new Set<string>();
+    for (const s of staff) {
+      if (s.status === "active") activeCount++;
+      else suspendedCount++;
+      totalLeads += Number(s.leadCount) || 0;
+      if (s.lastLoginAt) signedInCount++;
+      byRole.set(s.role, (byRole.get(s.role) ?? 0) + 1);
+      const d = String(s.district || "Unassigned").trim() || "Unassigned";
+      if (s.district) districts.add(d);
+      byDistrict.set(d, (byDistrict.get(d) ?? 0) + 1);
+    }
+    const roleBars = Array.from(byRole.entries())
+      .map(([k, value]) => ({ key: k, label: roleLabel(k), value }))
+      .sort((a, b) => b.value - a.value)
+      .slice(0, 7);
+    const districtBars = Array.from(byDistrict.entries())
+      .map(([k, value]) => ({ key: k, label: k, value }))
+      .sort((a, b) => b.value - a.value)
+      .slice(0, 7);
+    return { activeCount, suspendedCount, totalLeads, signedInCount, coveredDistricts: districts.size, roleBars, districtBars };
   }, [staff]);
 
   const filtered = useMemo(() => {
@@ -117,7 +148,7 @@ export default function StaffPage() {
   return (
     <>
       <PageHeader
-        title="Staff"
+        title="Field staff"
         subtitle="Field agents, lead executives, supervisors and document verifiers."
         actions={
           <>
@@ -130,6 +161,33 @@ export default function StaffPage() {
           </>
         }
       />
+
+      <div className="kpi-grid kpi-grid-4">
+        <Kpi icon={<Users size={22} />} tone="blue" label="Total staff" value={data.loading && !data.data ? "—" : staff.length} hint={`${counts.field_agent ?? 0} field agents`} />
+        <Kpi icon={<UserCheck size={22} />} tone="green" label="Active accounts" value={data.loading && !data.data ? "—" : stats.activeCount} hint={`${stats.suspendedCount} suspended`} />
+        <Kpi icon={<ClipboardList size={22} />} tone="violet" label="Assigned leads" value={data.loading && !data.data ? "—" : stats.totalLeads} hint={`${stats.signedInCount} signed in`} />
+        <Kpi icon={<MapPin size={22} />} tone="teal" label="Districts covered" value={data.loading && !data.data ? "—" : stats.coveredDistricts} hint={`${regions.length} active regions`} />
+      </div>
+
+      <div className="dash-grid">
+        <Panel title="Staff by role" icon={<BarChart3 size={18} />}>
+          <CategoryBars items={stats.roleBars} />
+        </Panel>
+        <Panel title="Account status" icon={<PieChart size={18} />}>
+          <Donut
+            centerLabel="Staff"
+            center={staff.length}
+            parts={[
+              { key: "active", label: "Active", value: stats.activeCount, color: ECO_COLORS.green },
+              { key: "suspended", label: "Suspended", value: stats.suspendedCount, color: ECO_COLORS.orange },
+            ]}
+            empty="No staff yet."
+          />
+        </Panel>
+        <Panel title="Staff by district" icon={<MapPin size={18} />}>
+          <CategoryBars items={stats.districtBars} />
+        </Panel>
+      </div>
 
       <div className="card">
         <div className="toolbar">
@@ -312,7 +370,7 @@ function StaffForm({
     name: staff?.name ?? "",
     phone: staff?.phone ?? "",
     email: staff?.email ?? "",
-    password: editing ? "" : generatePassword(),
+    password: editing ? "" : generateStaffPassword(),
     role: (staff?.role ?? defaultRole) as StaffRole,
     status: staff?.status ?? "active",
     region: staff ? regionKey(staff) : regions.length === 1 ? regionKey(regions[0]) : "",
@@ -338,7 +396,7 @@ function StaffForm({
     if (f.name.trim().length < 2) next.name = "Enter the full name.";
     if (digits.length < 10) next.phone = "Enter a 10-digit mobile number.";
     if (f.email.trim() && !/^\S+@\S+\.\S+$/.test(f.email.trim())) next.email = "Enter a valid email or leave it empty.";
-    if (!editing && f.password.length < 8) next.password = "At least 8 characters.";
+    if (!editing && !staffPasswordOk(f.password)) next.password = STAFF_PASSWORD_HINT;
     if (!f.region) next.region = "Choose a district.";
     setErrors(next);
     if (Object.keys(next).length) return;
@@ -436,11 +494,11 @@ function StaffForm({
           </Field>
         </div>
         {!editing && (
-          <Field label="Password" required error={errors.password} hint="You will see it once more after saving, to share it.">
+          <Field label="Password" required error={errors.password} hint="4 to 6 digits or letters. You will see it once more after saving, to share it.">
             {(id) => (
               <div className="input-with-button">
                 <input id={id} className="mono" value={f.password} onChange={(e) => set("password", e.target.value)} autoComplete="new-password" />
-                <Button icon={<Wand2 size={16} />} onClick={() => set("password", generatePassword())}>
+                <Button icon={<Wand2 size={16} />} onClick={() => set("password", generateStaffPassword())}>
                   New
                 </Button>
               </div>
@@ -459,14 +517,14 @@ function StaffForm({
 
 function ResetPassword({ staff, onClose }: { staff: Staff; onClose: () => void }) {
   const { toast } = useFeedback();
-  const [password, setPassword] = useState(() => generatePassword());
+  const [password, setPassword] = useState(() => generateStaffPassword());
   const [result, setResult] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (password.length < 8) return setError("At least 8 characters.");
+    if (!staffPasswordOk(password)) return setError(STAFF_PASSWORD_HINT);
     setBusy(true);
     setError("");
     try {
@@ -515,11 +573,11 @@ function ResetPassword({ staff, onClose }: { staff: Staff; onClose: () => void }
       }
     >
       <form id="reset-form" className="form" onSubmit={submit}>
-        <Field label="New password" error={error} hint="They are signed out of every device and must use this password next time.">
+        <Field label="New password" error={error} hint="4 to 6 digits or letters. They are signed out of every device and must use this password next time.">
           {(id) => (
             <div className="input-with-button">
               <input id={id} className="mono" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" autoFocus />
-              <Button icon={<Wand2 size={16} />} onClick={() => setPassword(generatePassword())}>
+              <Button icon={<Wand2 size={16} />} onClick={() => setPassword(generateStaffPassword())}>
                 New
               </Button>
             </div>

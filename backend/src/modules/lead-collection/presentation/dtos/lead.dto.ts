@@ -1,13 +1,16 @@
 import { Type } from "class-transformer";
 import {
   ArrayMaxSize,
+  ArrayMinSize,
   IsArray,
   IsBoolean,
+  IsDefined,
   IsIn,
   IsInt,
   IsNumber,
   IsOptional,
   IsString,
+  IsUrl,
   Max,
   MaxLength,
   Min,
@@ -131,6 +134,26 @@ export class AssignLeadDto {
   @ValidateIf((dto: AssignLeadDto) => dto.agentId !== null)
   @IsEntityId()
   agentId!: string | null;
+}
+
+class LeadCompletionLocationDto {
+  @IsNumber() @Min(-90) @Max(90) lat!: number;
+  @IsNumber() @Min(-180) @Max(180) lng!: number;
+  @IsOptional() @IsNumber() @Min(0) accuracy?: number | null;
+}
+
+/** Completing a lead always needs the agent's GPS position and at least one uploaded photo. */
+export class CompleteLeadDto {
+  @IsDefined({ message: "Location is required to complete a lead" })
+  @ValidateNested()
+  @Type(() => LeadCompletionLocationDto)
+  location!: LeadCompletionLocationDto;
+  @IsArray({ message: "A photo is required to complete a lead" })
+  @ArrayMinSize(1, { message: "A photo is required to complete a lead" })
+  @ArrayMaxSize(5)
+  @IsUrl({ protocols: ["https"], require_protocol: true }, { each: true })
+  images!: string[];
+  @IsOptional() @IsString() @MaxLength(2000) note?: string;
 }
 
 export class LeadQueryDto {

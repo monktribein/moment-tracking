@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable } from "@nestjs/common";
 import { SqlService } from "../../../database/sql/sql.service";
-import { NotificationCenterService } from "./notification-center.service";
+import { WhatsAppService } from "./whatsapp.service";
 
 export interface AnnouncementInput {
   title: string;
@@ -14,17 +14,18 @@ export interface AnnouncementAuthor {
   name: string;
 }
 
-/** Admin announcements: one record, plus a notification (and push) for each recipient. */
+/** Admin announcements: one record, plus an in-app notification (pushed to their phones) for each recipient. */
 @Injectable()
 export class AnnouncementsService {
   constructor(
     private readonly sql: SqlService,
-    private readonly center: NotificationCenterService,
+    private readonly notifications: WhatsAppService,
   ) {}
 
   async create(companyId: string, input: AnnouncementInput, author: AnnouncementAuthor) {
     const title = input.title.trim();
     if (!title) throw new BadRequestException("Title is required");
+    const body = (input.body ?? "").trim();
     const roles = [...new Set((input.roles ?? []).map((r) => r.trim()).filter(Boolean))];
     const recipients = await this.sql.all<{ id: string }>(
       `SELECT id FROM leads.lead_users
@@ -35,18 +36,13 @@ export class AnnouncementsService {
     const row = await this.sql.one<{ id: string; createdAt: Date }>(
       `INSERT INTO leads.announcements (company_id, title, body, roles, recipient_count, created_by_id, created_by_name)
        VALUES ($1, $2, $3, $4::text[], $5, $6, $7) RETURNING id, created_at`,
-      [companyId, title, (input.body ?? "").trim(), roles, recipients.length, author.id ?? null, author.name ?? ""],
+      [companyId, title, body, roles, recipients.length, author.id ?? null, author.name ?? ""],
     );
-    await this.center.notifyUsers({
-      companyId,
-      userIds: recipients.map((r) => r.id),
-      event: "admin_announcement",
-      title,
-      body: (input.body ?? "").trim(),
-      entity: "announcement",
-      entityId: row!.id,
-    });
-    return { id: row!.id, title, body: (input.body ?? "").trim(), roles, recipientCount: recipients.length, createdAt: row!.createdAt };
+    await this.notifications.notifyUsers(
+      recipients.map((r) => r.id),
+      { companyId, event: "admin_announcement", title, body, entity: "announcement", entityId: row!.id },
+    );
+    return { id: row!.id, title, body, roles, recipientCount: recipients.length, createdAt: row!.createdAt };
   }
 
   async list(companyId: string, page = 1, limit = 20) {

@@ -1,8 +1,9 @@
 import { Transform, Type } from "class-transformer";
-import { ArrayMaxSize, IsArray, IsIn, IsInt, IsISO8601, IsNotEmpty, IsNumber, IsOptional, IsString, Max, MaxLength, Min, ValidateNested } from "class-validator";
+import { ArrayMaxSize, IsArray, IsEmail, IsIn, IsInt, IsISO8601, IsNotEmpty, IsNumber, IsOptional, IsString, Matches, Max, MaxLength, Min, ValidateNested } from "class-validator";
 import { IsEntityId } from "../../../common/decorators/is-entity-id.decorator";
 import { PageQueryDto } from "../../../common/eco/pagination";
 import { IsDay, Trim } from "../../../common/eco/params";
+import { COMPLAINT_CATEGORIES } from "../../customers-complaints/domain/complaint-state";
 
 export class CreateVisitDto {
   @IsEntityId() distributorId!: string;
@@ -92,5 +93,66 @@ export class CallLogQueryDto extends PageQueryDto {
   @IsOptional() @IsIn(["in", "out"]) direction?: string;
   @IsOptional() @IsDay() from?: string;
   @IsOptional() @IsDay() to?: string;
+}
+
+export class CreateSalesLeadDto {
+  @IsOptional() @IsEntityId() distributorId?: string;
+  @Trim() @IsOptional() @IsString() @MaxLength(160) name?: string;
+  @Trim() @IsOptional() @IsString() @MaxLength(120) contactPerson?: string;
+  @Trim() @IsOptional() @IsString() @MaxLength(20) mobile?: string;
+  @Trim() @IsOptional() @IsEmail() @MaxLength(120) email?: string;
+  @Trim() @IsOptional() @IsString() @MaxLength(300) address?: string;
+  @Trim() @IsOptional() @IsString() @MaxLength(80) city?: string;
+  @Trim() @IsOptional() @IsString() @MaxLength(80) state?: string;
+  @IsOptional() @IsIn(["Interested", "Not Interested", "Follow-up Required"]) interest?: string;
+  @Trim() @IsOptional() @IsString() @MaxLength(2000) notes?: string;
+  @IsOptional() @IsEntityId() assignedAgentId?: string;
+}
+
+export class SalesLeadQueryDto extends PageQueryDto {
+  @IsOptional() @IsIn(["pending", "approved", "rejected", "converted"]) status?: string;
+  @IsOptional() @IsIn(["Interested", "Not Interested", "Follow-up Required"]) interest?: string;
+  @IsOptional() @IsEntityId() assignedAgentId?: string;
+  @IsOptional() @IsEntityId() distributorId?: string;
+}
+
+export class AssignSalesLeadDto {
+  @IsEntityId() employeeId!: string;
+  @Trim() @IsOptional() @IsString() @MaxLength(500) notes?: string;
+}
+
+export class UpdateSalesLeadStatusDto {
+  @IsIn(["pending", "approved", "rejected", "converted"]) status!: string;
+  @Trim() @IsOptional() @IsString() @MaxLength(500) notes?: string;
+}
+
+export class LeadServiceRequestDto {
+  @IsIn(["inverter", "battery"]) productCategory!: "inverter" | "battery";
+  @Trim() @IsString() @IsNotEmpty() @MaxLength(80) model!: string;
+  @Trim() @IsOptional() @IsString() @MaxLength(80) serialNo?: string;
+  @IsIn([...COMPLAINT_CATEGORIES]) category!: string;
+  @Trim() @IsString() @IsNotEmpty() @MaxLength(2000) description!: string;
+  @Trim() @IsOptional() @IsString() @MaxLength(120) customerName?: string;
+  @Trim() @IsOptional() @IsString() @MaxLength(20) mobile?: string;
+  @Trim() @IsOptional() @IsString() @MaxLength(300) serviceAddress?: string;
+  @Trim() @IsOptional() @IsString() @MaxLength(80) city?: string;
+  @Trim() @IsOptional() @IsString() @MaxLength(80) state?: string;
+}
+
+const TARGET_MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
+
+export class TargetQueryDto {
+  @IsOptional() @Matches(TARGET_MONTH, { message: "month must be YYYY-MM" }) month?: string;
+  @IsOptional() @IsEntityId() employeeId?: string;
+}
+
+export class UpsertTargetDto {
+  @Matches(TARGET_MONTH, { message: "month must be YYYY-MM" }) month!: string;
+  @IsEntityId() employeeId!: string;
+  @Type(() => Number) @IsInt() @Min(0) @Max(1000000) targetUnits!: number;
+  @Type(() => Number) @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) @Max(1000000000) targetAmount!: number;
+  @Type(() => Number) @IsInt() @Min(0) @Max(10000) targetVisits!: number;
+  @Type(() => Number) @IsInt() @Min(0) @Max(10000) targetLeads!: number;
+  @Trim() @IsOptional() @IsString() @MaxLength(300) notes?: string;
 }
 

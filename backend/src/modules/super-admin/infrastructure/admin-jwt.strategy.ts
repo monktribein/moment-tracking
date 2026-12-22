@@ -10,6 +10,8 @@ import {
   ADMIN_TOKEN_SCOPE,
   ADMIN_USER_MODEL,
   SUPER_ADMIN_ROLE,
+  activeAdminCompanyId,
+  adminCompanyIds,
   type AdminTokenPayload,
 } from "../domain/super-admin.constants";
 
@@ -44,8 +46,10 @@ export class AdminJwtStrategy extends PassportStrategy(Strategy) {
       throw new UnauthorizedException("Session expired. Please log in again.");
     if (admin.status !== "active")
       throw new UnauthorizedException("This admin account is suspended.");
-    if (admin.role === SUPER_ADMIN_ROLE && !admin.companyId)
-      throw new UnauthorizedException("This admin account is not linked to a company.");
+    // A Super Admin's token names the company it works in (cid); one they no longer have ends the session.
+    const companyId = admin.role === SUPER_ADMIN_ROLE ? activeAdminCompanyId(admin, payload.cid) : null;
+    if (admin.role === SUPER_ADMIN_ROLE && !companyId)
+      throw new UnauthorizedException(adminCompanyIds(admin).length ? "Session expired. Please log in again." : "This admin account is not linked to a company.");
     const id = admin._id.toString();
     return {
       _id: id,
@@ -54,7 +58,7 @@ export class AdminJwtStrategy extends PassportStrategy(Strategy) {
       email: admin.email,
       role: admin.role,
       status: admin.status,
-      companyId: admin.companyId ?? null,
+      companyId,
       permissions: [],
       scopedAshramIds: [],
       scopedTempleIds: [],

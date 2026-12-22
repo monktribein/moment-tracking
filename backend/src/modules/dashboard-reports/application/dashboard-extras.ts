@@ -65,20 +65,24 @@ export async function salesManagerExtras(db: Db, c: string, today: string) {
   return { trend, recentRequests, upcomingVisits };
 }
 
-export async function teleSalesExtras(db: Db, employeeId: string, userId: string, today: string) {
+export async function teleSalesExtras(db: Db, companyId: string, employeeId: string | null, userId: string, today: string) {
+  const scopeCol = employeeId ? "employee_id" : "company_id";
+  const scopeVal = employeeId ?? companyId;
+  const reqScopeCol = employeeId ? "creator_user_id" : "company_id";
+  const reqScopeVal = employeeId ? userId : companyId;
   const [todaysFollowups, callOutcomes, recentRequests, callsThisWeek] = await Promise.all([
     db.all(
       `SELECT f.id, f.due_date, f.notes, f.source, d.firm_name AS distributor_name, d.mobile FROM leads.followups f JOIN leads.distributors d ON d.id = f.distributor_id
-        WHERE f.employee_id = $1 AND f.status = 'pending' AND f.due_date <= $2 ORDER BY f.due_date LIMIT 6`,
-      [employeeId, today],
+        WHERE f.${scopeCol} = $1 AND f.status = 'pending' AND f.due_date <= $2 ORDER BY f.due_date LIMIT 6`,
+      [scopeVal, today],
     ),
-    db.all(`SELECT coalesce(nullif(outcome, ''), 'Not recorded') AS key, count(*)::int AS n FROM leads.call_logs WHERE employee_id = $1 AND called_at >= now() - interval '7 days' GROUP BY 1 ORDER BY n DESC`, [employeeId]),
+    db.all(`SELECT coalesce(nullif(outcome, ''), 'Not recorded') AS key, count(*)::int AS n FROM leads.call_logs WHERE ${scopeCol} = $1 AND called_at >= now() - interval '7 days' GROUP BY 1 ORDER BY n DESC`, [scopeVal]),
     db.all(
       `SELECT r.id, r.request_no, r.status, r.created_at, d.firm_name AS distributor_name FROM leads.purchase_requests r JOIN leads.distributors d ON d.id = r.distributor_id
-        WHERE r.creator_user_id = $1 ORDER BY r.created_at DESC LIMIT 5`,
-      [userId],
+        WHERE r.${reqScopeCol} = $1 ORDER BY r.created_at DESC LIMIT 5`,
+      [reqScopeVal],
     ),
-    db.one<{ n: number }>(`SELECT count(*)::int AS n FROM leads.call_logs WHERE employee_id = $1 AND called_at >= now() - interval '7 days'`, [employeeId]),
+    db.one<{ n: number }>(`SELECT count(*)::int AS n FROM leads.call_logs WHERE ${scopeCol} = $1 AND called_at >= now() - interval '7 days'`, [scopeVal]),
   ]);
   return { todaysFollowups, callOutcomes, recentRequests, callsLast7Days: callsThisWeek?.n ?? 0 };
 }
@@ -111,6 +115,39 @@ export async function supportExtras(db: Db, c: string, today: string) {
   return { trend, recentComplaints, todaysAssignments, avgHoursToClose: avg?.hours ?? null };
 }
 
+export async function ordersExtras(db: Db, c: string) {
+  const [trend, paymentsByMethod, topDistributors, recentRequests] = await Promise.all([
+    db.all(
+      `SELECT mo.ym AS month,
+              (SELECT count(*)::int FROM leads.purchase_requests r WHERE r.company_id = $1 AND r.created_at >= mo.s AND r.created_at < mo.e) AS requests,
+              (SELECT count(*)::int FROM leads.purchase_payments p WHERE p.company_id = $1 AND p.is_active AND p.status = 'verified' AND p.created_at >= mo.s AND p.created_at < mo.e) AS verified_payments
+         FROM ${MONTHS} ORDER BY mo.ym`,
+      [c],
+    ),
+    db.all(
+      `SELECT p.method AS key, count(*)::int AS n, coalesce(sum(p.amount), 0)::float AS amount
+         FROM leads.purchase_payments p
+        WHERE p.company_id = $1 AND p.is_active
+        GROUP BY p.method ORDER BY n DESC`,
+      [c],
+    ),
+    db.all(
+      `SELECT d.id, d.firm_name, d.city, coalesce(sum(i.quantity), 0)::int AS units, count(DISTINCT r.id)::int AS requests
+         FROM leads.purchase_requests r JOIN leads.distributors d ON d.id = r.distributor_id JOIN leads.purchase_request_items i ON i.request_id = r.id
+        WHERE r.company_id = $1 AND r.status IN ('approved','processed') GROUP BY d.id ORDER BY units DESC LIMIT 5`,
+      [c],
+    ),
+    db.all(
+      `SELECT r.id, r.request_no, r.status, r.payment_status, r.created_at, d.firm_name AS distributor_name,
+              (SELECT coalesce(sum(i.quantity), 0)::int FROM leads.purchase_request_items i WHERE i.request_id = r.id) AS units
+         FROM leads.purchase_requests r JOIN leads.distributors d ON d.id = r.distributor_id
+        WHERE r.company_id = $1 ORDER BY r.created_at DESC LIMIT 6`,
+      [c],
+    ),
+  ]);
+  return { trend, paymentsByMethod, topDistributors, recentRequests };
+}
+
 export async function hrExtras(db: Db, c: string, today: string) {
   const month = today.slice(0, 7);
   const [trend, recentLeaves, expensesByCategory, totals, inactive] = await Promise.all([
@@ -124,7 +161,12 @@ export async function hrExtras(db: Db, c: string, today: string) {
         ORDER BY mo.ym`,
       [c, month],
     ),
-    db.all(`SELECT l.id, l.leave_type, l.from_date, l.to_date, l.status, e.name AS employee_name FROM leads.leaves l JOIN leads.employees e ON e.id = l.employee_id WHERE l.company_id = $1 ORDER BY l.created_at DESC LIMIT 5`, [c]),
+    db.all(
+      `SELECT l.id, l.employee_id, l.leave_type, l.from_date, l.to_date, l.reason, l.status, e.name AS employee_name,
+              (SELECT n.body FROM leads.notifications n WHERE n.company_id = l.company_id AND n.event = 'leave_message' AND n.data->>'entityId' = l.id ORDER BY n.created_at DESC LIMIT 1) AS last_message
+         FROM leads.leaves l JOIN leads.employees e ON e.id = l.employee_id WHERE l.company_id = $1 ORDER BY l.created_at DESC LIMIT 5`,
+      [c],
+    ),
     db.all(
       `SELECT category, count(*)::int AS claims, coalesce(sum(amount), 0)::float AS amount FROM leads.expenses
         WHERE company_id = $1 AND substr(expense_date, 1, 7) = $2 AND status <> 'rejected' GROUP BY category ORDER BY amount DESC`,

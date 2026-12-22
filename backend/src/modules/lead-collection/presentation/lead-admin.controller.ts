@@ -9,6 +9,7 @@ import {
   Post,
   Put,
   Query,
+  UseGuards,
 } from "@nestjs/common";
 import { ApiBearerAuth, ApiTags } from "@nestjs/swagger";
 import { SkipThrottle } from "@nestjs/throttler";
@@ -32,6 +33,7 @@ import {
 import { LeadsService } from "../application/leads.service";
 import { LeadAttendanceService } from "../application/lead-attendance.service";
 import { LeadTrackingService } from "../application/lead-tracking.service";
+import { FieldTrackingGuard } from "./guards/field-tracking.guard";
 import {
   CreateLeadUserDto,
   CreateLeadRegionDto,
@@ -53,8 +55,10 @@ import {
  * manages only their own company's leads, staff, regions, attendance and
  * tracking: the company comes from their account, never from the request, and
  * a record of another company answers 404. The platform owner has no access here.
+ * It is the Field tracking module: when it is off for the company, every route answers 403.
  */
 @Roles("super_admin", "hr", "executive")
+@UseGuards(FieldTrackingGuard)
 @SkipThrottle({ default: true, ipAbuse: true })
 @Controller("lead-collection/admin")
 export class LeadAdminController {

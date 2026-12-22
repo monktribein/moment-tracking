@@ -1,0 +1,6 @@
+{
+  // Pharma dashboard pages. They are type-checked and bundled by ../../admin-dashboard (same site,
+  // same deploy); this file only lets editors use the dashboard's settings for these files.
+  "extends": "../../admin-dashboard/tsconfig.json",
+  "include": ["**/*.ts", "**/*.tsx", "../../admin-dashboard/src/vite-env.d.ts"]
+}

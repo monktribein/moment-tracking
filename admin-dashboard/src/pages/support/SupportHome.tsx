@@ -110,7 +110,7 @@ export function SupportHome() {
             <QuickTile tone="green" icon={<CheckCircle2 size={20} />} label="Awaiting OTP" onClick={() => navigate("/complaints?status=resolved")} />
             <QuickTile tone="violet" icon={<FileText size={20} />} label="View reports" onClick={() => navigate("/reports/service")} />
           </div>
-          <p className="muted small">Customers raise complaints from the Eco Sor app.</p>
+          <p className="muted small">Customers raise complaints from the customer app.</p>
         </Panel>
       </div>
     </>

@@ -1,11 +1,11 @@
-import { BadRequestException, ConflictException, ForbiddenException, HttpException, HttpStatus, Injectable } from "@nestjs/common";
+import { BadRequestException, ConflictException, ForbiddenException, Injectable } from "@nestjs/common";
 import { guarded, todayIst } from "../../../common/eco/http";
-import { generateOtp, hashOtp, matchesOtp, otpPolicy, otpUsable } from "../../../common/eco/otp";
+import { matchesOtp, otpUsable } from "../../../common/eco/otp";
 import { type Db, SqlService } from "../../../database/sql/sql.service";
 import { AuditService } from "../../audit/application/audit.service";
+import { ComplaintClosureService } from "../../customers-complaints/application/complaint-closure.service";
 import { assertCanSeeComplaint, complaintDetail, type ComplaintRow, loadComplaint, logComplaintStatus } from "../../customers-complaints/application/complaint-ledger";
-import { type ComplaintAction, nextComplaintStatus } from "../../customers-complaints/domain/complaint-state";
-import { NotificationCenterService } from "../../notifications/application/notification-center.service";
+import { type ComplaintAction, nextComplaintStatus, ratingGiven } from "../../customers-complaints/domain/complaint-state";
 import { WhatsAppService } from "../../notifications/application/whatsapp.service";
 import type { Principal } from "../../rbac/domain/principal";
 import { can } from "../../rbac/domain/principal";
@@ -20,35 +20,12 @@ const closeWindowMinutes = (): number => (Number(process.env.OTP_CLOSE_WINDOW_MI
 
 @Injectable()
 export class ServiceService {
-  private readonly policy = otpPolicy();
-
   constructor(
     private readonly sql: SqlService,
     private readonly audit: AuditService,
     private readonly whatsapp: WhatsAppService,
-    private readonly center: NotificationCenterService,
+    private readonly closure: ComplaintClosureService,
   ) {}
-
-  /** Push + in-app notification to the engineer the complaint was (re)assigned to. */
-  private async notifyEngineer(c: ComplaintRow, engineerId: string, scheduledDate: string | null | undefined, reassigned: boolean) {
-    const userId = await this.center.userIdOfEmployee(engineerId);
-    if (!userId) return;
-    await this.center.notifyUsers({
-      companyId: c.companyId,
-      userIds: [userId],
-      event: "task_assigned",
-      title: reassigned ? `Service task reassigned: ${c.complaintNo}` : `New service task: ${c.complaintNo}`,
-      body: [c.customerName, c.category?.replace(/_/g, " "), scheduledDate ? `Visit on ${scheduledDate}` : null].filter(Boolean).join(" · "),
-      entity: "complaint",
-      entityId: c.id,
-    });
-  }
-
-  /** Support managers (and admin) act on any complaint; an engineer only on the one assigned to them. */
-  private assertEngineerOrManager(actor: Principal, c: ComplaintRow): void {
-    if (can(actor, "complaints.assign")) return;
-    if (!actor.employeeId || c.engineerId !== actor.employeeId) throw new ForbiddenException("This complaint is not assigned to you");
-  }
 
   private async assertEngineer(db: Db, companyId: string, engineerId: string): Promise<void> {
     const e = await db.one<{ role: string }>(`SELECT r.code AS role FROM leads.employees e JOIN leads.roles r ON r.id = e.role_id WHERE e.id = $1 AND e.company_id = $2 AND e.is_active`, [engineerId, companyId]);
@@ -60,6 +37,21 @@ export class ServiceService {
     await this.whatsapp.notify({ companyId: c.companyId, event, mobile: c.customerMobile, userId: c.customerUserId, title: `Complaint ${c.complaintNo}`, body: `Status: ${status.replace(/_/g, " ")}${extra ? ` (${extra})` : ""}`, params: [c.customerName, c.complaintNo, status.replace(/_/g, " "), ...(extra ? [extra] : [])], entity: "complaint", entityId: c.id });
   }
 
+  /** The engineer hears about the job in the app: an in-app notification, pushed to their phone when push is set up. */
+  private async notifyEngineer(actor: Principal, c: ComplaintRow, engineerId: string, scheduledDate: string | null | undefined, reassigned: boolean) {
+    const engineer = await this.sql.one<{ userId: string | null }>(`SELECT user_id FROM leads.employees WHERE id = $1 AND company_id = $2`, [engineerId, c.companyId]);
+    if (!engineer?.userId || engineer.userId === actor.id) return;
+    await this.whatsapp.notify({
+      companyId: c.companyId,
+      event: "job_assigned",
+      userId: engineer.userId,
+      title: `${reassigned ? "Job reassigned to you" : "New job"}: complaint ${c.complaintNo}`,
+      body: [c.customerName, scheduledDate ? `visit on ${scheduledDate}` : null].filter(Boolean).join(" · "),
+      entity: "complaint",
+      entityId: c.id,
+    });
+  }
+
   /** Locks the complaint, checks the transition, applies it, writes the status log and the audit entry. */
   private async run<T>(
     actor: Principal,
@@ -67,12 +59,11 @@ export class ServiceService {
     action: ComplaintAction,
     reason: string | null,
     body: (db: Db, c: ComplaintRow, next: string) => Promise<T>,
-    options: { check?: "engineerOrManager" | "manager" | "none"; statusFirst?: boolean } = {},
+    options: { statusFirst?: boolean } = {},
   ): Promise<{ result: T; c: ComplaintRow; next: string }> {
     return guarded(() => this.sql.tx(async (db) => {
       const c = await loadComplaint(db, actor.companyId, id, true);
       assertCanSeeComplaint(actor, c);
-      if (options.check === "engineerOrManager") this.assertEngineerOrManager(actor, c);
       const next = nextComplaintStatus(c.status, action);
       if (!next) throw new ConflictException(`The complaint is ${c.status.replace(/_/g, " ")} and cannot be ${PAST[action]}`);
       // Closing needs closed_at before the status (a CHECK rule); reopening clears closed_at, so the status moves first.
@@ -103,14 +94,14 @@ export class ServiceService {
   async assign(actor: Principal, id: string, dto: AssignDto) {
     const out = await guarded(() => this.run(actor, id, "assign", dto.note ?? null, (db, c) => this.placeAssignment(db, actor, c, dto, null)));
     await this.notifyCustomer(out.c, "engineer_assigned", "assigned");
-    await this.notifyEngineer(out.c, dto.engineerId, dto.scheduledDate, false);
+    await this.notifyEngineer(actor, out.c, dto.engineerId, dto.scheduledDate, false);
     return this.detail(actor, id);
   }
 
   async reassign(actor: Principal, id: string, dto: ReassignDto) {
     const out = await guarded(() => this.run(actor, id, "reassign", dto.reason, (db, c) => this.placeAssignment(db, actor, c, dto, dto.reason)));
     await this.notifyCustomer(out.c, "engineer_assigned", "reassigned");
-    await this.notifyEngineer(out.c, dto.engineerId, dto.scheduledDate, true);
+    await this.notifyEngineer(actor, out.c, dto.engineerId, dto.scheduledDate, true);
     return this.detail(actor, id);
   }
 
@@ -132,13 +123,12 @@ export class ServiceService {
         await db.exec(`UPDATE leads.service_visits SET status = 'checked_in', checkin_lat = $2, checkin_lng = $3, checkin_accuracy = $4, checkin_at = $5 WHERE id = $1`, [visitId, fix.lat, fix.lng, fix.accuracy, fix.at]);
         return visitId;
       },
-      { check: "none" },
     );
     await this.notifyCustomer(out.c, "complaint_status_changed", "in_progress");
     return this.detail(actor, id);
   }
 
-  /** The engineer's report ends the visit: the job is resolved (then the OTP closes it) or stays pending with further action. */
+  /** The engineer's report ends the visit: the job is resolved (then the customer's rating and OTP close it) or stays pending with further action. */
   async serviceReport(actor: Principal, id: string, dto: ServiceReportDto) {
     for (const key of dto.photos ?? []) if (!key.startsWith(`${actor.companyId}/`)) throw new BadRequestException("A photo key is not valid for this company");
     const action: ComplaintAction = dto.outcome === "resolved" ? "report_resolved" : "report_pending";
@@ -158,51 +148,34 @@ export class ServiceService {
         await db.exec(`UPDATE leads.service_visits SET status = 'completed' WHERE id = $1`, [visit.id]);
         if (dto.outcome === "resolved") await db.exec(`UPDATE leads.complaints SET resolved_at = now() WHERE id = $1`, [c.id]);
       },
-      { check: "none" },
     );
-    await this.notifyCustomer(out.c, "complaint_status_changed", out.next);
+    // Done: the customer is asked to rate it, which sends them the closing OTP.
+    if (dto.outcome === "resolved") await this.closure.askForRating(out.c);
+    else await this.notifyCustomer(out.c, "complaint_status_changed", out.next);
     return this.detail(actor, id);
   }
 
   // ---------------------------------------------------------------- OTP
   /**
-   * Creates a single-use 6-digit code for a resolved complaint and sends it to the customer by
-   * WhatsApp. The code is stored only as a bcrypt hash and is never returned by the API. At
-   * most 3 codes an hour per complaint; a new code replaces the previous one.
+   * Sends the customer a new closing OTP. The first one goes out by itself when they rate the service
+   * (ComplaintClosureService); this is "send again", for the customer, the engineer, support, or the
+   * distributor or dealer. Refused until the customer has rated.
    */
-  async sendOtp(actor: Principal, id: string) {
-    const p = this.policy;
-    const otp = generateOtp(p.length);
-    const otpHash = await hashOtp(otp, p.bcryptRounds);
-    const { c, otpId, expiresAt } = await this.sql.tx(async (db) => {
-      const c = await loadComplaint(db, actor.companyId, id, true);
-      assertCanSeeComplaint(actor, c);
-      this.assertEngineerOrManager(actor, c);
-      if (c.status !== "resolved") throw new ConflictException("The OTP can be requested only after the service report marks the complaint resolved");
-      const recent = await db.one<{ n: number }>(`SELECT count(*)::int AS n FROM leads.otp_verifications WHERE complaint_id = $1 AND created_at > now() - interval '1 hour'`, [id]);
-      if ((recent?.n ?? 0) >= p.maxSendsPerHour) throw new HttpException(`The OTP was already sent ${p.maxSendsPerHour} times in the last hour. Try again later.`, HttpStatus.TOO_MANY_REQUESTS);
-      await db.exec(`UPDATE leads.otp_verifications SET invalidated_at = now() WHERE complaint_id = $1 AND verified_at IS NULL AND invalidated_at IS NULL`, [id]);
-      const row = await db.one<{ id: string; expiresAt: Date }>(
-        `INSERT INTO leads.otp_verifications (id, company_id, complaint_id, otp_hash, expires_at, max_attempts, sent_count, requested_by)
-         VALUES (${NEW_ID}, $1, $2, $3, now() + ($4::double precision * interval '1 minute'), $5, $6, $7) RETURNING id, expires_at`,
-        [actor.companyId, id, otpHash, p.ttlMinutes, p.maxAttempts, (recent?.n ?? 0) + 1, actor.id],
-      );
-      await this.audit.log(actor, "complaint.otp_sent", "complaint", id, null, { otpId: row!.id, sendsLastHour: (recent?.n ?? 0) + 1 }, null, db);
-      return { c, otpId: row!.id, expiresAt: row!.expiresAt };
+  sendOtp(actor: Principal, id: string) {
+    return this.closure.sendOtp(actor.companyId, id, actor, {
+      check: (c) => (actor.role === "customer" ? assertCanSeeComplaint(actor, c) : this.closure.assertHandler(actor, c)),
     });
-    const sent = await this.whatsapp.notify({ companyId: c.companyId, event: "service_otp", mobile: c.customerMobile, otp, entity: "complaint", entityId: id });
-    const status = sent.status === "sent" ? "sent" : "failed";
-    await this.sql.exec(`UPDATE leads.otp_verifications SET delivery_status = $2 WHERE id = $1`, [otpId, status]);
-    if (status === "failed") throw new HttpException("The OTP could not be delivered to the customer's WhatsApp. Try again.", HttpStatus.BAD_GATEWAY);
-    return { sent: true, expiresAt, expiresInMinutes: p.ttlMinutes, deliveryStatus: status };
   }
 
-  /** The customer reads the code to the engineer, who enters it here. Wrong guesses are counted; 5 lock the code. */
+  requestRating(actor: Principal, id: string) {
+    return this.closure.requestRating(actor, id);
+  }
+
+  /** The customer reads the code to the engineer, distributor or dealer, who enters it here. Wrong guesses are counted; 5 lock the code. */
   async verifyOtp(actor: Principal, id: string, otp: string) {
     const outcome = await this.sql.tx(async (db) => {
       const c = await loadComplaint(db, actor.companyId, id, true);
-      assertCanSeeComplaint(actor, c);
-      this.assertEngineerOrManager(actor, c);
+      this.closure.assertHandler(actor, c);
       const row = await db.one<any>(`SELECT * FROM leads.otp_verifications WHERE complaint_id = $1 AND verified_at IS NULL AND invalidated_at IS NULL FOR UPDATE`, [id]);
       if (!row) return { result: "none" as const, left: 0 };
       const state = otpUsable(row);
@@ -224,15 +197,16 @@ export class ServiceService {
     throw new BadRequestException(text[outcome.result]);
   }
 
-  /** Closes a resolved complaint, only after the customer's OTP was verified. The verified code is consumed (single use). */
+  /** Closes a resolved complaint, only after the customer rated the service and their OTP was verified. The verified code is consumed (single use). */
   async close(actor: Principal, id: string) {
     const out = await this.run(
       actor,
       id,
       "close",
-      "Closed with verified customer OTP",
+      "Closed with the customer's rating and OTP",
       async (db, c) => {
-        this.assertEngineerOrManager(actor, c);
+        this.closure.assertHandler(actor, c);
+        if (!ratingGiven(c)) throw new ForbiddenException("The customer must rate the service before the complaint can be closed");
         const otp = await db.one<{ id: string }>(
           `SELECT id FROM leads.otp_verifications WHERE complaint_id = $1 AND verified_at IS NOT NULL AND invalidated_at IS NULL AND verified_at > now() - ($2::double precision * interval '1 minute') ORDER BY verified_at DESC LIMIT 1 FOR UPDATE`,
           [id, closeWindowMinutes()],
@@ -241,7 +215,6 @@ export class ServiceService {
         await db.exec(`UPDATE leads.otp_verifications SET invalidated_at = now() WHERE id = $1`, [otp.id]);
         await db.exec(`UPDATE leads.complaints SET closed_at = now() WHERE id = $1`, [id]);
       },
-      { check: "none" },
     );
     await this.notifyCustomer(out.c, "complaint_closed", "closed");
     return this.detail(actor, id);
@@ -260,7 +233,7 @@ export class ServiceService {
         await db.exec(`UPDATE leads.complaint_assignments SET is_current = false, unassigned_at = now() WHERE complaint_id = $1 AND is_current`, [id]);
         await db.exec(`UPDATE leads.otp_verifications SET invalidated_at = now() WHERE complaint_id = $1 AND invalidated_at IS NULL`, [id]);
       },
-      { check: "none", statusFirst: true },
+      { statusFirst: true },
     );
     await this.notifyCustomer(out.c, "complaint_status_changed", "reopened");
     return this.detail(actor, id);

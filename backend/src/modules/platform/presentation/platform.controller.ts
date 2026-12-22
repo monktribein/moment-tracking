@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Param, Post, Put, Query } from "@nestjs/common";
+import { Body, Controller, Delete, Get, HttpCode, Param, Post, Put, Query } from "@nestjs/common";
 import { ApiBearerAuth, ApiTags } from "@nestjs/swagger";
 import { CurrentUser, type AuthenticatedUser } from "../../../common/decorators/current-user.decorator";
 import { Roles } from "../../../common/decorators/roles.decorator";
@@ -8,6 +8,7 @@ import {
   CompanyQueryDto,
   CreateCompanyAdminDto,
   CreateCompanyDto,
+  LinkCompanyAdminDto,
   ResetCompanyAdminPasswordDto,
   UpdateCompanyAdminDto,
   UpdateCompanyDto,
@@ -49,7 +50,12 @@ export class PlatformController {
   async update(@Param("id") id: string, @Body() dto: UpdateCompanyDto) {
     return {
       success: true,
-      message: dto.status === "suspended" ? "Company suspended. Its admins and staff were signed out." : "Company updated",
+      message:
+        dto.status === "suspended"
+          ? "Company suspended. Its admins and staff were signed out."
+          : dto.modules !== undefined
+            ? "Modules updated. The company can use only the modules that are on."
+            : "Company updated",
       data: await this.platform.updateCompany(id, dto),
     };
   }
@@ -61,6 +67,33 @@ export class PlatformController {
       message: "Super Admin account created",
       data: await this.platform.addAdmin(id, dto),
     };
+  }
+
+  /** Gives an existing Super Admin (of another company) this company too. */
+  @Post("companies/:id/admins/link")
+  @HttpCode(200)
+  async linkAdmin(@Param("id") id: string, @Body() dto: LinkCompanyAdminDto) {
+    return {
+      success: true,
+      message: "Company added. The Super Admin can switch to it from their dashboard.",
+      data: await this.platform.linkAdmin(id, dto.adminId),
+    };
+  }
+
+  /** Takes this company away from a Super Admin who was given it later (not their own company). */
+  @Delete("companies/:id/admins/:adminId/link")
+  async unlinkAdmin(@Param("id") id: string, @Param("adminId") adminId: string) {
+    return {
+      success: true,
+      message: "Company removed from this Super Admin. Their sessions were signed out.",
+      data: await this.platform.unlinkAdmin(id, adminId),
+    };
+  }
+
+  /** Every Super Admin with their companies (to pick one who runs a new company too). */
+  @Get("admins")
+  async admins() {
+    return { success: true, data: await this.platform.listSuperAdmins() };
   }
 
   @Put("admins/:adminId")

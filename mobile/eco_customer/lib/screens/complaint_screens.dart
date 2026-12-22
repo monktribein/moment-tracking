@@ -469,7 +469,7 @@ class MyRequestsScreen extends ConsumerWidget {
   }
 }
 
-/// Complaint detail with the timeline, the engineer, and how the job is closed (customer OTP).
+/// Complaint detail with the timeline, the engineer, and how the job is closed (the customer's rating, then their OTP).
 class ComplaintDetailScreen extends ConsumerWidget {
   const ComplaintDetailScreen({super.key, required this.id});
 
@@ -503,6 +503,7 @@ class ComplaintDetailScreen extends ConsumerWidget {
         builder: (context, c, reload) {
           final status = '${c['status']}';
           final timeline = (c['timeline'] as List? ?? []).cast<Map>();
+<<<<<<< HEAD
           return ListView(
             padding: const EdgeInsets.all(14),
             children: [
@@ -541,6 +542,97 @@ class ComplaintDetailScreen extends ConsumerWidget {
                       ),
                     ),
                   ],
+=======
+          return ListView(padding: const EdgeInsets.all(14), children: [
+            EcoCard(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Row(children: [Expanded(child: Text('${c['complaintNo']}', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900))), StatusChip(status)]),
+                const SizedBox(height: 4),
+                Text(issueCategories[c['category']] ?? words(c['category']), style: const TextStyle(fontWeight: FontWeight.w700)),
+                Text('${words(c['productCategory'])} ${c['model']} · S/N ${c['serialNo']}', style: const TextStyle(color: EcoColors.muted)),
+                Text('Raised ${inDateTime(c['createdAt'])}', style: const TextStyle(color: EcoColors.muted, fontSize: 12)),
+              ]),
+            ),
+            if (status == 'resolved')
+              EcoCard(
+                color: const Color(0xFFFFF7ED),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Icon(c['awaitingRating'] == true ? Icons.star_rounded : Icons.password, color: EcoColors.orange),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        c['awaitingRating'] == true
+                            ? 'The service is done. Rate it below to receive the OTP on WhatsApp. The request cannot be closed without your rating.'
+                            : 'An OTP was sent to your WhatsApp. Tell it to the engineer or your dealer to close the request, only if you are satisfied.',
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                  ]),
+                  if (c['autoCloseAt'] != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: Text('Without the OTP the request closes by itself on ${inDateTime(c['autoCloseAt'])}. If the problem is not fixed, reopen it below.', style: const TextStyle(color: EcoColors.muted, fontSize: 12)),
+                    ),
+                  if (c['awaitingRating'] != true)
+                    TextButton.icon(
+                      onPressed: () async {
+                        final ok = await runSubmit(context, () => api.post('/v1/complaints/$id/send-otp'), success: 'OTP sent to your WhatsApp');
+                        if (ok) await reload();
+                      },
+                      icon: const Icon(Icons.sms_outlined, size: 18),
+                      label: const Text('Send the OTP again'),
+                    ),
+                ]),
+              ),
+            if (status == 'closed')
+              EcoCard(
+                color: const Color(0xFFEFFAF3),
+                child: Row(children: [
+                  const Icon(Icons.verified, color: EcoColors.green),
+                  const SizedBox(width: 10),
+                  Expanded(child: Text(c['autoClosed'] == true ? 'Closed automatically on ${inDateTime(c['closedAt'])}, as no OTP was given after your rating.' : 'Service completed and closed with your rating and OTP on ${inDateTime(c['closedAt'])}.', style: const TextStyle(fontWeight: FontWeight.w600))),
+                ]),
+              ),
+            if (status == 'resolved' || status == 'closed') _ReviewCard(complaintId: id, complaint: c, onSaved: reload),
+            if (c['engineerName'] != null && status != 'closed')
+              EcoCard(
+                child: Row(children: [
+                  const CircleAvatar(backgroundColor: Color(0xFFEAF0FF), child: Icon(Icons.engineering, color: EcoColors.blue)),
+                  const SizedBox(width: 10),
+                  Expanded(child: Text('Your engineer: ${c['engineerName']}', style: const TextStyle(fontWeight: FontWeight.w700))),
+                  if (c['engineerMobile'] != null) IconButton.filledTonal(onPressed: () => openPhone('${c['engineerMobile']}'), icon: const Icon(Icons.call, color: EcoColors.green)),
+                ]),
+              ),
+            const SectionTitle('Timeline'),
+            EcoCard(
+              child: TimelineList(items: [
+                for (final t in timeline)
+                  (
+                    title: _title(t),
+                    subtitle: '${inDateTime(t['at'])}${t['reason'] != null && t['type'] == 'status' ? ' · ${t['reason']}' : ''}',
+                    done: true,
+                    warn: t['to'] == 'reopened',
+                  ),
+                if (status != 'closed') (title: 'Closed with your rating and OTP', subtitle: 'Waiting', done: false, warn: false),
+              ]),
+            ),
+            const SectionTitle('Issue'),
+            EcoCard(child: Text('${c['description']}')),
+            if (status == 'resolved' || status == 'closed')
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(foregroundColor: EcoColors.red, side: const BorderSide(color: EcoColors.red)),
+                  onPressed: () async {
+                    final reason = await _askReason(context);
+                    if (reason == null || !context.mounted) return;
+                    final ok = await runSubmit(context, () => api.post('/v1/complaints/$id/reopen', body: {'reason': reason}), success: 'Request reopened');
+                    if (ok) await reload();
+                  },
+                  icon: const Icon(Icons.replay),
+                  label: const Text('Problem is back — reopen'),
+>>>>>>> 3c508a1989760d6e445f8e9c15c98cbefa461cdd
                 ),
               ),
               if (status == 'resolved')
@@ -683,6 +775,118 @@ class ComplaintDetailScreen extends ConsumerWidget {
               ),
             ],
           ),
+    );
+  }
+}
+
+/// The customer's rating of the finished service: a few lines, then 1-5 stars. While the request is
+/// not closed yet the rating is required, and saving it sends the closing OTP to their WhatsApp.
+/// Once saved it is shown the same way (text, stars under it) and can be changed.
+class _ReviewCard extends ConsumerStatefulWidget {
+  const _ReviewCard({required this.complaintId, required this.complaint, required this.onSaved});
+
+  final String complaintId;
+  final Map<String, dynamic> complaint;
+  final Future<void> Function() onSaved;
+
+  @override
+  ConsumerState<_ReviewCard> createState() => _ReviewCardState();
+}
+
+class _ReviewCardState extends ConsumerState<_ReviewCard> {
+  late final TextEditingController _text = TextEditingController(text: '${widget.complaint['feedbackComment'] ?? ''}');
+  /// The service is done and this repair is not rated yet (a rating from before a reopening does not count).
+  late final bool _required = widget.complaint['awaitingRating'] == true;
+  late int _rating = _required ? 0 : (widget.complaint['feedbackRating'] as num?)?.toInt() ?? 0;
+  late bool _editing = _required || widget.complaint['feedbackRating'] == null;
+  bool _busy = false;
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    if (_rating < 1) {
+      showSnack(context, 'Tap the stars to rate the service.', error: true);
+      return;
+    }
+    setState(() => _busy = true);
+    final api = ref.read(apiClientProvider);
+    Map? otp;
+    final ok = await runSubmit(context, () async {
+      final saved = await api.post('/v1/complaints/${widget.complaintId}/feedback', body: {'rating': _rating, if (_text.text.trim().isNotEmpty) 'comment': _text.text.trim()});
+      if (saved is Map && saved['otp'] is Map) otp = saved['otp'] as Map;
+    });
+    if (!mounted) return;
+    // The rating is saved either way; the server says whether the OTP went out.
+    if (ok) showSnack(context, otp == null ? 'Thank you for your review' : '${otp!['message']}', error: otp != null && otp!['sent'] != true);
+    setState(() => _busy = false);
+    if (ok) {
+      setState(() => _editing = false);
+      await widget.onSaved();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = widget.complaint;
+    if (!_editing) {
+      final comment = '${c['feedbackComment'] ?? ''}'.trim();
+      return EcoCard(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            const Expanded(child: Text('Your review', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800))),
+            TextButton.icon(onPressed: () => setState(() => _editing = true), icon: const Icon(Icons.edit, size: 18), label: const Text('Edit')),
+          ]),
+          const SizedBox(height: 4),
+          Text(comment.isEmpty ? 'You rated the service without writing a review.' : comment, style: TextStyle(height: 1.45, color: comment.isEmpty ? EcoColors.muted : null)),
+          const SizedBox(height: 10),
+          StarRating(value: (c['feedbackRating'] as num?)?.toInt() ?? 0),
+          if (c['feedbackAt'] != null) ...[
+            const SizedBox(height: 4),
+            Text(inDateTime(c['feedbackAt']), style: const TextStyle(color: EcoColors.muted, fontSize: 12)),
+          ],
+        ]),
+      );
+    }
+    return EcoCard(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Text('How was the service?', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+        const SizedBox(height: 4),
+        const Text('Write a few lines about the engineer and the repair, then rate it with the stars.', style: TextStyle(color: EcoColors.muted)),
+        const SizedBox(height: 10),
+        TextField(
+          controller: _text,
+          minLines: 4,
+          maxLines: 5,
+          maxLength: 1000,
+          textCapitalization: TextCapitalization.sentences,
+          decoration: const InputDecoration(hintText: 'Your review', alignLabelWithHint: true, border: OutlineInputBorder()),
+        ),
+        StarRating(value: _rating, size: 36, onChanged: _busy ? null : (v) => setState(() => _rating = v)),
+        const SizedBox(height: 10),
+        Row(children: [
+          if (c['feedbackRating'] != null && !_required)
+            TextButton(
+              onPressed: _busy
+                  ? null
+                  : () => setState(() {
+                        _editing = false;
+                        _rating = (c['feedbackRating'] as num?)?.toInt() ?? 0;
+                        _text.text = '${c['feedbackComment'] ?? ''}';
+                      }),
+              child: const Text('Cancel'),
+            ),
+          const Spacer(),
+          FilledButton.icon(
+            onPressed: _busy ? null : _save,
+            icon: _busy ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.send),
+            label: Text(_required ? 'Submit rating & get OTP' : 'Submit review'),
+          ),
+        ]),
+      ]),
     );
   }
 }

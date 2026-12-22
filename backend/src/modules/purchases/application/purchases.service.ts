@@ -8,6 +8,8 @@ import { ASSIGNED_ONLY_ROLES } from "../../distributors/domain/distributor-rules
 import { WhatsAppService } from "../../notifications/application/whatsapp.service";
 import { can, type Principal } from "../../rbac/domain/principal";
 import { NEW_ID } from "../../users-employees/application/account.service";
+import { LogisticsService } from "../../logistics/application/logistics.service";
+import { createShipmentForRequest } from "../../logistics/application/shipment-ledger";
 import { isEditable, itemsProblem, nextStatus, type PurchaseAction } from "../domain/purchase-state";
 import type { CreatePurchaseDto, ItemDto, PurchaseQueryDto, UpdateDraftDto } from "../presentation/purchases.dto";
 import { assertCanEdit, assertCanSee, loadDetail, lockRequest, logStatus, notifyParties, type RequestRow } from "./purchase-ledger";
@@ -21,6 +23,7 @@ export class PurchasesService {
     private readonly audit: AuditService,
     private readonly distributors: DistributorsService,
     private readonly whatsapp: WhatsAppService,
+    private readonly logistics: LogisticsService,
   ) {}
 
   // ------------------------------------------------------------------- reads
@@ -266,6 +269,7 @@ export class PurchasesService {
    * payment rejection) cannot both succeed.
    */
   async approve(actor: Principal, id: string) {
+    let shipment: { id: string; shipmentNo: string } | null = null;
     const out = await this.transition(
       actor,
       id,
@@ -278,11 +282,15 @@ export class PurchasesService {
         const items = await db.one<{ n: number }>(`SELECT count(*)::int AS n FROM leads.purchase_request_items WHERE request_id = $1`, [id]);
         if (!items?.n) throw new BadRequestException("The request has no items");
       },
-      async (db) => {
+      async (db, r) => {
         await db.exec(`UPDATE leads.purchase_requests SET approved_by = $2, approved_at = now() WHERE id = $1`, [id, actor.id]);
+        // The approved order goes straight to the logistics queue, in the same transaction.
+        shipment = await createShipmentForRequest(db, actor, { id, companyId: r.companyId, distributorId: r.distributorId });
       },
     );
     await notifyParties(this.whatsapp, out.r, "request_approved");
+    const s = shipment as { id: string; shipmentNo: string } | null;
+    if (s) await this.logistics.announceNew(out.r.companyId, s.id, s.shipmentNo, out.r.requestNo);
     return out.detail;
   }
 
