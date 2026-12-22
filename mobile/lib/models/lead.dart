@@ -115,7 +115,6 @@ class Lead {
     );
   }
 
-<<<<<<< HEAD
   /// A lead nobody has acted on for this long moves to the Support Manager.
   static const escalationAfter = Duration(days: 2);
 
@@ -141,9 +140,7 @@ class Lead {
     final left = escalatesIn;
     return left != null && left <= escalationWarning;
   }
-=======
   bool get isCompleted => completion != null;
->>>>>>> 3c508a1989760d6e445f8e9c15c98cbefa461cdd
 
   bool get isToday {
     final now = DateTime.now();

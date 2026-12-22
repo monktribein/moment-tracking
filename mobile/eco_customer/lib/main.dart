@@ -16,12 +16,8 @@ Future<void> main() async {
         allowedRoles: {'customer'},
         wrongAppMessage: 'This app is for Eco Sor customers. Staff use the Eco Sor Employee app.',
         tokenKey: 'eco_customer_token',
-<<<<<<< HEAD
-      )), 
-=======
         app: 'customer',
       )),
->>>>>>> 3c508a1989760d6e445f8e9c15c98cbefa461cdd
     ],
     child: const EcoCustomerApp(),
   )); 

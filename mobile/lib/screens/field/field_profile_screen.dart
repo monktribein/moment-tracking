@@ -469,8 +469,6 @@ class _FieldProfileScreenState extends State<FieldProfileScreen> {
 
                     const SizedBox(height: 16),
 
-<<<<<<< HEAD
-=======
                     _buildLeadsCard(user?.id),
 
                     const SizedBox(height: 16),
@@ -528,7 +526,6 @@ class _FieldProfileScreenState extends State<FieldProfileScreen> {
 
                     const SizedBox(height: 24),
 
->>>>>>> 3c508a1989760d6e445f8e9c15c98cbefa461cdd
                     // ── Sign Out Button ──────────────────────────────────────
                     SizedBox(
                       width: double.infinity,

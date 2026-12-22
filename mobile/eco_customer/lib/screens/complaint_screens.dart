@@ -503,46 +503,6 @@ class ComplaintDetailScreen extends ConsumerWidget {
         builder: (context, c, reload) {
           final status = '${c['status']}';
           final timeline = (c['timeline'] as List? ?? []).cast<Map>();
-<<<<<<< HEAD
-          return ListView(
-            padding: const EdgeInsets.all(14),
-            children: [
-              EcoCard(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            '${c['complaintNo']}',
-                            style: const TextStyle(
-                              fontSize: 18,
-                              fontWeight: FontWeight.w900,
-                            ),
-                          ),
-                        ),
-                        StatusChip(status),
-                      ],
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      _categoryLabel(c),
-                      style: const TextStyle(fontWeight: FontWeight.w700),
-                    ),
-                    Text(
-                      '${words(c['productCategory'])} ${c['model']} · S/N ${c['serialNo']}',
-                      style: const TextStyle(color: EcoColors.muted),
-                    ),
-                    Text(
-                      'Raised ${inDateTime(c['createdAt'])}',
-                      style: const TextStyle(
-                        color: EcoColors.muted,
-                        fontSize: 12,
-                      ),
-                    ),
-                  ],
-=======
           return ListView(padding: const EdgeInsets.all(14), children: [
             EcoCard(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -632,7 +592,6 @@ class ComplaintDetailScreen extends ConsumerWidget {
                   },
                   icon: const Icon(Icons.replay),
                   label: const Text('Problem is back — reopen'),
->>>>>>> 3c508a1989760d6e445f8e9c15c98cbefa461cdd
                 ),
               ),
               if (status == 'resolved')

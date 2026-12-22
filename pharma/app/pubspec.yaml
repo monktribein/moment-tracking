@@ -17,7 +17,7 @@ dependencies:
   intl: ^0.20.2
   permission_handler: ^11.3.1
   # Same versions as the Employee app's route recording.
-  geolocator: ^14.1.2
+  geolocator: 14.0.2
   shared_preferences: ^2.5.6
   uuid: ^4.5.1
 

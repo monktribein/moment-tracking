@@ -83,12 +83,9 @@ class _FieldCreateLeadScreenState extends State<FieldCreateLeadScreen> {
     _roomsController.dispose();
     _priceController.dispose();
     _notesController.dispose();
-<<<<<<< HEAD
     _reviewController.dispose();
     _shopPhotos.dispose();
-=======
     _photos.dispose();
->>>>>>> 3c508a1989760d6e445f8e9c15c98cbefa461cdd
     super.dispose();
   }
 
@@ -120,7 +117,6 @@ class _FieldCreateLeadScreenState extends State<FieldCreateLeadScreen> {
     }
   }
 
-<<<<<<< HEAD
   String get _review => _reviewController.text.trim();
 
   /// A rating and a real comment: both are needed before the lead can be saved.
@@ -131,7 +127,8 @@ class _FieldCreateLeadScreenState extends State<FieldCreateLeadScreen> {
     final notes = _notesController.text.trim();
     final review = 'Customer review: $_rating/5 - $_review';
     return notes.isEmpty ? review : '$review\n\n$notes';
-=======
+  }
+
   void _fillPlace(PincodePlace place) {
     _addressController.text = PincodeService.fillAddress(
       _addressController.text,
@@ -184,7 +181,6 @@ class _FieldCreateLeadScreenState extends State<FieldCreateLeadScreen> {
     final pin = _pinController.text;
     if (pin.length != 6 || address.contains(pin)) return address;
     return address.isEmpty ? pin : '$address - $pin';
->>>>>>> 3c508a1989760d6e445f8e9c15c98cbefa461cdd
   }
 
   Future<void> _handleSubmit() async {
