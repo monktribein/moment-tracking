@@ -11,6 +11,7 @@ import 'screens/profile_screen.dart';
 import 'screens/sales/distributors_screen.dart';
 import 'screens/sales/followups_screen.dart';
 import 'screens/logistics/shipments_screen.dart';
+import 'screens/payslips_screen.dart';
 import 'screens/sales/purchase_screens.dart';
 import 'screens/sales/visits_screens.dart';
 import 'screens/support/ticket_screens.dart';
@@ -84,6 +85,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(path: '/expenses', builder: (_, __) => const ExpensesScreen()),
       GoRoute(path: '/expenses/new', builder: (_, __) => const NewExpenseScreen()),
+      GoRoute(path: '/payslips', builder: (_, __) => const PayslipsScreen()),
       GoRoute(path: '/leaves', builder: (_, __) => const LeaveScreen()),
       GoRoute(path: '/leaves/new', builder: (_, __) => const NewLeaveScreen()),
       GoRoute(path: '/alerts', builder: (_, __) => const NotificationsScreen()),
