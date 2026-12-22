@@ -1,0 +1,423 @@
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:http/http.dart' as http;
+
+/// Server access and everything the screens share. The app only reads orders,
+/// payments and the profile; the server limits a distributor login to its own.
+
+typedef Json = Map<String, dynamic>;
+
+const apiUrl = String.fromEnvironment('API_URL', defaultValue: 'https://moment-tracking.onrender.com/api');
+
+class ApiException implements Exception {
+  const ApiException(this.message, [this.status = 0]);
+
+  final String message;
+  final int status;
+
+  @override
+  String toString() => message;
+}
+
+/// Where the sign-in token is kept (the Android Keystore; a fake in tests).
+abstract class TokenVault {
+  Future<String?> read();
+  Future<void> write(String token);
+  Future<void> clear();
+}
+
+class SecureVault implements TokenVault {
+  static const _key = 'distributor_token';
+  final _storage = const FlutterSecureStorage();
+
+  @override
+  Future<String?> read() => _storage.read(key: _key);
+  @override
+  Future<void> write(String token) => _storage.write(key: _key, value: token);
+  @override
+  Future<void> clear() => _storage.delete(key: _key);
+}
+
+/// Phone numbers the distributor saves for the Connect tab, kept on the phone.
+abstract class NumberBook {
+  Future<String?> read(String key);
+  Future<void> write(String key, String? number);
+}
+
+class SecureNumberBook implements NumberBook {
+  final _storage = const FlutterSecureStorage();
+
+  @override
+  Future<String?> read(String key) => _storage.read(key: 'contact.$key');
+  @override
+  Future<void> write(String key, String? number) => number == null ? _storage.delete(key: 'contact.$key') : _storage.write(key: 'contact.$key', value: number);
+}
+
+class Api {
+  Api({this.baseUrl = apiUrl, http.Client? client}) : _client = client ?? http.Client();
+
+  final String baseUrl;
+  final http.Client _client;
+  String? token;
+  void Function(String reason)? onUnauthorized;
+
+  Future<dynamic> get(String path, [Map<String, String>? query]) => _send('GET', path, query: query);
+  Future<dynamic> post(String path, [Json? body]) => _send('POST', path, body: body);
+
+  Future<dynamic> _send(String method, String path, {Map<String, String>? query, Json? body}) async {
+    final request = http.Request(method, Uri.parse('$baseUrl$path').replace(queryParameters: query));
+    if (token != null) request.headers['Authorization'] = 'Bearer $token';
+    if (body != null) {
+      request.headers['Content-Type'] = 'application/json';
+      request.body = jsonEncode(body);
+    }
+    final http.Response response;
+    try {
+      // The server may be asleep and need most of a minute to wake.
+      response = await http.Response.fromStream(await _client.send(request).timeout(const Duration(seconds: 70)));
+    } catch (_) {
+      throw const ApiException('Could not reach the server. Check your internet and try again.');
+    }
+    dynamic decoded;
+    try {
+      decoded = jsonDecode(utf8.decode(response.bodyBytes));
+    } catch (_) {
+      decoded = null;
+    }
+    if (response.statusCode >= 200 && response.statusCode < 300) return decoded;
+    final raw = decoded is Map ? decoded['message'] : null;
+    final message = raw is List ? raw.join('\n') : '${raw ?? 'Something went wrong (${response.statusCode})'}';
+    if (response.statusCode == 401 && token != null) onUnauthorized?.call(message);
+    throw ApiException(message, response.statusCode);
+  }
+}
+
+/// `{data: ...}` unwrapped.
+Json dataOf(dynamic body) => body is Map && body['data'] is Map ? Json.from(body['data'] as Map) : <String, dynamic>{};
+
+List<Json> listOf(Object? value) => value is List ? [for (final x in value) if (x is Map) Json.from(x)] : <Json>[];
+
+// ------------------------------------------------------------------ session
+
+class Session extends ChangeNotifier {
+  Session(this.api, {TokenVault? vault, NumberBook? numbers})
+      : vault = vault ?? SecureVault(),
+        numbers = numbers ?? SecureNumberBook() {
+    api.onUnauthorized = (reason) => signOut(reason: reason);
+  }
+
+  final Api api;
+  final TokenVault vault;
+  final NumberBook numbers;
+
+  bool loading = true;
+  Json? user;
+  String? notice;
+
+  /// A saved login that could not be checked (offline): offer a retry.
+  String? restoreError;
+
+  bool get signedIn => user != null;
+  String get name => '${user?['name'] ?? ''}';
+
+  /// 'distributor' or 'dealer': both use this app, with their own account.
+  String get role => '${user?['role'] ?? 'distributor'}';
+  bool get isDealer => role == 'dealer';
+  String get roleLabel => isDealer ? 'Dealer' : 'Distributor';
+
+  Future<void> restore() async {
+    loading = true;
+    restoreError = null;
+    notifyListeners();
+    try {
+      final saved = await vault.read();
+      if (saved != null) {
+        api.token = saved;
+        user = _distributor(dataOf(await api.get('/v1/auth/me')));
+        // A login lasts a few hours; renewing it on opening keeps a regular user signed in.
+        try {
+          final fresh = dataOf(await api.post('/v1/auth/refresh'))['token'];
+          if (fresh is String) await _keep(fresh);
+        } on ApiException {
+          // The current login still works.
+        }
+      }
+    } on ApiException catch (e) {
+      if (e.status != 401) restoreError = e.message;
+    } catch (_) {
+      await vault.clear();
+    }
+    loading = false;
+    notifyListeners();
+  }
+
+  Future<void> signIn(String identifier, String password, {String? expectedRole}) async {
+    api.token = null;
+    final data = dataOf(await api.post('/v1/auth/login', {'identifier': identifier.trim(), 'password': password}));
+    final profile = _distributor(Json.from(data['user'] as Map), expectedRole: expectedRole);
+    await _keep('${data['token']}');
+    user = profile;
+    notice = null;
+    notifyListeners();
+  }
+
+  Json _distributor(Json profile, {String? expectedRole}) {
+    final role = profile['role'];
+    if ((role != 'distributor' && role != 'dealer') || profile['distributorId'] == null) {
+      api.token = null;
+      vault.clear();
+      throw const ApiException('This app is only for distributor and dealer accounts.', 403);
+    }
+    if (expectedRole != null && expectedRole != role) {
+      api.token = null;
+      vault.clear();
+      final actual = role == 'dealer' ? 'Dealer' : 'Distributor';
+      throw ApiException('This is a ${actual.toLowerCase()} account. Choose $actual and sign in again.', 403);
+    }
+    return profile;
+  }
+
+  Future<void> _keep(String token) async {
+    api.token = token;
+    await vault.write(token);
+  }
+
+  Future<void> changePassword(String current, String next) async {
+    final data = dataOf(await api.post('/v1/auth/change-password', {'currentPassword': current, 'newPassword': next}));
+    if (data['token'] is String) await _keep('${data['token']}');
+  }
+
+  Future<void> signOut({String? reason}) async {
+    if (reason == null && api.token != null) {
+      try {
+        await api.post('/v1/auth/logout');
+      } on ApiException {
+        // Signing out on the phone still works.
+      }
+    }
+    api.token = null;
+    user = null;
+    notice = reason;
+    await vault.clear();
+    notifyListeners();
+  }
+}
+
+// ------------------------------------------------------------------ orders
+
+/// The tabs of the order list, in the order the company asked for.
+enum OrderTab {
+  all('All'),
+  pending('Pending'),
+  rejected('Rejected'),
+  delivered('Delivered'),
+  approved('Approved'),
+  dispatch('Dispatch');
+
+  const OrderTab(this.label);
+
+  final String label;
+
+  /// The server records no delivery, so no order ever matches [delivered].
+  bool holds(Json order) {
+    final status = order['status'];
+    return switch (this) {
+      all => true,
+      pending => const ['draft', 'submitted', 'under_review', 'correction_required'].contains(status),
+      rejected => status == 'rejected' || status == 'cancelled',
+      delivered => status == 'delivered',
+      approved => status == 'approved',
+      dispatch => status == 'processed',
+    };
+  }
+}
+
+// ------------------------------------------------------------------ payments
+
+enum PayState {
+  paid('Paid', 'Payment verified by the company'),
+  fresh('New', 'Payment received, waiting for the company to check it'),
+  due('Due', 'Payment not received yet');
+
+  const PayState(this.label, this.hint);
+
+  final String label;
+  final String hint;
+}
+
+/// The money side of one order, read from its full record. Null: nothing is
+/// owed (a draft, or a rejected or cancelled order without a payment).
+class Bill {
+  const Bill(this.order, this.state, this.payment);
+
+  final Json order;
+  final PayState state;
+  final Json? payment;
+
+  bool get rejected => payment?['status'] == 'rejected' || order['paymentStatus'] == 'rejected';
+  double? get amount => (payment?['amount'] as num?)?.toDouble();
+
+  static Bill? of(Json order) {
+    final payment = order['payment'] is Map ? Json.from(order['payment'] as Map) : null;
+    final status = payment?['status'];
+    if (status == 'verified' || order['paymentStatus'] == 'verified') return Bill(order, PayState.paid, payment);
+    if (const ['draft', 'rejected', 'cancelled'].contains(order['status'])) return null;
+    return Bill(order, status == 'pending' ? PayState.fresh : PayState.due, payment);
+  }
+}
+
+/// The distributor's orders, shared by the Orders and Payments tabs.
+class OrderStore extends ChangeNotifier with ProductList {
+  OrderStore(this.api);
+
+  @override
+  final Api api;
+
+  /// Payments are read order by order, so only the newest ones are checked.
+  static const billLimit = 40;
+
+  List<Json> orders = [];
+  bool loading = false;
+  String? error;
+  bool loaded = false;
+
+  List<Bill> bills = [];
+  bool billsLoading = false;
+  String? billsError;
+  bool _billsWanted = false;
+  int _generation = 0;
+  bool _disposed = false;
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
+
+  @override
+  void notifyListeners() {
+    if (!_disposed) super.notifyListeners();
+  }
+
+  Future<void> load() async {
+    final generation = ++_generation;
+    loading = true;
+    error = null;
+    notifyListeners();
+    try {
+      final all = <Json>[];
+      for (var page = 1; page <= 5; page++) {
+        final body = await api.get('/v1/purchase-requests', {'page': '$page', 'limit': '100'});
+        final rows = listOf(body is Map ? body['data'] : null);
+        all.addAll(rows);
+        final total = body is Map && body['meta'] is Map ? (body['meta']['total'] as num?)?.toInt() ?? 0 : 0;
+        if (rows.isEmpty || all.length >= total) break;
+      }
+      if (generation != _generation) return;
+      orders = all;
+      loaded = true;
+    } on ApiException catch (e) {
+      if (generation != _generation) return;
+      error = e.message;
+    }
+    loading = false;
+    notifyListeners();
+    if (_billsWanted && error == null) await loadBills();
+  }
+
+  Future<Json> order(String id) async => dataOf(await api.get('/v1/purchase-requests/$id'));
+
+  Future<List<Json>> history(String id) async => listOf(dataOf(await api.get('/v1/purchase-requests/$id/history'))['statusLog']);
+
+  Future<void> loadBills() async {
+    _billsWanted = true;
+    if (!loaded) return;
+    final generation = _generation;
+    billsLoading = true;
+    billsError = null;
+    notifyListeners();
+    try {
+      final ids = [for (final o in orders.take(billLimit)) '${o['id']}'];
+      final found = <Bill>[];
+      // A few at a time, to stay well inside the server's request limit.
+      for (var i = 0; i < ids.length; i += 5) {
+        final records = await Future.wait(ids.skip(i).take(5).map(order));
+        for (final record in records) {
+          final bill = Bill.of(record);
+          if (bill != null) found.add(bill);
+        }
+        if (generation != _generation) return;
+      }
+      bills = found;
+    } on ApiException catch (e) {
+      if (generation != _generation) return;
+      billsError = e.message;
+    }
+    billsLoading = false;
+    notifyListeners();
+  }
+}
+
+// ------------------------------------------------------------------ tracking
+
+/// Where an order stands on its way to the distributor: payment verified,
+/// approved by the company, then done (sent out).
+class Track {
+  const Track({required this.payment, required this.approved, required this.done, required this.closed});
+
+  final bool payment;
+  final bool approved;
+  final bool done;
+
+  /// Rejected or cancelled: the order will not move further.
+  final bool closed;
+
+  /// 0 to 3 steps finished.
+  int get steps => (payment ? 1 : 0) + (approved ? 1 : 0) + (done ? 1 : 0);
+
+  factory Track.of(Json order) {
+    final status = order['status'];
+    return Track(
+      payment: order['paymentStatus'] == 'verified',
+      approved: status == 'approved' || status == 'processed' || status == 'delivered',
+      done: status == 'processed' || status == 'delivered',
+      closed: status == 'rejected' || status == 'cancelled',
+    );
+  }
+}
+
+// ------------------------------------------------------------------ products
+
+/// The company's active products, read-only for a distributor.
+mixin ProductList on ChangeNotifier {
+  Api get api;
+
+  List<Json> products = [];
+  bool productsLoading = false;
+  bool productsLoaded = false;
+  String? productsError;
+
+  Future<void> loadProducts() async {
+    productsLoading = true;
+    productsError = null;
+    notifyListeners();
+    try {
+      final all = <Json>[];
+      for (var page = 1; page <= 5; page++) {
+        final body = await api.get('/v1/products', {'page': '$page', 'limit': '100'});
+        final rows = listOf(body is Map ? body['data'] : null);
+        all.addAll(rows);
+        final total = body is Map && body['meta'] is Map ? (body['meta']['total'] as num?)?.toInt() ?? 0 : 0;
+        if (rows.isEmpty || all.length >= total) break;
+      }
+      products = all;
+      productsLoaded = true;
+    } on ApiException catch (e) {
+      productsError = e.message;
+    }
+    productsLoading = false;
+    notifyListeners();
+  }
+}

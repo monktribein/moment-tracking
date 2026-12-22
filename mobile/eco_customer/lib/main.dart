@@ -16,11 +16,11 @@ Future<void> main() async {
         allowedRoles: {'customer'},
         wrongAppMessage: 'This app is for Eco Sor customers. Staff use the Eco Sor Employee app.',
         tokenKey: 'eco_customer_token',
-      )),
+      )), 
     ],
     child: const EcoCustomerApp(),
-  ));
-}
+  )); 
+}       
 
 class EcoCustomerApp extends ConsumerWidget {
   const EcoCustomerApp({super.key});

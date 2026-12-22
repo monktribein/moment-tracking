@@ -1,0 +1,319 @@
+import 'package:flutter/material.dart';
+
+import '../data.dart';
+import '../ui.dart';
+
+class Header extends StatelessWidget {
+  const Header({super.key, required this.name, required this.store, this.role = 'Distributor'});
+
+  final String name;
+  final String role;
+  final OrderStore store;
+
+  /// Units on every order that is still alive (not rejected or cancelled).
+  int get _units => store.orders.where((o) => !OrderTab.rejected.holds(o)).fold(0, (sum, o) => sum + ((o['totalQuantity'] as num?)?.toInt() ?? 0));
+
+  Widget _count(String label, OrderTab tab) => Expanded(
+        child: Column(children: [
+          Text(store.loaded ? '${store.orders.where(tab.holds).length}' : '–', style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w900)),
+          Text(label, style: const TextStyle(color: Colors.white70, fontSize: 12)),
+        ]),
+      );
+
+  @override
+  Widget build(BuildContext context) => Container(
+        width: double.infinity,
+        padding: EdgeInsets.fromLTRB(20, MediaQuery.paddingOf(context).top + 16, 20, 18),
+        decoration: const BoxDecoration(gradient: Palette.gradient, borderRadius: BorderRadius.vertical(bottom: Radius.circular(28))),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            const Flexible(child: Text('ES Distributor App', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: Palette.gold, fontWeight: FontWeight.w900, letterSpacing: 0.6))),
+            const SizedBox(width: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+              decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.18), borderRadius: BorderRadius.circular(20)),
+              child: Text(role, style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w800)),
+            ),
+          ]),
+          const SizedBox(height: 4),
+          Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w800)),
+          const SizedBox(height: 14),
+          Container(
+            padding: const EdgeInsets.symmetric(vertical: 12),
+            decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(18)),
+            child: Row(children: [_count('Placed', OrderTab.all), _count('Pending', OrderTab.pending), _count('Approved', OrderTab.approved), _count('Dispatched', OrderTab.dispatch)]),
+          ),
+          if (store.orders.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 10, left: 4),
+              child: Text(
+                '$_units units ordered  ·  last order ${day(store.orders.first['createdAt'])}',
+                style: const TextStyle(color: Colors.white70, fontSize: 12.5),
+              ),
+            ),
+        ]),
+      );
+}
+
+class OrderCard extends StatelessWidget {
+  const OrderCard({super.key, required this.order, required this.store});
+
+  final Json order;
+  final OrderStore store;
+
+  @override
+  Widget build(BuildContext context) {
+    final items = order['itemCount'] ?? 0;
+    return Tile(
+      onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => OrderScreen(store: store, order: order))),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Expanded(child: Text('${order['requestNo']}', style: const TextStyle(color: Palette.ink, fontWeight: FontWeight.w800, fontSize: 15.5))),
+          Pill(orderStatus(order['status'])),
+        ]),
+        const SizedBox(height: 8),
+        Text('${day(order['createdAt'])}  ·  $items ${items == 1 ? 'product' : 'products'}  ·  ${order['totalQuantity'] ?? 0} ${order['totalQuantity'] == 1 ? 'unit' : 'units'}', style: const TextStyle(color: Palette.muted, fontSize: 13)),
+        const SizedBox(height: 10),
+        Tracker(Track.of(order)),
+        const SizedBox(height: 12),
+        _PaymentLine(order),
+      ]),
+    );
+  }
+}
+
+/// Whether the company has accepted the money for this order.
+class _PaymentLine extends StatelessWidget {
+  const _PaymentLine(this.order);
+
+  final Json order;
+
+  @override
+  Widget build(BuildContext context) {
+    final closed = order['status'] == 'rejected' || order['status'] == 'cancelled';
+    final (icon, text, color) = switch (order['paymentStatus']) {
+      _ when closed && order['paymentStatus'] != 'verified' => (Icons.block, 'This order is closed', Palette.muted),
+      'verified' => (Icons.verified, 'Payment verified', Palette.green),
+      'rejected' => (Icons.error, 'Payment rejected', Palette.red),
+      _ => (Icons.schedule, 'Payment not verified yet', Palette.amber),
+    };
+    return Row(children: [
+      Icon(icon, size: 17, color: color),
+      const SizedBox(width: 6),
+      Expanded(child: Text(text, style: TextStyle(color: color, fontSize: 12.5, fontWeight: FontWeight.w700))),
+      const Icon(Icons.chevron_right, color: Palette.muted),
+    ]);
+  }
+}
+
+// ------------------------------------------------------------------ one order
+
+class OrderScreen extends StatefulWidget {
+  const OrderScreen({super.key, required this.store, required this.order});
+
+  final OrderStore store;
+  final Json order;
+
+  @override
+  State<OrderScreen> createState() => _OrderScreenState();
+}
+
+class _OrderScreenState extends State<OrderScreen> {
+  Json? _record;
+  List<Json> _log = [];
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final id = '${widget.order['id']}';
+    try {
+      final record = await widget.store.order(id);
+      final log = await widget.store.history(id);
+      if (mounted) {
+        setState(() {
+          _record = record;
+          _log = log;
+          _error = null;
+        });
+      }
+    } on ApiException catch (e) {
+      if (mounted) setState(() => _error = e.message);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final record = _record;
+    return Scaffold(
+      appBar: AppBar(title: Text('${widget.order['requestNo']}')),
+      body: RefreshIndicator(
+        onRefresh: _load,
+        child: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 32), children: [
+          if (record == null)
+            _error != null
+                ? Message(_error!, icon: Icons.cloud_off, onRetry: _load)
+                : const Padding(padding: EdgeInsets.only(top: 80), child: Center(child: CircularProgressIndicator()))
+          else
+            ..._content(record),
+        ]),
+      ),
+    );
+  }
+
+  List<Widget> _content(Json r) {
+    final payment = r['payment'] is Map ? Json.from(r['payment'] as Map) : null;
+    final bill = Bill.of(r);
+    final items = listOf(r['items']);
+    return [
+      Tile(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Expanded(child: Text('Ordered on ${day(r['createdAt'])}', style: const TextStyle(color: Palette.muted, fontSize: 13))),
+            Pill(orderStatus(r['status'])),
+          ]),
+          const SizedBox(height: 14),
+          _Progress(r),
+          if ('${r['rejectionReason'] ?? ''}'.isNotEmpty) _Note('${r['rejectionReason']}'),
+          Info('Invoice', r['externalInvoiceRef']),
+          Info('Remarks', r['remarks']),
+        ]),
+      ),
+      const Heading('Payment'),
+      Tile(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          if (bill != null) ...[
+            Row(children: [
+              Expanded(child: Text(bill.amount == null ? 'Not paid' : money(bill.amount!), style: const TextStyle(color: Palette.ink, fontSize: 24, fontWeight: FontWeight.w900))),
+              Pill(payStatus(bill.state)),
+            ]),
+            const SizedBox(height: 4),
+            Text(bill.rejected ? 'The company rejected the payment' : bill.state.hint, style: TextStyle(color: bill.rejected ? Palette.red : Palette.muted, fontSize: 12.5)),
+          ] else
+            Text(
+              payment == null ? 'No payment is due for this order.' : 'This order is closed. Ask the company about your payment of ${money((payment['amount'] as num?) ?? 0)}.',
+              style: const TextStyle(color: Palette.muted),
+            ),
+          if (payment != null) ...[
+            const Divider(height: 22, color: Palette.line),
+            Info('Method', words(payment['method']).toUpperCase()),
+            Info('UTR / Ref.', payment['utrRaw']),
+            Info('Paid on', day(payment['paymentDate'])),
+            Info('Checked on', dateTime(payment['reviewedAt'])),
+            if ('${payment['rejectionReason'] ?? ''}'.isNotEmpty) _Note('${payment['rejectionReason']}'),
+          ],
+        ]),
+      ),
+      Heading('Products (${items.length})'),
+      Tile(
+        child: Column(children: [
+          for (final (i, item) in items.indexed) ...[
+            if (i > 0) const Divider(height: 22, color: Palette.line),
+            _Item(item),
+          ],
+        ]),
+      ),
+      if (_log.isNotEmpty) ...[
+        const Heading('History'),
+        Tile(child: Column(children: [for (final entry in _log.reversed) _Entry(entry)])),
+      ],
+    ];
+  }
+}
+
+class _Item extends StatelessWidget {
+  const _Item(this.item);
+
+  final Json item;
+
+  @override
+  Widget build(BuildContext context) {
+    final product = item['productSnapshot'] is Map ? Json.from(item['productSnapshot'] as Map) : <String, dynamic>{};
+    final detail = [product['model'], product['sku']].where((x) => '${x ?? ''}'.isNotEmpty).join(' · ');
+    return Row(children: [
+      Expanded(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('${product['name'] ?? 'Product'}', style: const TextStyle(color: Palette.ink, fontWeight: FontWeight.w700)),
+          if (detail.isNotEmpty) Text(detail, style: const TextStyle(color: Palette.muted, fontSize: 12)),
+        ]),
+      ),
+      Text('× ${item['quantity']}', style: const TextStyle(color: Palette.brand, fontWeight: FontWeight.w900, fontSize: 16)),
+    ]);
+  }
+}
+
+/// Placed → payment verified → approved → dispatched.
+class _Progress extends StatelessWidget {
+  const _Progress(this.order);
+
+  final Json order;
+
+  @override
+  Widget build(BuildContext context) {
+    final status = order['status'];
+    final stopped = status == 'rejected' || status == 'cancelled';
+    final steps = [
+      ('Placed', status != 'draft'),
+      ('Payment', order['paymentStatus'] == 'verified'),
+      ('Approved', status == 'approved' || status == 'processed'),
+      ('Done', status == 'processed' || status == 'delivered'),
+    ];
+    return Row(children: [
+      for (final (label, done) in steps)
+        Expanded(
+          child: Column(children: [
+            Container(height: 5, margin: const EdgeInsets.symmetric(horizontal: 2), decoration: BoxDecoration(color: done ? (stopped ? Palette.muted : Palette.brand) : Palette.line, borderRadius: BorderRadius.circular(8))),
+            const SizedBox(height: 6),
+            Icon(done ? Icons.check_circle : Icons.circle_outlined, size: 18, color: done ? (stopped ? Palette.muted : Palette.brand) : Palette.muted.withValues(alpha: 0.4)),
+            const SizedBox(height: 2),
+            FittedBox(child: Text(label, style: TextStyle(fontSize: 11, color: done ? Palette.ink : Palette.muted, fontWeight: FontWeight.w600))),
+          ]),
+        ),
+    ]);
+  }
+}
+
+class _Note extends StatelessWidget {
+  const _Note(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        width: double.infinity,
+        margin: const EdgeInsets.only(top: 12, bottom: 4),
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(color: Palette.red.withValues(alpha: 0.08), borderRadius: BorderRadius.circular(12)),
+        child: Text('Reason: $text', style: const TextStyle(color: Palette.red, fontSize: 13, fontWeight: FontWeight.w600)),
+      );
+}
+
+class _Entry extends StatelessWidget {
+  const _Entry(this.entry);
+
+  final Json entry;
+
+  @override
+  Widget build(BuildContext context) {
+    final (label, color) = orderStatus(entry['toStatus']);
+    final reason = '${entry['reason'] ?? ''}';
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 7),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Padding(padding: const EdgeInsets.only(top: 3), child: Icon(Icons.circle, size: 11, color: color)),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(entry['toStatus'] == 'under_review' ? 'Under review' : label, style: const TextStyle(color: Palette.ink, fontWeight: FontWeight.w700, fontSize: 13.5)),
+            Text(dateTime(entry['at']), style: const TextStyle(color: Palette.muted, fontSize: 12)),
+            if (reason.isNotEmpty) Text(reason, style: const TextStyle(color: Palette.muted, fontSize: 12)),
+          ]),
+        ),
+      ]),
+    );
+  }
+}

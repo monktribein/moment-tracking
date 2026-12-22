@@ -238,6 +238,7 @@ export function LeadDrawer({
                 </a>
               )}
             </Row>
+            {rooms.totalRooms != null && (
             <Row label="Rooms">
               {rooms.totalRooms !== null && rooms.totalRooms !== undefined
                 ? `${rooms.totalRooms} total` +
@@ -245,7 +246,8 @@ export function LeadDrawer({
                   (rooms.offlineRooms !== null && rooms.offlineRooms !== undefined ? ` · ${rooms.offlineRooms} offline` : "")
                 : ""}
             </Row>
-            <Row label="Room price">{rooms.roomPrice !== null && rooms.roomPrice !== undefined ? fmtMoney(rooms.roomPrice) : ""}</Row>
+            )}
+            {rooms.roomPrice != null && <Row label="Room price">{rooms.roomPrice !== null && rooms.roomPrice !== undefined ? fmtMoney(rooms.roomPrice) : ""}</Row>}
             <Row label="Interest">{lead.interest && <InterestBadge interest={lead.interest} />}</Row>
             <Row label="Meeting">
               {lead.meeting?.requested ? [lead.meeting.time || "Time not set", lead.meeting.mode].filter(Boolean).join(" · ") : "Not requested"}

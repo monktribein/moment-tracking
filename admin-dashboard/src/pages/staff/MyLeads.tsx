@@ -55,7 +55,7 @@ export default function MyLeads({ user }: { user: StaffUser }) {
         subtitle={
           <>
             {roleLabel(user.role)} · {place(user)}.{" "}
-            {isSupervisor ? "Leads of your district: assign them to your field agents." : "Add property leads and assign each one to a field agent of your district."}
+            {isSupervisor ? "Leads of your district: assign them to your field agents." : "Add shop leads and assign each one to a field agent of your district."}
           </>
         }
         actions={
@@ -137,7 +137,7 @@ export default function MyLeads({ user }: { user: StaffUser }) {
               <table className="table">
                 <thead>
                   <tr>
-                    <th>Property</th>
+                    <th>Shop</th>
                     <th>Owner</th>
                     <th>Field agent</th>
                     <th>Visit</th>

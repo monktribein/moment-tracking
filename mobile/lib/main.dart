@@ -73,7 +73,7 @@ class _MovementTrackingAppState extends State<MovementTrackingApp> {
   Widget build(BuildContext context) {
     return MaterialApp(
       navigatorKey: _navigatorKey,
-      title: 'Moment Field Executive Management',
+      title: 'Moment Field',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light,
       home: Consumer<AuthService>(

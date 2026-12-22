@@ -25,7 +25,7 @@ class ProfileScreen extends ConsumerWidget {
             const Divider(height: 24),
             InfoRow('Mobile', u.phone, icon: Icons.phone),
             InfoRow('Email', u.email, icon: Icons.email_outlined),
-            InfoRow('Company', u.companyName, icon: Icons.business),
+            InfoRow('Company', 'Eco Sor', icon: Icons.business),
           ]),
         ),
         EcoCard(
