@@ -213,12 +213,14 @@ class LeadLocation {
   }
 
   String get formattedAddress {
-    final parts = [
-      address,
-      city,
-      district,
-      state,
-    ].where((s) => s.trim().isNotEmpty).toList();
+    // A city that is also the district ("Mathura, Mathura") is shown once.
+    final parts = <String>[];
+    for (final s in [address, city, district, state]) {
+      final t = s.trim();
+      if (t.isEmpty) continue;
+      if (parts.isNotEmpty && parts.last.toLowerCase() == t.toLowerCase()) continue;
+      parts.add(t);
+    }
     return parts.join(', ');
   }
 }
