@@ -1,4 +1,4 @@
-import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:image/image.dart' as img;
@@ -7,102 +7,59 @@ import 'package:intl/intl.dart';
 
 import 'location_service.dart';
 
-/// One shop photo, with the place and time it was taken burned into the picture.
-class ShopPhoto {
-  ShopPhoto({
-    required this.jpeg,
-    required this.latitude,
-    required this.longitude,
-    required this.takenAt,
-    this.accuracy,
-  });
-
-  /// The stamped picture, ready to show and to send.
-  final Uint8List jpeg;
-  final double latitude;
-  final double longitude;
-  final double? accuracy;
-  final DateTime takenAt;
-
-  /// The form the server stores a lead photo in (a string; the dashboard shows it).
-  String get dataUri => 'data:image/jpeg;base64,${base64Encode(jpeg)}';
-
-  String get coordinates =>
-      '${latitude.toStringAsFixed(5)}, ${longitude.toStringAsFixed(5)}';
-}
-
-/// Why a photo could not be taken. The message is meant to be shown as is.
+/// Why a photo could not be stamped. The message is meant to be shown as is.
 class ShopPhotoException implements Exception {
   const ShopPhotoException(this.message);
+
   final String message;
 
   @override
   String toString() => message;
 }
 
-/// Takes a shop photo with the camera and stamps where and when it was taken.
+/// Prints where and when a photo was taken onto the picture itself.
 ///
-/// Only the camera is offered, never the gallery: a picture picked from the
-/// gallery was not taken here, so it could not honestly carry this location.
+/// Only for camera photos: a picture picked from the gallery was not taken
+/// here, so it could not honestly carry this location.
 class ShopPhotoService {
-  /// The server accepts at most this many characters for one photo.
-  static const maxEncodedLength = 1500000;
+  /// Keeps a stamped photo small enough to upload quickly.
+  static const maxBytes = 1500000;
 
-  /// Longest side of the stored picture; a phone photo is far bigger than needed.
+  /// Longest side of the stored picture.
   static const maxSide = 1280;
 
   static final _stampTime = DateFormat('dd MMM yyyy, h:mm a');
 
-  /// Returns null when the agent closes the camera without taking a picture.
-  static Future<ShopPhoto?> capture({ImagePicker? picker}) async {
-    // Ask for the position while the camera is open, so there is no wait after.
-    final located = LocationService.getCurrentLocation().then<LocationResult?>(
-      (l) => l,
-      onError: (Object e) => null,
-    );
-
-    final XFile? shot;
+  /// A stamped copy of [shot].
+  static Future<XFile> stamp(XFile shot) async {
+    final LocationResult where;
     try {
-      shot = await (picker ?? ImagePicker()).pickImage(
-        source: ImageSource.camera,
-        maxWidth: 2000,
-        imageQuality: 85,
-      );
-    } catch (e) {
+      where = await LocationService.getCurrentLocation();
+    } catch (_) {
       throw const ShopPhotoException(
-        'The camera could not be opened. Allow camera access and try again.',
+        'Photo added without the location stamp. Turn on GPS to stamp it.',
       );
     }
-    if (shot == null) return null;
-
-    final where = await located;
-    if (where == null) {
-      throw const ShopPhotoException(
-        'Location is needed to tag the photo. Turn on GPS and take the photo again.',
-      );
-    }
-
-    final takenAt = DateTime.now();
     final lines = [
       'Shop photo',
       '${where.latitude.toStringAsFixed(5)}, ${where.longitude.toStringAsFixed(5)}'
           '${where.accuracy != null ? '  (±${where.accuracy!.round()} m)' : ''}',
-      _stampTime.format(takenAt),
+      _stampTime.format(DateTime.now()),
     ];
     final jpeg = await compute(
       _stampAndShrink,
       _StampJob(await shot.readAsBytes(), lines),
     );
     if (jpeg == null) {
-      throw const ShopPhotoException('That picture could not be read. Try again.');
+      throw const ShopPhotoException(
+        'Photo added without the location stamp.',
+      );
     }
-    return ShopPhoto(
-      jpeg: jpeg,
-      latitude: where.latitude,
-      longitude: where.longitude,
-      accuracy: where.accuracy,
-      takenAt: takenAt,
+    final file = File(
+      '${Directory.systemTemp.path}/shop_${DateTime.now().microsecondsSinceEpoch}.jpg',
     );
+    await file.writeAsBytes(jpeg);
+    return XFile(file.path);
   }
 }
 
@@ -112,8 +69,7 @@ class _StampJob {
   final List<String> lines;
 }
 
-/// Shrinks the picture, draws the stamp along its bottom and re-encodes it small
-/// enough for the server. Runs off the UI thread.
+/// Shrinks the picture, draws the stamp along its bottom and re-encodes it small. Runs off the UI thread.
 /// Public only so the test can call it without a camera.
 @visibleForTesting
 Uint8List? stampAndShrinkForTest(Uint8List bytes, List<String> lines) =>
@@ -155,10 +111,10 @@ Uint8List? _stampAndShrink(_StampJob job) {
     );
   }
 
-  // Lower the quality until it fits what the server accepts (base64 is ~4/3).
+  // Lower the quality until it is small enough.
   for (final quality in [80, 70, 60, 50, 40]) {
     final out = Uint8List.fromList(img.encodeJpg(image, quality: quality));
-    if ((out.length * 4 / 3).ceil() + 30 <= ShopPhotoService.maxEncodedLength) {
+    if (out.length <= ShopPhotoService.maxBytes) {
       return out;
     }
   }

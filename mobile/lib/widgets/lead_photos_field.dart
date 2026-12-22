@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../api/api_service.dart';
+import '../services/shop_photo_service.dart';
 import '../theme/app_theme.dart';
 
 /// Photos taken for a lead. They stay on the phone until [upload] is called.
@@ -69,7 +70,18 @@ class LeadPhotosField extends StatelessWidget {
         maxHeight: 1600,
         imageQuality: 80,
       );
-      if (file != null) photos.add(file);
+      if (file == null) return;
+      if (source != ImageSource.camera) {
+        photos.add(file);
+        return;
+      }
+      // Camera photos carry the place and time on the picture.
+      try {
+        photos.add(await ShopPhotoService.stamp(file));
+      } on ShopPhotoException catch (e) {
+        photos.add(file);
+        messenger.showSnackBar(SnackBar(content: Text(e.message)));
+      }
     } catch (_) {
       messenger.showSnackBar(
         SnackBar(

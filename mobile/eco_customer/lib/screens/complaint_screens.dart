@@ -475,6 +475,17 @@ class ComplaintDetailScreen extends ConsumerWidget {
 
   final String id;
 
+  /// Where the job is, as one of the five steps of the tracker.
+  static int stepOf(Map c) {
+    final status = '${c['status']}';
+    final timeline = (c['timeline'] as List? ?? []).cast<Map>();
+    if (status == 'closed') return 5;
+    if (status == 'resolved') return 4;
+    if (timeline.any((x) => x['type'] == 'engineer_check_in') && status != 'reopened') return 3;
+    if (c['engineerName'] != null || timeline.any((x) => x['type'] == 'assigned')) return 2;
+    return 1;
+  }
+
   String _title(Map t) {
     switch (t['type']) {
       case 'status':
@@ -511,6 +522,8 @@ class ComplaintDetailScreen extends ConsumerWidget {
                 Text(issueCategories[c['category']] ?? words(c['category']), style: const TextStyle(fontWeight: FontWeight.w700)),
                 Text('${words(c['productCategory'])} ${c['model']} · S/N ${c['serialNo']}', style: const TextStyle(color: EcoColors.muted)),
                 Text('Raised ${inDateTime(c['createdAt'])}', style: const TextStyle(color: EcoColors.muted, fontSize: 12)),
+                const SizedBox(height: 16),
+                RequestTracker(complaint: c),
               ]),
             ),
             if (status == 'resolved')
@@ -847,5 +860,35 @@ class _ReviewCardState extends ConsumerState<_ReviewCard> {
         ]),
       ]),
     );
+  }
+}
+
+/// Raised → Assigned → Engineer reached → Resolved → Closed, from the request's own data.
+class RequestTracker extends StatelessWidget {
+  const RequestTracker({super.key, required this.complaint});
+
+  final Map complaint;
+
+  @override
+  Widget build(BuildContext context) {
+    final reopened = '${complaint['status']}' == 'reopened';
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      StatusTracker(
+        current: ComplaintDetailScreen.stepOf(complaint),
+        warn: reopened,
+        steps: const [
+          (label: 'Raised', icon: Icons.edit_note),
+          (label: 'Engineer assigned', icon: Icons.engineering),
+          (label: 'Engineer reached', icon: Icons.location_on),
+          (label: 'Resolved', icon: Icons.build_circle),
+          (label: 'Closed', icon: Icons.verified),
+        ],
+      ),
+      if (reopened)
+        const Padding(
+          padding: EdgeInsets.only(top: 10),
+          child: Text('You reopened this request. We will assign an engineer again.', style: TextStyle(color: EcoColors.red, fontSize: 12, fontWeight: FontWeight.w600)),
+        ),
+    ]);
   }
 }

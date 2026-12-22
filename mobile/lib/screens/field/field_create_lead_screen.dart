@@ -9,7 +9,6 @@ import '../../services/voice_note_service.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/lead_photos_field.dart';
 import 'voice_notes_section.dart';
-import 'shop_photos_card.dart';
 
 class FieldCreateLeadScreen extends StatefulWidget {
   const FieldCreateLeadScreen({super.key});
@@ -33,9 +32,6 @@ class _FieldCreateLeadScreenState extends State<FieldCreateLeadScreen> {
   final _priceController = TextEditingController();
   final _notesController = TextEditingController();
   final _reviewController = TextEditingController();
-
-  /// Shop photos taken here, each stamped with where and when.
-  final _shopPhotos = ShopPhotos();
 
   /// The areas of the PIN typed, and the address text filled in from it.
   List<PincodePlace> _places = [];
@@ -83,9 +79,8 @@ class _FieldCreateLeadScreenState extends State<FieldCreateLeadScreen> {
     _roomsController.dispose();
     _priceController.dispose();
     _notesController.dispose();
-    _reviewController.dispose();
-    _shopPhotos.dispose();
     _photos.dispose();
+    _reviewController.dispose();
     super.dispose();
   }
 
@@ -101,7 +96,7 @@ class _FieldCreateLeadScreenState extends State<FieldCreateLeadScreen> {
       });
       if (mounted) {
         ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('Shop location saved.')));
+            .showSnackBar(const SnackBar(content: Text('Shop location saved.')));
       }
     } catch (e) {
       if (mounted) {
@@ -115,18 +110,6 @@ class _FieldCreateLeadScreenState extends State<FieldCreateLeadScreen> {
     } finally {
       if (mounted) setState(() => _detectingGps = false);
     }
-  }
-
-  String get _review => _reviewController.text.trim();
-
-  /// A rating and a real comment: both are needed before the lead can be saved.
-  bool get _reviewDone => _rating > 0 && _review.length >= _minReviewChars;
-
-  /// The review travels in the lead's notes, ahead of the agent's own notes.
-  String _notesWithReview() {
-    final notes = _notesController.text.trim();
-    final review = 'Customer review: $_rating/5 - $_review';
-    return notes.isEmpty ? review : '$review\n\n$notes';
   }
 
   void _fillPlace(PincodePlace place) {
@@ -183,6 +166,18 @@ class _FieldCreateLeadScreenState extends State<FieldCreateLeadScreen> {
     return address.isEmpty ? pin : '$address - $pin';
   }
 
+  String get _review => _reviewController.text.trim();
+
+  /// A rating and a real comment: both are needed before the lead can be saved.
+  bool get _reviewDone => _rating > 0 && _review.length >= _minReviewChars;
+
+  /// The review travels in the lead's notes, ahead of the agent's own notes.
+  String _notesWithReview() {
+    final notes = _notesController.text.trim();
+    final review = 'Customer review: $_rating/5 - $_review';
+    return notes.isEmpty ? review : '$review\n\n$notes';
+  }
+
   Future<void> _handleSubmit() async {
     if (!_formKey.currentState!.validate()) return;
 
@@ -198,12 +193,6 @@ class _FieldCreateLeadScreenState extends State<FieldCreateLeadScreen> {
         const SnackBar(
           content: Text('Customer review is required before you can submit.'),
         ),
-      );
-      return;
-    }
-    if (_shopPhotos.busy) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text("Wait for the photo to finish.")),
       );
       return;
     }
@@ -241,7 +230,6 @@ class _FieldCreateLeadScreenState extends State<FieldCreateLeadScreen> {
       },
       'interest': _interest,
       'notes': _notesWithReview(),
-      if (_shopPhotos.photos.isNotEmpty) 'images': _shopPhotos.dataUris,
     };
 
     try {
@@ -511,14 +499,11 @@ class _FieldCreateLeadScreenState extends State<FieldCreateLeadScreen> {
               ),
               const SizedBox(height: 20),
 
-              LeadPhotosField(photos: _photos, title: 'Photos'),
+              LeadPhotosField(photos: _photos, title: 'Shop Photos'),
               const SizedBox(height: 20),
 
               VoiceNotesSection(pending: _voiceNotes),
               const SizedBox(height: 20),
-
-              ShopPhotosCard(controller: _shopPhotos),
-              const SizedBox(height: 16),
 
               _CustomerReviewCard(
                 rating: _rating,

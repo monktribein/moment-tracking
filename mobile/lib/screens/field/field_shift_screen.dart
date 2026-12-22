@@ -10,6 +10,7 @@ import '../../services/tracking_service.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/app_logo.dart';
 import 'field_create_lead_screen.dart';
+import 'field_route_screen.dart';
 import 'travel_allowance_card.dart';
 
 class FieldShiftScreen extends StatefulWidget {
@@ -482,6 +483,27 @@ class _FieldShiftScreenState extends State<FieldShiftScreen> {
                         ),
                         trailing: const Icon(Icons.arrow_forward_ios, size: 16),
                         onTap: widget.onNavigateToLeads,
+                      ),
+                      const Divider(height: 16),
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: const CircleAvatar(
+                          backgroundColor: AppColors.primaryLight,
+                          child: Icon(Icons.route, color: AppColors.primary),
+                        ),
+                        title: const Text(
+                          'My Route',
+                          style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+                        ),
+                        subtitle: const Text(
+                          'Your path, stops and distance for any day',
+                          style: TextStyle(fontSize: 12),
+                        ),
+                        trailing: const Icon(Icons.arrow_forward_ios, size: 16),
+                        onTap: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(builder: (_) => const FieldRouteScreen()),
+                        ),
                       ),
                       const Divider(height: 16),
                       ListTile(

@@ -10,6 +10,8 @@ import 'screens/leave_screen.dart';
 import 'screens/profile_screen.dart';
 import 'screens/sales/distributors_screen.dart';
 import 'screens/sales/followups_screen.dart';
+import 'screens/logistics/shipments_screen.dart';
+import 'screens/payslips_screen.dart';
 import 'screens/sales/purchase_screens.dart';
 import 'screens/sales/visits_screens.dart';
 import 'screens/support/ticket_screens.dart';
@@ -31,6 +33,8 @@ List<({String path, String label, IconData icon})> navFor(String role, List<Stri
         if (modules.contains('orders')) (path: '/requests', label: 'Orders', icon: Icons.shopping_cart_outlined),
         profile,
       ];
+    case 'logistics':
+      return [home, if (modules.contains('orders')) (path: '/shipments', label: 'Shipments', icon: Icons.local_shipping_outlined), if (hr) attendance, profile];
     case 'field_support':
       return [home, if (modules.contains('service')) (path: '/tickets', label: 'Tickets', icon: Icons.confirmation_number_outlined), if (hr) attendance, profile];
     default:
@@ -75,11 +79,13 @@ final routerProvider = Provider<GoRouter>((ref) {
           GoRoute(path: '/visits', builder: (_, __) => const VisitsScreen()),
           GoRoute(path: '/requests', builder: (_, __) => const RequestsScreen()),
           GoRoute(path: '/tickets', builder: (_, __) => const TicketsScreen()),
+          GoRoute(path: '/shipments', builder: (_, __) => const ShipmentsScreen()),
           GoRoute(path: '/notifications', builder: (_, __) => const NotificationsScreen()),
         ],
       ),
       GoRoute(path: '/expenses', builder: (_, __) => const ExpensesScreen()),
       GoRoute(path: '/expenses/new', builder: (_, __) => const NewExpenseScreen()),
+      GoRoute(path: '/payslips', builder: (_, __) => const PayslipsScreen()),
       GoRoute(path: '/leaves', builder: (_, __) => const LeaveScreen()),
       GoRoute(path: '/leaves/new', builder: (_, __) => const NewLeaveScreen()),
       GoRoute(path: '/alerts', builder: (_, __) => const NotificationsScreen()),
@@ -91,6 +97,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/requests/:id/correct', builder: (_, s) => NewRequestScreen(correctId: s.pathParameters['id'])),
       GoRoute(path: '/requests/:id/done', builder: (_, s) => RequestDoneScreen(id: s.pathParameters['id']!)),
       GoRoute(path: '/tickets/:id', builder: (_, s) => TicketDetailScreen(id: s.pathParameters['id']!)),
+      GoRoute(path: '/shipments/:id', builder: (_, s) => ShipmentDetailScreen(id: s.pathParameters['id']!)),
       GoRoute(path: '/tickets-done', builder: (_, __) => const TicketsScreen(completed: true)),
     ],
   );

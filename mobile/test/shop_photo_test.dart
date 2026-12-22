@@ -18,19 +18,12 @@ Uint8List photo(int w, int h) {
 void main() {
   const lines = ['Shop photo', '27.49240, 77.67370  (±8 m)', '19 Dec 2026, 3:42 PM'];
 
-  test('a big phone photo is shrunk and fits what the server accepts', () {
+  test('a big phone photo is shrunk to a small upload', () {
     final out = stampAndShrinkForTest(photo(2600, 1800), lines)!;
     final decoded = img.decodeJpg(out)!;
     expect(decoded.width, lessThanOrEqualTo(ShopPhotoService.maxSide));
     expect(decoded.height, lessThanOrEqualTo(ShopPhotoService.maxSide));
-    final encoded = ShopPhoto(
-      jpeg: out,
-      latitude: 27.4924,
-      longitude: 77.6737,
-      takenAt: DateTime(2026, 12, 19, 15, 42),
-    ).dataUri;
-    expect(encoded.startsWith('data:image/jpeg;base64,'), isTrue);
-    expect(encoded.length, lessThanOrEqualTo(ShopPhotoService.maxEncodedLength));
+    expect(out.length, lessThanOrEqualTo(ShopPhotoService.maxBytes));
   });
 
   test('the stamp darkens the bottom of the picture', () {
@@ -53,10 +46,5 @@ void main() {
 
   test('something that is not a picture is refused, not a crash', () {
     expect(stampAndShrinkForTest(Uint8List.fromList([1, 2, 3]), lines), isNull);
-  });
-
-  test('coordinates are shown to five decimals', () {
-    final p = ShopPhoto(jpeg: Uint8List(1), latitude: 27.4924, longitude: 77.6737, takenAt: DateTime(2026));
-    expect(p.coordinates, '27.49240, 77.67370');
   });
 }

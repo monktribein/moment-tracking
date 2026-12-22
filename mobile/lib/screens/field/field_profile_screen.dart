@@ -473,59 +473,6 @@ class _FieldProfileScreenState extends State<FieldProfileScreen> {
 
                     const SizedBox(height: 16),
 
-                    // ── Server & App Connectivity Card ───────────────────────
-                    Card(
-                      child: Padding(
-                        padding: const EdgeInsets.all(16),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Row(
-                              children: [
-                                Icon(
-                                  Icons.cloud_done,
-                                  size: 20,
-                                  color: AppColors.success,
-                                ),
-                                SizedBox(width: 8),
-                                Text(
-                                  'System & Server Status',
-                                  style: TextStyle(
-                                    fontSize: 15,
-                                    fontWeight: FontWeight.w700,
-                                    color: AppColors.text,
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const Divider(height: 24),
-                            _buildInfoRow(
-                              label: 'Backend Server',
-                              value: 'Render Cloud (Active)',
-                              icon: Icons.cloud,
-                            ),
-                            _buildInfoRow(
-                              label: 'Server URL',
-                              value: 'moment-tracking.onrender.com/api',
-                              icon: Icons.link,
-                            ),
-                            _buildInfoRow(
-                              label: 'GPS Tracking',
-                              value: 'Satellite + Network (High Accuracy)',
-                              icon: Icons.my_location,
-                            ),
-                            _buildInfoRow(
-                              label: 'Application Build',
-                              value: 'v1.0.0 (Flutter Production)',
-                              icon: Icons.smartphone,
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-
-                    const SizedBox(height: 24),
-
                     // ── Sign Out Button ──────────────────────────────────────
                     SizedBox(
                       width: double.infinity,

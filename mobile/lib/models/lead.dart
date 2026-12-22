@@ -115,6 +115,8 @@ class Lead {
     );
   }
 
+  bool get isCompleted => completion != null;
+
   /// A lead nobody has acted on for this long moves to the Support Manager.
   static const escalationAfter = Duration(days: 2);
 
@@ -127,11 +129,12 @@ class Lead {
   Duration get age => DateTime.now().difference(capturedAt);
 
   /// Still pending after [escalationAfter]: the Support Manager takes it over.
-  bool get escalationDue => isPending && age >= escalationAfter;
+  bool get escalationDue =>
+      isPending && !isCompleted && age >= escalationAfter;
 
   /// Time left before it is escalated; null once it is due or no longer pending.
   Duration? get escalatesIn {
-    if (!isPending || escalationDue) return null;
+    if (!isPending || isCompleted || escalationDue) return null;
     return escalationAfter - age;
   }
 
@@ -140,7 +143,6 @@ class Lead {
     final left = escalatesIn;
     return left != null && left <= escalationWarning;
   }
-  bool get isCompleted => completion != null;
 
   bool get isToday {
     final now = DateTime.now();
@@ -211,12 +213,14 @@ class LeadLocation {
   }
 
   String get formattedAddress {
-    final parts = [
-      address,
-      city,
-      district,
-      state,
-    ].where((s) => s.trim().isNotEmpty).toList();
+    // A city that is also the district ("Mathura, Mathura") is shown once.
+    final parts = <String>[];
+    for (final s in [address, city, district, state]) {
+      final t = s.trim();
+      if (t.isEmpty) continue;
+      if (parts.isNotEmpty && parts.last.toLowerCase() == t.toLowerCase()) continue;
+      parts.add(t);
+    }
     return parts.join(', ');
   }
 }
