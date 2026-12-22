@@ -1,6 +1,7 @@
 import '../models/app_notification.dart';
 import '../models/lead.dart';
 import '../models/tracking.dart';
+import '../models/route_day.dart';
 import 'api_client.dart';
 
 /// Backend calls made by the field staff app.
@@ -133,6 +134,15 @@ class ApiService {
       '/lead-collection/agent/tracking/consent',
       body: {'granted': true},
     );
+  }
+
+  /// The signed-in agent's own route for one day (today when [date] is null).
+  Future<RouteDay> fieldRouteDay([String? date]) async {
+    final res = await client.get(
+      '/lead-collection/agent/tracking/day',
+      query: date == null ? null : {'date': date},
+    );
+    return RouteDay.fromJson(res as Map<String, dynamic>);
   }
 
   /// Uploads up to 100 route points recorded during the shift.

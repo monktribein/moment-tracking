@@ -31,6 +31,8 @@ class HomeScreen extends ConsumerWidget {
     final sales = (user.role == 'field_sales' || user.role == 'tele_sales') && user.hasModule('sales');
     final support = user.role == 'field_support' && user.hasModule('service');
     final logistics = user.role == 'logistics' && orders;
+    final salesBoss = user.role == 'sales_manager' && user.hasModule('sales');
+    final supportBoss = user.role == 'support_manager' && user.hasModule('service');
 
     Future<Map<String, dynamic>> load() async {
       final out = <String, dynamic>{};
@@ -44,6 +46,8 @@ class HomeScreen extends ConsumerWidget {
         out['tickets'] = {'all': all.total, 'progress': progress.total, 'today': today.total, 'done': done.total};
       }
       if (logistics) out['ship'] = await api.get('/v1/logistics/summary');
+      if (salesBoss) out['boss'] = await api.get('/v1/dashboard/sales-manager');
+      if (supportBoss) out['boss'] = await api.get('/v1/dashboard/support-manager');
       final notes = await api.page('/v1/notifications', query: {'limit': 1});
       out['unread'] = notes.extra['unread'] ?? 0;
       return out;
@@ -58,6 +62,7 @@ class HomeScreen extends ConsumerWidget {
             final dash = (d['dash'] as Map?) ?? {};
             final t = (d['tickets'] as Map?) ?? {};
             final ship = (d['ship'] as Map?) ?? {};
+            final boss = (d['boss'] as Map?) ?? {};
             return ListView(children: [
               GreetingHeader(
                 name: user.name,
@@ -85,6 +90,29 @@ class HomeScreen extends ConsumerWidget {
                       StatTile(label: 'Overdue', value: '${ship['overdue'] ?? 0}', icon: Icons.warning_amber_rounded, color: EcoColors.red, onTap: () => context.go('/shipments')),
                       StatTile(label: 'Delivered today', value: '${ship['deliveredToday'] ?? 0}', icon: Icons.verified_outlined, color: EcoColors.green, onTap: () => context.go('/shipments')),
                     ]),
+                  if (salesBoss) ...[
+                    GridView.count(crossAxisCount: 2, shrinkWrap: true, physics: const NeverScrollableScrollPhysics(), childAspectRatio: 1.8, mainAxisSpacing: 4, crossAxisSpacing: 8, children: [
+                      StatTile(label: "Today's visits", value: '${boss['visitsToday'] ?? 0}', icon: Icons.location_on_outlined, color: EcoColors.green),
+                      StatTile(label: 'Overdue follow-ups', value: '${boss['overdueFollowups'] ?? 0}', icon: Icons.warning_amber_rounded, color: EcoColors.red),
+                      StatTile(label: 'Orders to review', value: '${boss['purchaseRequestsToReview'] ?? 0}', icon: Icons.receipt_long_outlined, color: EcoColors.orange),
+                      StatTile(label: 'Calls (7 days)', value: '${boss['callsLast7Days'] ?? 0}', icon: Icons.call_outlined, color: EcoColors.blue),
+                    ]),
+                    _TeamBoard(title: 'My sales team', rows: [
+                      for (final m in (boss['team'] as List? ?? const []).whereType<Map>())
+                        (name: '${m['name'] ?? ''}', line: '${m['distributors'] ?? 0} distributors · ${m['visitsLast7Days'] ?? 0} visits this week', alert: (m['overdueFollowups'] as num? ?? 0) > 0 ? '${m['overdueFollowups']} overdue' : null),
+                    ]),
+                  ],
+                  if (supportBoss) ...[
+                    GridView.count(crossAxisCount: 2, shrinkWrap: true, physics: const NeverScrollableScrollPhysics(), childAspectRatio: 1.8, mainAxisSpacing: 4, crossAxisSpacing: 8, children: [
+                      StatTile(label: 'Waiting for an engineer', value: '${boss['awaitingAssignment'] ?? 0}', icon: Icons.assignment_late_outlined, color: EcoColors.orange),
+                      StatTile(label: 'Reopened', value: '${boss['reopenedEver'] ?? 0}', icon: Icons.replay, color: EcoColors.red),
+                      StatTile(label: 'Closed (7 days)', value: '${boss['closedLast7Days'] ?? 0}', icon: Icons.check_circle_outline, color: EcoColors.green),
+                    ]),
+                    _TeamBoard(title: 'My engineers', rows: [
+                      for (final m in (boss['engineers'] as List? ?? const []).whereType<Map>())
+                        (name: '${m['name'] ?? ''}', line: '${m['activeJobs'] ?? 0} active jobs · ${m['reportsLast30Days'] ?? 0} reports in 30 days', alert: null),
+                    ]),
+                  ],
                   if (support)
                     GridView.count(crossAxisCount: 2, shrinkWrap: true, physics: const NeverScrollableScrollPhysics(), childAspectRatio: 1.8, mainAxisSpacing: 4, crossAxisSpacing: 8, children: [
                       StatTile(label: 'Assigned', value: '${t['all'] ?? 0}', icon: Icons.assignment_outlined, color: EcoColors.blue, onTap: () => context.go('/tickets')),
@@ -131,6 +159,36 @@ class HomeScreen extends ConsumerWidget {
           },
         ),
       ),
+    );
+  }
+}
+
+/// A manager's people with one line of figures each.
+class _TeamBoard extends StatelessWidget {
+  const _TeamBoard({required this.title, required this.rows});
+
+  final String title;
+  final List<({String name, String line, String? alert})> rows;
+
+  @override
+  Widget build(BuildContext context) {
+    if (rows.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: 8, bottom: 6),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+        const SizedBox(height: 8),
+        for (final r in rows)
+          Card(
+            margin: const EdgeInsets.only(bottom: 8),
+            child: ListTile(
+              leading: CircleAvatar(child: Text(r.name.isEmpty ? '?' : r.name[0].toUpperCase())),
+              title: Text(r.name, style: const TextStyle(fontWeight: FontWeight.w700)),
+              subtitle: Text(r.line),
+              trailing: r.alert == null ? null : Text(r.alert!, style: const TextStyle(color: EcoColors.red, fontWeight: FontWeight.w700, fontSize: 12)),
+            ),
+          ),
+      ]),
     );
   }
 }

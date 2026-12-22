@@ -45,6 +45,8 @@ dependencies:
   flutter_local_notifications: ^19.0.0
   image_picker: ^1.2.4
   image: ^4.13.1
+  flutter_map: ^8.4.0
+  latlong2: ^0.10.1
 
 dev_dependencies:
   flutter_test:
