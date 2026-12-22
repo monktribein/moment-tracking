@@ -134,30 +134,75 @@ class _TodayCard extends StatelessWidget {
     final checkIn = today?['checkInTime'];
     final checkOut = today?['checkOutTime'];
     final checkedIn = today?['checkedIn'] == true;
+    final done = checkedIn && checkOut != null;
     return EcoCard(
       onTap: onTap,
-      child: Row(children: [
-        Icon(checkedIn ? Icons.check_circle : Icons.login_rounded, color: checkedIn ? EcoColors.green : EcoColors.orange, size: 34),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(checkedIn ? (checkOut != null ? 'Checked out' : 'Checked in') : 'Not checked in yet', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
-            Text(checkedIn ? 'In: ${inTime(checkIn)}${checkOut != null ? '   Out: ${inTime(checkOut)}' : ''}' : 'Tap to mark attendance', style: const TextStyle(color: EcoColors.muted)),
-            if (checkedIn && checkOut == null)
-              ListenableBuilder(
-                listenable: tracker,
-                builder: (context, _) {
-                  final ok = tracker.isRecording && tracker.problem == null;
-                  return Text(
-                    ok ? 'Route recording on' : 'Route recording paused: open Attendance',
-                    style: TextStyle(color: ok ? EcoColors.green : EcoColors.amber, fontSize: 12, fontWeight: FontWeight.w600),
-                  );
-                },
-              ),
-          ]),
-        ),
-        const Icon(Icons.chevron_right),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          const Icon(Icons.today_rounded, size: 18, color: EcoColors.muted),
+          const SizedBox(width: 6),
+          const Text("Today's attendance", style: TextStyle(fontWeight: FontWeight.w700, color: EcoColors.muted)),
+          const Spacer(),
+          StatusChip(done ? 'checked_out' : (checkedIn ? 'checked_in' : 'pending'), label: done ? 'Checked out' : (checkedIn ? 'Checked in' : 'Not checked in')),
+        ]),
+        const SizedBox(height: 14),
+        Row(children: [
+          Expanded(child: _PunchTime(label: 'Check-in', time: checkedIn ? inTime(checkIn) : '--:--', icon: Icons.login_rounded, color: EcoColors.green)),
+          Container(width: 1, height: 40, color: EcoColors.border),
+          Expanded(child: _PunchTime(label: 'Check-out', time: checkOut != null ? inTime(checkOut) : '--:--', icon: Icons.logout_rounded, color: EcoColors.orange)),
+        ]),
+        if (checkedIn && checkOut == null)
+          Padding(
+            padding: const EdgeInsets.only(top: 10),
+            child: ListenableBuilder(
+              listenable: tracker,
+              builder: (context, _) {
+                final ok = tracker.isRecording && tracker.problem == null;
+                return Row(children: [
+                  Icon(ok ? Icons.route : Icons.warning_amber_rounded, size: 16, color: ok ? EcoColors.green : EcoColors.amber),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      ok ? 'Route recording on' : 'Route recording paused: open Attendance',
+                      style: TextStyle(color: ok ? EcoColors.green : EcoColors.amber, fontSize: 12, fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                ]);
+              },
+            ),
+          ),
+        if (!done) ...[
+          const SizedBox(height: 12),
+          SizedBox(
+            height: 44,
+            child: ElevatedButton.icon(
+              onPressed: onTap,
+              style: ElevatedButton.styleFrom(minimumSize: const Size.fromHeight(44)),
+              icon: Icon(checkedIn ? Icons.logout_rounded : Icons.login_rounded, size: 20),
+              label: Text(checkedIn ? 'Go to check-out' : 'Go to check-in'),
+            ),
+          ),
+        ],
       ]),
     );
   }
+}
+
+class _PunchTime extends StatelessWidget {
+  const _PunchTime({required this.label, required this.time, required this.icon, required this.color});
+
+  final String label;
+  final String time;
+  final IconData icon;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+        Icon(icon, color: color, size: 22),
+        const SizedBox(width: 8),
+        Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(label, style: const TextStyle(color: EcoColors.muted, fontSize: 12)),
+          Text(time, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 17)),
+        ]),
+      ]);
 }

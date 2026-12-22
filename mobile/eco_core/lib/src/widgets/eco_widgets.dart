@@ -429,3 +429,53 @@ class StarRating extends StatelessWidget {
     );
   }
 }
+
+/// One step of a [StatusTracker].
+typedef TrackerStep = ({String label, IconData icon});
+
+/// A horizontal progress tracker (Raised → Assigned → Reached → Resolved).
+/// Steps before [current] are done (green), [current] is highlighted, the rest are grey.
+/// With [warn] the current step shows in red (for example a reopened request).
+class StatusTracker extends StatelessWidget {
+  const StatusTracker({super.key, required this.steps, required this.current, this.warn = false});
+
+  final List<TrackerStep> steps;
+
+  /// Index of the step in progress; `steps.length` means every step is done.
+  final int current;
+  final bool warn;
+
+  @override
+  Widget build(BuildContext context) {
+    Color colorOf(int i) => i < current ? EcoColors.green : (i == current ? (warn ? EcoColors.red : EcoColors.orange) : EcoColors.border);
+    return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      for (var i = 0; i < steps.length; i++) ...[
+        Expanded(
+          child: Column(children: [
+            Row(children: [
+              Expanded(child: Container(height: 3, color: i == 0 ? Colors.transparent : (i <= current ? EcoColors.green : EcoColors.border))),
+              Container(
+                width: 34,
+                height: 34,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: i <= current && i < steps.length ? colorOf(i).withValues(alpha: i == current ? 0.16 : 1) : Colors.white,
+                  border: Border.all(color: colorOf(i), width: 2),
+                ),
+                child: Icon(i < current ? Icons.check : steps[i].icon, size: 18, color: i < current ? Colors.white : (i == current ? colorOf(i) : EcoColors.muted)),
+              ),
+              Expanded(child: Container(height: 3, color: i == steps.length - 1 ? Colors.transparent : (i < current ? EcoColors.green : EcoColors.border))),
+            ]),
+            const SizedBox(height: 6),
+            Text(
+              steps[i].label,
+              textAlign: TextAlign.center,
+              maxLines: 2,
+              style: TextStyle(fontSize: 11, height: 1.2, fontWeight: i == current ? FontWeight.w800 : FontWeight.w600, color: i <= current ? EcoColors.text : EcoColors.muted),
+            ),
+          ]),
+        ),
+      ],
+    ]);
+  }
+}
