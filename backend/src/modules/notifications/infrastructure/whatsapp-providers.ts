@@ -6,6 +6,8 @@ export interface WhatsAppEnv {
   apiUrl: string;
   apiKey: string;
   phoneNumberId: string;
+  /** AK Nexus Instance ID. */
+  instanceId: string;
   sender: string;
   appName: string;
   timeoutMs: number;
@@ -16,6 +18,7 @@ export const whatsappEnv = (env: NodeJS.ProcessEnv = process.env): WhatsAppEnv =
   apiUrl: env.WHATSAPP_API_URL ?? "",
   apiKey: env.WHATSAPP_API_KEY ?? "",
   phoneNumberId: env.WHATSAPP_PHONE_NUMBER_ID ?? "",
+  instanceId: (env.WHATSAPP_INSTANCE_ID ?? "").trim(),
   sender: env.WHATSAPP_SENDER ?? "",
   appName: env.WHATSAPP_APP_NAME ?? "",
   timeoutMs: Number(env.WHATSAPP_TIMEOUT_MS) > 0 ? Number(env.WHATSAPP_TIMEOUT_MS) : 10_000,
@@ -131,22 +134,69 @@ export class GupshupProvider implements WhatsAppProvider {
 }
 
 /**
- * AK Nexus: NOT CONNECTED YET. Everything around it is ready (templates, log, retries, OTP); only this
- * one request is missing, because it needs the provider's API document. To connect it, replace the
- * return below with their "send template" call:
- *
- *   const r = await post(this.env.apiUrl, { method: "POST", headers: ..., body: ... }, this.env.timeoutMs);
- *   return r.status >= 200 && r.status < 300 ? { ok: true, providerMsgId: ... } : { ok: false, error: ... };
- *
- * (in a try/catch returning failure(error), like the others). To send: m.to (919876543210),
- * m.template, m.language, and as the template's variables m.otp ? [m.otp] : m.params.
- * Until then every message is recorded as failed, never as sent.
+ * The words of each WhatsApp message for providers that send plain text (AK Nexus), by template name.
+ * The {{n}} variables are the same, in the same order, as the approved templates of the other providers.
+ * A template renamed with WHATSAPP_TEMPLATE_<EVENT> falls back to its variables on separate lines.
+ */
+export const TEXT_MESSAGES: Record<string, string> = {
+  distributor_account_activated: "Hello {{1}}, your distributor account is now active. You can sign in to the app.",
+  request_submitted: "Hello {{1}}, your purchase request {{2}} has been submitted.",
+  request_received: "Hello {{1}}, we have received purchase request {{2}}.",
+  payment_verified: "Hello {{1}}, the payment for request {{2}} has been verified.",
+  payment_rejected: "Hello {{1}}, the payment for request {{2}} was rejected. Reason: {{3}}",
+  correction_required: "Hello {{1}}, request {{2}} needs a correction: {{3}}",
+  request_approved: "Hello {{1}}, your purchase request {{2}} has been approved.",
+  request_rejected: "Hello {{1}}, your purchase request {{2}} was rejected. Reason: {{3}}",
+  request_processed: "Hello {{1}}, your purchase request {{2}} has been processed. Invoice: {{3}}",
+  complaint_registered: "Your complaint {{1}} has been registered. We will update you here.",
+  complaint_status_changed: "Hello {{1}}, your complaint {{2}} is now: {{3}}.",
+  complaint_closed: "Hello {{1}}, your complaint {{2}} has been closed. Thank you.",
+  complaint_rating_request: "Hello {{1}}, the service for complaint {{2}} is done. Please rate it here: {{3}}\nAfter your rating you will receive an OTP. Share it only if you are satisfied.",
+  engineer_assigned: "Hello {{1}}, an engineer has been {{3}} for your complaint {{2}}.",
+  service_otp: "Your OTP to close the service request is {{1}}. Share it with the engineer only if you are satisfied. It is valid for 10 minutes.",
+  registration_otp: "Your registration OTP is {{1}}. It is valid for 10 minutes. Do not share it with anyone.",
+  password_reset_otp: "Your password reset OTP is {{1}}. It is valid for 10 minutes. Do not share it with anyone.",
+};
+
+/** The text for one message: the template's words with its variables filled in. */
+export function messageText(m: Pick<OutboundMessage, "template" | "params" | "otp">): string {
+  const values = m.otp ? [m.otp] : m.params;
+  const words = TEXT_MESSAGES[m.template];
+  if (!words) return values.join("\n");
+  return words.replace(/\{\{(\d+)\}\}/g, (_, n: string) => values[Number(n) - 1] ?? "").replace(/ +([.,:])/g, "$1").trim();
+}
+
+/**
+ * AK Nexus (app.aknexus.in): a number linked like WhatsApp Web, so no Meta templates: each message is
+ * plain text from TEXT_MESSAGES. WHATSAPP_INSTANCE_ID is the Instance ID and WHATSAPP_API_KEY the
+ * Access Token (WhatsApp Hub > Number Details). The token goes in the JSON body, never in the URL.
  */
 export class AknexusProvider implements WhatsAppProvider {
   readonly name = "aknexus";
   constructor(private readonly env: WhatsAppEnv) {}
   async send(m: OutboundMessage): Promise<SendResult> {
-    return { ok: false, error: `AK Nexus is not connected yet (template ${m.template}${this.env.apiKey ? "" : ", WHATSAPP_API_KEY is empty"}): add its API call in whatsapp-providers.ts` };
+    if (!this.env.apiKey || !this.env.instanceId) return { ok: false, error: "AK Nexus: WHATSAPP_INSTANCE_ID or WHATSAPP_API_KEY is empty" };
+    try {
+      const r = await post(
+        this.env.apiUrl || "https://app.aknexus.in/api/send",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Accept: "application/json" },
+          body: JSON.stringify({ number: m.to, type: "text", message: messageText(m), instance_id: this.env.instanceId, access_token: this.env.apiKey }),
+        },
+        this.env.timeoutMs,
+      );
+      const b = r.body && typeof r.body === "object" ? r.body : {};
+      const refused = b.status === false || b.success === false || /^(error|failed|fail)$/i.test(String(b.status ?? ""));
+      if (r.status >= 200 && r.status < 300 && typeof r.body === "object" && !refused) {
+        const id = b.message?.key?.id ?? b.data?.key?.id ?? b.data?.id ?? b.id;
+        return { ok: true, providerMsgId: typeof id === "string" ? id : undefined };
+      }
+      const said = typeof b.message === "string" ? b.message : typeof r.body === "string" ? r.body : "request failed";
+      return { ok: false, error: `AK Nexus ${r.status}: ${said}`.replaceAll(this.env.apiKey, "[token]").slice(0, 300) };
+    } catch (error) {
+      return failure(error);
+    }
   }
 }
 
