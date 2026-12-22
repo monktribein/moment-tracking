@@ -27,7 +27,8 @@ class NotificationService {
     importance: Importance.max,
   );
 
-  final FirebaseMessaging _fcm = FirebaseMessaging.instance;
+  // Lazy, so signing out (and its tests) works without Firebase being started.
+  late final FirebaseMessaging _fcm = FirebaseMessaging.instance;
   final FlutterLocalNotificationsPlugin _local =
       FlutterLocalNotificationsPlugin();
 

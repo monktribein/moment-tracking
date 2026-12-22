@@ -38,7 +38,7 @@ flutter_launcher_icons:
   android: true
   ios: false
   image_path: assets/branding/icon.png
-  adaptive_icon_background: "#1E40AF"
+  adaptive_icon_background: "#FFFFFF"
   adaptive_icon_foreground: assets/branding/icon_foreground.png
 
 # Splash: dart run flutter_native_splash:create
