@@ -39,6 +39,11 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
         isEmpty: (p) => p.items.isEmpty,
         empty: const EmptyView(text: 'No expense claims yet', icon: Icons.receipt_long_outlined),
         builder: (context, p, reload) => ListView(padding: const EdgeInsets.fromLTRB(14, 14, 14, 90), children: [
+          SummaryStrip(items: [
+            for (final s in const [('pending', 'Pending', EcoColors.orange), ('approved', 'Approved', EcoColors.green), ('rejected', 'Rejected', EcoColors.red)])
+              (label: s.$2, value: inr(p.items.where((x) => '${x['status']}' == s.$1).fold<num>(0, (a, x) => a + (((s.$1 == 'approved' ? x['amount'] : (x['claimedAmount'] ?? x['amount'])) as num?) ?? 0))), color: s.$3),
+          ]),
+          const SizedBox(height: 8),
           for (final x in p.items)
             EcoCard(
               child: Row(children: [

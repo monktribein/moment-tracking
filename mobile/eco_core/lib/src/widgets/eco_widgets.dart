@@ -126,7 +126,7 @@ class StatTile extends StatelessWidget {
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(label, style: const TextStyle(color: EcoColors.muted, fontSize: 12)),
-            Text(value, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: EcoColors.text)),
+            FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text(value, maxLines: 1, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: EcoColors.text))),
           ]),
         ),
       ]),
@@ -474,6 +474,34 @@ class StatusTracker extends StatelessWidget {
               style: TextStyle(fontSize: 11, height: 1.2, fontWeight: i == current ? FontWeight.w800 : FontWeight.w600, color: i <= current ? EcoColors.text : EcoColors.muted),
             ),
           ]),
+        ),
+      ],
+    ]);
+  }
+}
+
+
+/// A row of small figures (for example claim totals by status).
+class SummaryStrip extends StatelessWidget {
+  const SummaryStrip({super.key, required this.items});
+
+  final List<({String label, String value, Color color})> items;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(children: [
+      for (var i = 0; i < items.length; i++) ...[
+        if (i > 0) const SizedBox(width: 8),
+        Expanded(
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+            decoration: BoxDecoration(color: items[i].color.withValues(alpha: 0.10), borderRadius: BorderRadius.circular(14)),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(items[i].label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: items[i].color, fontSize: 11.5, fontWeight: FontWeight.w700)),
+              const SizedBox(height: 4),
+              FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text(items[i].value, maxLines: 1, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: EcoColors.text))),
+            ]),
+          ),
         ),
       ],
     ]);

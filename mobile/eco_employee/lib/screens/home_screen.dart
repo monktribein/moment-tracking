@@ -68,14 +68,14 @@ class HomeScreen extends ConsumerWidget {
                 child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                   if (hr) _TodayCard(today: today, tracker: ref.read(routeTrackerProvider), onTap: () => context.go('/attendance')),
                   if (sales)
-                    GridView.count(crossAxisCount: 2, shrinkWrap: true, physics: const NeverScrollableScrollPhysics(), childAspectRatio: 2.3, mainAxisSpacing: 4, crossAxisSpacing: 8, children: [
+                    GridView.count(crossAxisCount: 2, shrinkWrap: true, physics: const NeverScrollableScrollPhysics(), childAspectRatio: 1.8, mainAxisSpacing: 4, crossAxisSpacing: 8, children: [
                       StatTile(label: 'My distributors', value: '${dash['assignedDistributors'] ?? 0}', icon: Icons.groups_outlined, color: EcoColors.blue, onTap: () => context.push('/distributors')),
                       StatTile(label: "Today's visits", value: '${dash['visitsToday'] ?? 0}', icon: Icons.location_on_outlined, color: EcoColors.green, onTap: () => context.go('/visits')),
                       StatTile(label: 'Follow-ups due', value: '${dash['followupsDueToday'] ?? 0}', icon: Icons.event_note_outlined, color: EcoColors.violet, onTap: () => context.push('/followups')),
                       StatTile(label: 'Calls (7 days)', value: '${dash['callsLast7Days'] ?? 0}', icon: Icons.call_outlined, color: EcoColors.orange),
                     ]),
                   if (support)
-                    GridView.count(crossAxisCount: 2, shrinkWrap: true, physics: const NeverScrollableScrollPhysics(), childAspectRatio: 2.3, mainAxisSpacing: 4, crossAxisSpacing: 8, children: [
+                    GridView.count(crossAxisCount: 2, shrinkWrap: true, physics: const NeverScrollableScrollPhysics(), childAspectRatio: 1.8, mainAxisSpacing: 4, crossAxisSpacing: 8, children: [
                       StatTile(label: 'Assigned', value: '${t['all'] ?? 0}', icon: Icons.assignment_outlined, color: EcoColors.blue, onTap: () => context.go('/tickets')),
                       StatTile(label: 'In progress', value: '${t['progress'] ?? 0}', icon: Icons.build_outlined, color: EcoColors.orange, onTap: () => context.go('/tickets')),
                       StatTile(label: 'Today', value: '${t['today'] ?? 0}', icon: Icons.today_outlined, color: EcoColors.violet, onTap: () => context.go('/tickets')),

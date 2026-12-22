@@ -98,11 +98,11 @@ class _AttendanceScreenState extends ConsumerState<AttendanceScreen> {
                   const Icon(Icons.location_on, color: EcoColors.blue),
                 ]),
                 const SizedBox(height: 12),
-                Row(children: [
+                IntrinsicHeight(child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                   Expanded(child: StatTile(label: 'Work hours', value: hoursText(minutes), icon: Icons.schedule, color: EcoColors.blue)),
                   const SizedBox(width: 8),
                   Expanded(child: StatTile(label: 'Check-out', value: checkedOut ? inTime(today?['checkOutTime']) : '—', icon: Icons.logout, color: EcoColors.orange)),
-                ]),
+                ])),
                 const SizedBox(height: 8),
                 if (!checkedIn)
                   ElevatedButton.icon(onPressed: _busy ? null : () => _mark(true), icon: const Icon(Icons.login), label: Text(_busy ? 'Getting location…' : 'Check-in (GPS)'))
