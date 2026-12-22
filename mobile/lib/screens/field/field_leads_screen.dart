@@ -7,6 +7,7 @@ import '../../api/api_service.dart';
 import '../../models/lead.dart';
 import '../../theme/app_theme.dart';
 import 'field_create_lead_screen.dart';
+import 'escalation_notice.dart';
 import 'lead_details_sheet.dart';
 
 class FieldLeadsScreen extends StatefulWidget {
@@ -27,6 +28,12 @@ class _FieldLeadsScreenState extends State<FieldLeadsScreen> {
 
   // Status filters: 'all', 'pending', 'approved', 'converted', 'rejected'
   String _statusFilter = 'all';
+
+  // Leads that sat 2 days with no action and went to the Support Manager.
+  bool _escalatedOnly = false;
+
+  int get _escalatedCount => _allLeads.where((l) => l.escalationDue).length;
+  int get _soonCount => _allLeads.where((l) => l.escalationSoon).length;
 
   final List<String> _statusOptions = [
     'all',
@@ -100,13 +107,20 @@ class _FieldLeadsScreenState extends State<FieldLeadsScreen> {
 
   List<Lead> get _filteredLeads {
     return _allLeads.where((lead) {
-      // 1. Status Filter
-      if (_statusFilter != 'all' && lead.status != _statusFilter) {
-        return false;
+      // 0. Escalated leads ignore the date filter: they are old by definition.
+      if (_escalatedOnly) {
+        if (!lead.escalationDue) return false;
+      } else {
+        // 1. Status Filter
+        if (_statusFilter != 'all' && lead.status != _statusFilter) {
+          return false;
+        }
       }
 
       // 2. Date Filter
-      if (_dateFilter == 'today') {
+      if (_escalatedOnly) {
+        // shown whatever day they were captured
+      } else if (_dateFilter == 'today') {
         if (!lead.isToday) return false;
       } else if (_dateFilter == 'yesterday') {
         if (!lead.isYesterday) return false;
@@ -164,7 +178,7 @@ class _FieldLeadsScreenState extends State<FieldLeadsScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('My Customer Leads'),
+        title: const Text('My Leads'),
         actions: [
           IconButton(
             icon: const Icon(Icons.refresh),
@@ -182,7 +196,7 @@ class _FieldLeadsScreenState extends State<FieldLeadsScreen> {
               controller: _searchController,
               onChanged: (_) => setState(() {}),
               decoration: InputDecoration(
-                hintText: 'Search by property, owner, phone...',
+                hintText: 'Search by shop, owner, phone...',
                 prefixIcon: const Icon(Icons.search, size: 20),
                 suffixIcon: _searchController.text.isNotEmpty
                     ? IconButton(
@@ -245,36 +259,117 @@ class _FieldLeadsScreenState extends State<FieldLeadsScreen> {
             scrollDirection: Axis.horizontal,
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
             child: Row(
-              children: _statusOptions.map((status) {
-                final selected = _statusFilter == status;
-                return Padding(
-                  padding: const EdgeInsets.only(right: 6),
-                  child: FilterChip(
-                    label: Text(
-                      status == 'all'
-                          ? 'All Status'
-                          : status[0].toUpperCase() + status.substring(1),
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: selected
-                            ? FontWeight.w700
-                            : FontWeight.w500,
-                        color: selected ? Colors.white : AppColors.muted,
+              children: [
+                ..._statusOptions.map((status) {
+                  final selected = !_escalatedOnly && _statusFilter == status;
+                  return Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: FilterChip(
+                      label: Text(
+                        status == 'all'
+                            ? 'All Status'
+                            : status[0].toUpperCase() + status.substring(1),
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: selected
+                              ? FontWeight.w700
+                              : FontWeight.w500,
+                          color: selected ? Colors.white : AppColors.muted,
+                        ),
                       ),
+                      selected: selected,
+                      showCheckmark: false,
+                      selectedColor: AppColors.primary,
+                      backgroundColor: Colors.white,
+                      side: BorderSide(
+                        color: selected ? AppColors.primary : AppColors.border,
+                      ),
+                      onSelected: (_) => setState(() {
+                        _escalatedOnly = false;
+                        _statusFilter = status;
+                      }),
                     ),
-                    selected: selected,
-                    showCheckmark: false,
-                    selectedColor: AppColors.primary,
-                    backgroundColor: Colors.white,
-                    side: BorderSide(
-                      color: selected ? AppColors.primary : AppColors.border,
-                    ),
-                    onSelected: (_) => setState(() => _statusFilter = status),
+                  );
+                }),
+                FilterChip(
+                  avatar: Icon(
+                    Icons.support_agent_rounded,
+                    size: 15,
+                    color: _escalatedOnly ? Colors.white : AppColors.danger,
                   ),
-                );
-              }).toList(),
+                  label: Text(
+                    'Escalated ($_escalatedCount)',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: _escalatedOnly ? Colors.white : AppColors.danger,
+                    ),
+                  ),
+                  selected: _escalatedOnly,
+                  showCheckmark: false,
+                  selectedColor: AppColors.danger,
+                  backgroundColor: AppColors.dangerLight,
+                  side: BorderSide(
+                    color: _escalatedOnly
+                        ? AppColors.danger
+                        : AppColors.danger.withValues(alpha: 0.3),
+                  ),
+                  onSelected: (v) => setState(() => _escalatedOnly = v),
+                ),
+              ],
             ),
           ),
+
+          // ── Escalation banner: leads no one has acted on for 2 days ────────
+          if (_escalatedCount > 0 || _soonCount > 0)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 2),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(10),
+                onTap: _escalatedCount > 0
+                    ? () => setState(() => _escalatedOnly = true)
+                    : null,
+                child: Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: _escalatedCount > 0
+                        ? AppColors.dangerLight
+                        : AppColors.warningLight,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.support_agent_rounded,
+                        size: 20,
+                        color: _escalatedCount > 0
+                            ? AppColors.danger
+                            : AppColors.warning,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          [
+                            if (_escalatedCount > 0)
+                              '$_escalatedCount lead${_escalatedCount == 1 ? '' : 's'} had no action for 2 days: now with the Support Manager.',
+                            if (_soonCount > 0)
+                              '$_soonCount will go to the Support Manager within 24 hours. Capture them today.',
+                          ].join('\n'),
+                          style: TextStyle(
+                            fontSize: 12,
+                            height: 1.35,
+                            fontWeight: FontWeight.w600,
+                            color: _escalatedCount > 0
+                                ? AppColors.danger
+                                : AppColors.warning,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
 
           // ── Leads Count Summary ─────────────────────────────────────────────
           Padding(
@@ -337,7 +432,7 @@ class _FieldLeadsScreenState extends State<FieldLeadsScreen> {
         backgroundColor: AppColors.primary,
         foregroundColor: Colors.white,
         icon: const Icon(Icons.add_location_alt),
-        label: const Text('Capture Lead'),
+        label: const Text('Add Lead'),
       ),
     );
   }
@@ -399,7 +494,7 @@ class _FieldLeadsScreenState extends State<FieldLeadsScreen> {
 
   Widget _buildLeadCard(Lead lead) {
     return Card(
-      elevation: 1,
+      elevation: 0,
       child: InkWell(
         borderRadius: BorderRadius.circular(12),
         onTap: () => showLeadDetails(context, lead, onChanged: _fetchLeads),
@@ -420,7 +515,7 @@ class _FieldLeadsScreenState extends State<FieldLeadsScreen> {
                         fontWeight: FontWeight.w700,
                         color: AppColors.text,
                       ),
-                      maxLines: 1,
+                      maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
@@ -448,6 +543,11 @@ class _FieldLeadsScreenState extends State<FieldLeadsScreen> {
                 ],
               ),
               const SizedBox(height: 8),
+
+              if (lead.escalationDue || lead.escalationSoon) ...[
+                EscalationNotice(lead: lead, compact: true),
+                const SizedBox(height: 8),
+              ],
 
               // Owner & Call Action
               Row(
@@ -536,13 +636,12 @@ class _FieldLeadsScreenState extends State<FieldLeadsScreen> {
               const Divider(height: 1),
               const SizedBox(height: 8),
 
-              // Bottom row: Rooms + Time
+              // Bottom row: Interest + Time
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Text(
-                    '${lead.roomInventory.totalRooms ?? 0} Rooms'
-                    '${lead.roomInventory.roomPrice != null ? ' • ₹${lead.roomInventory.roomPrice!.toStringAsFixed(0)}' : ''}',
+                    lead.interest,
                     style: const TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
@@ -576,9 +675,9 @@ class _FieldLeadsScreenState extends State<FieldLeadsScreen> {
             const SizedBox(height: 16),
             Text(
               _dateFilter == 'today'
-                  ? 'No leads captured today'
+                  ? 'No leads added today'
                   : _dateFilter == 'yesterday'
-                  ? 'No leads captured yesterday'
+                  ? 'No leads added yesterday'
                   : _dateFilter == 'tomorrow'
                   ? 'No leads scheduled for tomorrow'
                   : _dateFilter == 'custom'
@@ -592,7 +691,7 @@ class _FieldLeadsScreenState extends State<FieldLeadsScreen> {
             ),
             const SizedBox(height: 6),
             const Text(
-              'Tap "Capture Lead" below to add a new customer property from the field.',
+              'Tap "Add Lead" below to add a new shop or customer from the field.',
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: 13, color: AppColors.muted),
             ),

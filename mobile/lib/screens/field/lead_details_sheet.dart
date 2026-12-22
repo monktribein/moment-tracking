@@ -6,6 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../models/lead.dart';
 import '../../services/auth_service.dart';
 import '../../theme/app_theme.dart';
+import 'escalation_notice.dart';
 import 'field_complete_lead_screen.dart';
 import 'field_update_lead_screen.dart';
 import 'voice_notes_section.dart';
@@ -282,6 +283,10 @@ class _LeadDetailsSheetState extends State<_LeadDetailsSheet> {
               ],
             ),
             const SizedBox(height: 14),
+            if (lead.isPending && !lead.isCompleted) ...[
+              EscalationNotice(lead: lead),
+              const SizedBox(height: 14),
+            ],
             ListTile(
               contentPadding: EdgeInsets.zero,
               leading: const CircleAvatar(
@@ -334,25 +339,6 @@ class _LeadDetailsSheetState extends State<_LeadDetailsSheet> {
                           fontSize: 13,
                           color: AppColors.text,
                         ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            if (lead.roomInventory.totalRooms != null ||
-                lead.roomInventory.roomPrice != null)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 6),
-                child: Row(
-                  children: [
-                    const Icon(Icons.hotel, size: 18, color: AppColors.muted),
-                    const SizedBox(width: 8),
-                    Text(
-                      '${lead.roomInventory.totalRooms ?? 0} Rooms'
-                      '${lead.roomInventory.roomPrice != null ? ' • ₹${lead.roomInventory.roomPrice!.toStringAsFixed(0)} / night' : ''}',
-                      style: const TextStyle(
-                        fontSize: 13,
-                        color: AppColors.text,
                       ),
                     ),
                   ],

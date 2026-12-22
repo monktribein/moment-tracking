@@ -171,7 +171,7 @@ class _NewRequestScreenState extends ConsumerState<NewRequestScreen> {
             ListTile(
               leading: Icon(x['category'] == 'battery' ? Icons.battery_charging_full : Icons.electrical_services, color: EcoColors.blue),
               title: Text('${x['name']}'),
-              subtitle: Text('${x['model']} · ${x['sku']}'),
+              subtitle: Text([x['model'], x['sku']].whereType<Object>().join(' · ')),
               trailing: const Icon(Icons.add_circle, color: EcoColors.blue),
               onTap: () => Navigator.pop(c, x),
             ),
@@ -271,7 +271,7 @@ class _NewRequestScreenState extends ConsumerState<NewRequestScreen> {
                     Expanded(
                       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                         Text('${l.product['name']}', style: const TextStyle(fontWeight: FontWeight.w700)),
-                        Text('${l.product['model']} · ${l.product['sku']}', style: const TextStyle(color: EcoColors.muted, fontSize: 12)),
+                        Text([l.product['model'], l.product['sku']].whereType<Object>().join(' · '), style: const TextStyle(color: EcoColors.muted, fontSize: 12)),
                       ]),
                     ),
                     IconButton(
@@ -394,7 +394,7 @@ class RequestDetailScreen extends ConsumerWidget {
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Row(children: [Expanded(child: Text('${r['requestNo']}', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900))), StatusChip(status)]),
                 Text('${r['distributorName']}', style: const TextStyle(fontWeight: FontWeight.w600)),
-                Text('${inDateTime(r['createdAt'])} · version ${r['version']}', style: const TextStyle(color: EcoColors.muted, fontSize: 12)),
+                Text('${inDateTime(r['createdAt'])}${r['version'] == null ? '' : ' · version ${r['version']}'}', style: const TextStyle(color: EcoColors.muted, fontSize: 12)),
               ]),
             ),
             if (status == 'correction_required') ...[
@@ -422,7 +422,7 @@ class RequestDetailScreen extends ConsumerWidget {
             ),
             const SectionTitle('Items'),
             for (final i in (r['items'] as List? ?? []))
-              ListTile(tileColor: Colors.white, title: Text('${(i['productSnapshot'] as Map?)?['name']}'), subtitle: Text('${(i['productSnapshot'] as Map?)?['model']} · ${(i['productSnapshot'] as Map?)?['sku']}'), trailing: Text('× ${i['quantity']}', style: const TextStyle(fontWeight: FontWeight.w800))),
+              ListTile(tileColor: Colors.white, title: Text('${(i['productSnapshot'] as Map?)?['name']}'), subtitle: Text([(i['productSnapshot'] as Map?)?['model'], (i['productSnapshot'] as Map?)?['sku']].whereType<Object>().join(' · ')), trailing: Text('× ${i['quantity']}', style: const TextStyle(fontWeight: FontWeight.w800))),
             const SectionTitle('Payment'),
             EcoCard(
               child: p == null

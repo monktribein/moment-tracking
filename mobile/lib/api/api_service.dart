@@ -1,5 +1,7 @@
+import '../models/app_notification.dart';
 import '../models/lead.dart';
 import '../models/tracking.dart';
+import '../models/route_day.dart';
 import 'api_client.dart';
 
 /// Backend calls made by the field staff app.
@@ -51,6 +53,33 @@ class ApiService {
       '/lead-collection/agent/device-token',
       body: {'fcmToken': fcmToken},
     );
+  }
+
+  // ── Notification history ────────────────────────────────────────────────────
+
+  /// One page of the signed-in agent's notifications, newest first, with the
+  /// agent's total unread count. [unreadOnly] filters on the server.
+  Future<NotificationPage> fieldGetNotifications({
+    int page = 1,
+    int limit = 20,
+    bool unreadOnly = false,
+  }) async {
+    final res = await client.getEnvelope(
+      '/lead-collection/agent/notifications',
+      query: {'page': page, 'limit': limit, if (unreadOnly) 'unread': true},
+    );
+    if (res is! Map<String, dynamic>) {
+      throw ApiException('Unexpected response from the server');
+    }
+    return NotificationPage.fromEnvelope(res);
+  }
+
+  Future<void> fieldMarkNotificationRead(String id) async {
+    await client.post('/lead-collection/agent/notifications/$id/read');
+  }
+
+  Future<void> fieldMarkAllNotificationsRead() async {
+    await client.post('/lead-collection/agent/notifications/read-all');
   }
 
   // ── Field Agent: Shift & Attendance ─────────────────────────────────────────
@@ -107,6 +136,15 @@ class ApiService {
     );
   }
 
+  /// The signed-in agent's own route for one day (today when [date] is null).
+  Future<RouteDay> fieldRouteDay([String? date]) async {
+    final res = await client.get(
+      '/lead-collection/agent/tracking/day',
+      query: date == null ? null : {'date': date},
+    );
+    return RouteDay.fromJson(res as Map<String, dynamic>);
+  }
+
   /// Uploads up to 100 route points recorded during the shift.
   Future<TrackingUpload> fieldRecordFixes(
     List<Map<String, dynamic>> fixes,
@@ -122,6 +160,15 @@ class ApiService {
 
   Future<Lead> fieldCreateLead(Map<String, dynamic> data) async {
     final res = await client.post('/lead-collection/agent/leads', body: data);
+    return Lead.fromJson(res as Map<String, dynamic>);
+  }
+
+  /// One lead of the signed-in agent. A lead that no longer exists, or is no
+  /// longer visible to the agent (e.g. reassigned), answers 404.
+  Future<Lead> fieldGetLead(String id) async {
+    final res = await client.get(
+      '/lead-collection/agent/leads/${Uri.encodeComponent(id)}',
+    );
     return Lead.fromJson(res as Map<String, dynamic>);
   }
 

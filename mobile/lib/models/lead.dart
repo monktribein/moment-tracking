@@ -80,7 +80,7 @@ class Lead {
   factory Lead.fromJson(Map<String, dynamic> json) {
     return Lead(
       id: json['_id']?.toString() ?? json['id']?.toString() ?? '',
-      name: json['name']?.toString() ?? 'Unnamed Property',
+      name: json['name']?.toString() ?? 'Unnamed Shop',
       location: LeadLocation.fromJson(
         json['location'] as Map<String, dynamic>? ?? {},
       ),
@@ -116,6 +116,33 @@ class Lead {
   }
 
   bool get isCompleted => completion != null;
+
+  /// A lead nobody has acted on for this long moves to the Support Manager.
+  static const escalationAfter = Duration(days: 2);
+
+  /// An escalation within this much time is shown as a warning.
+  static const escalationWarning = Duration(hours: 24);
+
+  bool get isPending => status == 'pending';
+
+  /// How long ago the lead was captured.
+  Duration get age => DateTime.now().difference(capturedAt);
+
+  /// Still pending after [escalationAfter]: the Support Manager takes it over.
+  bool get escalationDue =>
+      isPending && !isCompleted && age >= escalationAfter;
+
+  /// Time left before it is escalated; null once it is due or no longer pending.
+  Duration? get escalatesIn {
+    if (!isPending || isCompleted || escalationDue) return null;
+    return escalationAfter - age;
+  }
+
+  /// Pending and within a day of being escalated.
+  bool get escalationSoon {
+    final left = escalatesIn;
+    return left != null && left <= escalationWarning;
+  }
 
   bool get isToday {
     final now = DateTime.now();
@@ -186,12 +213,14 @@ class LeadLocation {
   }
 
   String get formattedAddress {
-    final parts = [
-      address,
-      city,
-      district,
-      state,
-    ].where((s) => s.trim().isNotEmpty).toList();
+    // A city that is also the district ("Mathura, Mathura") is shown once.
+    final parts = <String>[];
+    for (final s in [address, city, district, state]) {
+      final t = s.trim();
+      if (t.isEmpty) continue;
+      if (parts.isNotEmpty && parts.last.toLowerCase() == t.toLowerCase()) continue;
+      parts.add(t);
+    }
     return parts.join(', ');
   }
 }

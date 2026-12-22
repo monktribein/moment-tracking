@@ -20,7 +20,7 @@ class ContactSupportScreen extends StatelessWidget {
         const Text('Our support team is here to assist you.', textAlign: TextAlign.center, style: TextStyle(color: EcoColors.muted)),
         const SizedBox(height: 24),
         if (phone.isEmpty && whatsapp.isEmpty)
-          const EmptyView(text: 'Support contact is not set up in this build', hint: 'Raise a service request from the home screen instead.', icon: Icons.phone_disabled)
+          const EmptyView(text: 'Phone support is not available right now', hint: 'Raise a service request from the home screen instead.', icon: Icons.phone_disabled)
         else ...[
           if (phone.isNotEmpty) OutlinedButton.icon(onPressed: () => openPhone(phone), icon: const Icon(Icons.call), label: const Text('Call support')),
           const SizedBox(height: 12),
@@ -115,7 +115,7 @@ class _ChangePasswordState extends ConsumerState<_ChangePassword> {
       content: Column(mainAxisSize: MainAxisSize.min, children: [
         TextField(controller: _current, obscureText: true, decoration: const InputDecoration(labelText: 'Current password')),
         const SizedBox(height: 10),
-        TextField(controller: _next, obscureText: true, decoration: const InputDecoration(labelText: 'New password (4 to 6 digits)')),
+        TextField(controller: _next, obscureText: true, decoration: const InputDecoration(labelText: 'New password (4 to 6 characters)')),
       ]),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
@@ -124,7 +124,7 @@ class _ChangePasswordState extends ConsumerState<_ChangePassword> {
               ? null
               : () async {
                   if (_next.text.length < 4 || _next.text.length > 6) {
-                    showSnack(context, 'The new password must be 4 to 6 digits or letters', error: true);
+                    showSnack(context, 'The new password must be 4 to 6 characters', error: true);
                     return;
                   }
                   setState(() => _busy = true);

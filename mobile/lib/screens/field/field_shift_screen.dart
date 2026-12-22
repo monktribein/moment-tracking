@@ -10,6 +10,8 @@ import '../../services/tracking_service.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/app_logo.dart';
 import 'field_create_lead_screen.dart';
+import 'field_route_screen.dart';
+import 'travel_allowance_card.dart';
 
 class FieldShiftScreen extends StatefulWidget {
   final VoidCallback? onNavigateToLeads;
@@ -102,7 +104,7 @@ class _FieldShiftScreenState extends State<FieldShiftScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('Checked In successfully! Shift started.'),
+            content: Text('Checked in. Your shift has started.'),
             backgroundColor: AppColors.success,
           ),
         );
@@ -177,7 +179,7 @@ class _FieldShiftScreenState extends State<FieldShiftScreen> {
           SnackBar(
             content: Text(
               loc != null
-                  ? 'Shift Completed! Checked out successfully.'
+                  ? 'Checked out. Your shift is complete.'
                   : 'Checked out, but your location was not recorded: $locationProblem',
             ),
             backgroundColor: loc != null
@@ -214,12 +216,7 @@ class _FieldShiftScreenState extends State<FieldShiftScreen> {
           children: [
             AppLogo(size: 34),
             SizedBox(width: 10),
-            Flexible(
-              child: Text(
-                'Field Agent Console',
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
+            Flexible(child: Text('My Shift', overflow: TextOverflow.ellipsis)),
           ],
         ),
         actions: [
@@ -251,27 +248,32 @@ class _FieldShiftScreenState extends State<FieldShiftScreen> {
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Hello, ${user?.name ?? 'Field Agent'}',
-                            style: const TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.text,
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Hello, ${user?.name ?? 'Field Agent'}',
+                              style: const TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.text,
+                              ),
                             ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            '${user?.district ?? 'Field'}, ${user?.state ?? 'Duty'}',
-                            style: const TextStyle(
-                              fontSize: 13,
-                              color: AppColors.muted,
+                            const SizedBox(height: 2),
+                            Text(
+                              [user?.district, user?.state]
+                                  .where((v) => v != null && v.isNotEmpty)
+                                  .join(', '),
+                              style: const TextStyle(
+                                fontSize: 13,
+                                color: AppColors.muted,
+                              ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
+                      const SizedBox(width: 8),
                       Container(
                         padding: const EdgeInsets.symmetric(
                           horizontal: 10,
@@ -435,6 +437,14 @@ class _FieldShiftScreenState extends State<FieldShiftScreen> {
               ),
               const SizedBox(height: 16),
 
+              // ── Travel Allowance ───────────────────────────────────────────
+              TravelAllowanceCard(
+                userId: user?.id ?? 'anon',
+                distanceKm: distanceKm,
+                locked: isCheckedOut,
+              ),
+              const SizedBox(height: 16),
+
               // ── Quick Navigation Cards ─────────────────────────────────────
               Card(
                 child: Padding(
@@ -443,7 +453,7 @@ class _FieldShiftScreenState extends State<FieldShiftScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       const Text(
-                        'Quick Management',
+                        'Quick Links',
                         style: TextStyle(
                           fontSize: 14,
                           fontWeight: FontWeight.w700,
@@ -461,14 +471,14 @@ class _FieldShiftScreenState extends State<FieldShiftScreen> {
                           ),
                         ),
                         title: const Text(
-                          'My Leads (Today, Yesterday, Custom)',
+                          'My Leads',
                           style: TextStyle(
                             fontSize: 14,
                             fontWeight: FontWeight.w600,
                           ),
                         ),
                         subtitle: const Text(
-                          'Filter customer properties by date & status',
+                          'See the customers you added, by date and status',
                           style: TextStyle(fontSize: 12),
                         ),
                         trailing: const Icon(Icons.arrow_forward_ios, size: 16),
@@ -479,17 +489,38 @@ class _FieldShiftScreenState extends State<FieldShiftScreen> {
                         contentPadding: EdgeInsets.zero,
                         leading: const CircleAvatar(
                           backgroundColor: AppColors.primaryLight,
+                          child: Icon(Icons.route, color: AppColors.primary),
+                        ),
+                        title: const Text(
+                          'My Route',
+                          style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+                        ),
+                        subtitle: const Text(
+                          'Your path, stops and distance for any day',
+                          style: TextStyle(fontSize: 12),
+                        ),
+                        trailing: const Icon(Icons.arrow_forward_ios, size: 16),
+                        onTap: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(builder: (_) => const FieldRouteScreen()),
+                        ),
+                      ),
+                      const Divider(height: 16),
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: const CircleAvatar(
+                          backgroundColor: AppColors.primaryLight,
                           child: Icon(Icons.person, color: AppColors.primary),
                         ),
                         title: const Text(
-                          'My Profile & Identity',
+                          'My Profile',
                           style: TextStyle(
                             fontSize: 14,
                             fontWeight: FontWeight.w600,
                           ),
                         ),
                         subtitle: const Text(
-                          'View staff details, district, and working hours',
+                          'Your details and duty timings',
                           style: TextStyle(fontSize: 12),
                         ),
                         trailing: const Icon(Icons.arrow_forward_ios, size: 16),
@@ -517,7 +548,7 @@ class _FieldShiftScreenState extends State<FieldShiftScreen> {
         backgroundColor: AppColors.primary,
         foregroundColor: Colors.white,
         icon: const Icon(Icons.add_location_alt_rounded),
-        label: const Text('Capture Customer / Lead'),
+        label: const Text('Add New Lead'),
       ),
     );
   }

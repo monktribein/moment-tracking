@@ -22,10 +22,6 @@ interface FormState {
   googleMapsUrl: string;
   lat: string;
   lng: string;
-  totalRooms: string;
-  onlineRooms: string;
-  offlineRooms: string;
-  roomPrice: string;
   interest: LeadInterest;
   meetingRequested: boolean;
   meetingTime: string;
@@ -49,10 +45,6 @@ function initialState(lead?: Lead): FormState {
     googleMapsUrl: lead?.location?.googleMapsUrl ?? "",
     lat: str(lead?.location?.coordinates?.lat),
     lng: str(lead?.location?.coordinates?.lng),
-    totalRooms: str(lead?.roomInventory?.totalRooms),
-    onlineRooms: str(lead?.roomInventory?.onlineRooms),
-    offlineRooms: str(lead?.roomInventory?.offlineRooms),
-    roomPrice: str(lead?.roomInventory?.roomPrice),
     interest: lead?.interest ?? "Interested",
     meetingRequested: lead?.meeting?.requested ?? false,
     meetingTime: lead?.meeting?.time ?? "",
@@ -168,13 +160,10 @@ export function LeadForm({
 
   const validate = (): boolean => {
     const next: typeof errors = {};
-    if (f.name.trim().length < 2) next.name = "Enter the property name (2 characters or more).";
-    if (mode === "admin" && !f.region) next.region = "Choose the district this property is in.";
+    if (f.name.trim().length < 2) next.name = "Enter the shop name (2 characters or more).";
+    if (mode === "admin" && !f.region) next.region = "Choose the district this shop is in.";
     const digits = f.ownerPhone.replace(/\D/g, "");
     if (f.ownerPhone.trim() && digits.length < 10) next.ownerPhone = "Enter a 10-digit mobile number.";
-    for (const key of ["totalRooms", "onlineRooms", "offlineRooms"] as const)
-      if (f[key].trim() && !(Number.isInteger(Number(f[key])) && Number(f[key]) >= 0)) next[key] = "Whole number, 0 or more.";
-    if (f.roomPrice.trim() && !(Number(f.roomPrice) >= 0)) next.roomPrice = "Enter an amount, 0 or more.";
     const lat = Number(f.lat);
     const lng = Number(f.lng);
     if (f.lat.trim() && !(lat >= -90 && lat <= 90)) next.lat = "Between -90 and 90.";
@@ -200,12 +189,6 @@ export function LeadForm({
         ...(mode === "admin" ? { state, district: regionDistrict } : {}),
       },
       contact: { ownerName: f.ownerName.trim(), phone: f.ownerPhone.trim() },
-      roomInventory: {
-        totalRooms: num(f.totalRooms),
-        onlineRooms: num(f.onlineRooms),
-        offlineRooms: num(f.offlineRooms),
-        roomPrice: num(f.roomPrice),
-      },
       interest: f.interest,
       meeting: {
         requested: f.meetingRequested,
@@ -244,10 +227,10 @@ export function LeadForm({
       }
     >
       <form id="lead-form" className="form" onSubmit={submit} noValidate>
-        <h3 className="form-section">Property</h3>
+        <h3 className="form-section">Shop details</h3>
         <div className="grid-2">
-          <Field label="Property name" required error={errors.name} className="span-2">
-            {(id) => <input id={id} value={f.name} onChange={(e) => set("name", e.target.value)} placeholder="e.g. Shree Radhe Guest House" autoFocus />}
+          <Field label="Shop / business name" required error={errors.name} className="span-2">
+            {(id) => <input id={id} value={f.name} onChange={(e) => set("name", e.target.value)} placeholder="e.g. Sharma Electronics" autoFocus />}
           </Field>
           <Field label="Owner name">
             {(id) => <input id={id} value={f.ownerName} onChange={(e) => set("ownerName", e.target.value)} />}
@@ -292,22 +275,6 @@ export function LeadForm({
           </Field>
           <Field label="Longitude" error={errors.lng} hint="Optional">
             {(id) => <input id={id} inputMode="decimal" value={f.lng} onChange={(e) => set("lng", e.target.value)} />}
-          </Field>
-        </div>
-
-        <h3 className="form-section">Rooms</h3>
-        <div className="grid-4">
-          <Field label="Total rooms" error={errors.totalRooms}>
-            {(id) => <input id={id} inputMode="numeric" value={f.totalRooms} onChange={(e) => set("totalRooms", e.target.value)} />}
-          </Field>
-          <Field label="Online rooms" error={errors.onlineRooms}>
-            {(id) => <input id={id} inputMode="numeric" value={f.onlineRooms} onChange={(e) => set("onlineRooms", e.target.value)} />}
-          </Field>
-          <Field label="Offline rooms" error={errors.offlineRooms}>
-            {(id) => <input id={id} inputMode="numeric" value={f.offlineRooms} onChange={(e) => set("offlineRooms", e.target.value)} />}
-          </Field>
-          <Field label="Room price (₹)" error={errors.roomPrice}>
-            {(id) => <input id={id} inputMode="decimal" value={f.roomPrice} onChange={(e) => set("roomPrice", e.target.value)} />}
           </Field>
         </div>
 

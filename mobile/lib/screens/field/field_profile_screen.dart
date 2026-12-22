@@ -234,7 +234,6 @@ class _FieldProfileScreenState extends State<FieldProfileScreen> {
                   children: [
                     // ── Header Card ──────────────────────────────────────────
                     Card(
-                      elevation: 1.5,
                       child: Padding(
                         padding: const EdgeInsets.symmetric(
                           vertical: 24,
@@ -362,7 +361,7 @@ class _FieldProfileScreenState extends State<FieldProfileScreen> {
                               icon: Icons.map,
                             ),
                             _buildInfoRow(
-                              label: 'Mobile Phone',
+                              label: 'Mobile Number',
                               value: user?.phone ?? 'Not set',
                               icon: Icons.phone_android,
                               canCopy: true,
@@ -380,14 +379,6 @@ class _FieldProfileScreenState extends State<FieldProfileScreen> {
                                 value: user.email!,
                                 icon: Icons.email,
                               ),
-                            _buildInfoRow(
-                              label: 'Staff ID',
-                              value: user?.id.isNotEmpty == true
-                                  ? user!.id
-                                  : 'Active',
-                              icon: Icons.fingerprint,
-                              canCopy: true,
-                            ),
                           ],
                         ),
                       ),
@@ -411,7 +402,7 @@ class _FieldProfileScreenState extends State<FieldProfileScreen> {
                                 ),
                                 SizedBox(width: 8),
                                 Text(
-                                  "Today's Shift & Duty",
+                                  "Today's Duty",
                                   style: TextStyle(
                                     fontSize: 15,
                                     fontWeight: FontWeight.w700,
@@ -482,66 +473,13 @@ class _FieldProfileScreenState extends State<FieldProfileScreen> {
 
                     const SizedBox(height: 16),
 
-                    // ── Server & App Connectivity Card ───────────────────────
-                    Card(
-                      child: Padding(
-                        padding: const EdgeInsets.all(16),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Row(
-                              children: [
-                                Icon(
-                                  Icons.cloud_done,
-                                  size: 20,
-                                  color: AppColors.success,
-                                ),
-                                SizedBox(width: 8),
-                                Text(
-                                  'System & Server Status',
-                                  style: TextStyle(
-                                    fontSize: 15,
-                                    fontWeight: FontWeight.w700,
-                                    color: AppColors.text,
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const Divider(height: 24),
-                            _buildInfoRow(
-                              label: 'Backend Server',
-                              value: 'Render Cloud (Active)',
-                              icon: Icons.cloud,
-                            ),
-                            _buildInfoRow(
-                              label: 'Server URL',
-                              value: 'moment-tracking.onrender.com/api',
-                              icon: Icons.link,
-                            ),
-                            _buildInfoRow(
-                              label: 'GPS Tracking',
-                              value: 'Satellite + Network (High Accuracy)',
-                              icon: Icons.my_location,
-                            ),
-                            _buildInfoRow(
-                              label: 'Application Build',
-                              value: 'v1.0.0 (Flutter Production)',
-                              icon: Icons.smartphone,
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-
-                    const SizedBox(height: 24),
-
                     // ── Sign Out Button ──────────────────────────────────────
                     SizedBox(
                       width: double.infinity,
                       child: ElevatedButton.icon(
                         onPressed: _handleLogout,
                         icon: const Icon(Icons.logout),
-                        label: const Text('Sign Out from Device'),
+                        label: const Text('Log Out'),
                         style: ElevatedButton.styleFrom(
                           backgroundColor: Colors.white,
                           foregroundColor: AppColors.danger,
@@ -595,6 +533,8 @@ class _FieldProfileScreenState extends State<FieldProfileScreen> {
           ),
           if (canCopy)
             IconButton(
+              visualDensity: VisualDensity.compact,
+              tooltip: 'Copy',
               icon: const Icon(Icons.copy, size: 16, color: AppColors.muted),
               onPressed: () {
                 Clipboard.setData(ClipboardData(text: value));

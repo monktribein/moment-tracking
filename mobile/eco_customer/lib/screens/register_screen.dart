@@ -1,6 +1,7 @@
 import 'package:eco_core/eco_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 /// Customer registration: details, then the WhatsApp code that verifies the mobile number,
 /// then the customer is signed in.
@@ -24,6 +25,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
   final _otp = TextEditingController();
   bool _codeSent = false;
   bool _busy = false;
+  bool _showPassword = false;
 
   ApiClient get _api => ref.read(apiClientProvider);
 
@@ -78,7 +80,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
             const SizedBox(height: 12),
             TextFormField(controller: _mobile, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Mobile number *', prefixText: '+91 ', helperText: 'A code is sent to this number on WhatsApp'), validator: validateMobile),
             const SizedBox(height: 12),
-            TextFormField(controller: _password, obscureText: true, decoration: const InputDecoration(labelText: 'Password * (4 to 6 digits)'), validator: (v) { final n = (v ?? '').length; return n < 4 || n > 6 ? '4 to 6 digits or letters' : null; }),
+            TextFormField(controller: _password, obscureText: !_showPassword, decoration: InputDecoration(labelText: 'Password * (4 to 6 characters)', suffixIcon: IconButton(tooltip: _showPassword ? 'Hide password' : 'Show password', icon: Icon(_showPassword ? Icons.visibility_off : Icons.visibility), onPressed: () => setState(() => _showPassword = !_showPassword))), validator: (v) { final n = (v ?? '').length; return n < 4 || n > 6 ? '4 to 6 characters' : null; }),
             const SizedBox(height: 12),
             TextFormField(
               controller: _email,
@@ -98,6 +100,10 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
             ]),
             const SizedBox(height: 16),
             ElevatedButton(onPressed: _busy ? null : _sendCode, child: Text(_busy ? 'Sending…' : 'Continue')),
+            Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+              const Text('Already have an account?', style: TextStyle(color: EcoColors.muted)),
+              TextButton(onPressed: () => context.go('/login'), child: const Text('Sign in')),
+            ]),
           ] else ...[
             const Icon(Icons.mark_chat_read_outlined, size: 64, color: EcoColors.green),
             const SizedBox(height: 10),

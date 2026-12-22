@@ -34,17 +34,17 @@ export default function DistributorDetail() {
   const x = d.data;
   const h = history.data;
 
-  const togglePortal = async () => {
+  const togglePortal = async (role: "distributor" | "dealer" = "distributor") => {
     const enable = !x.portalAccess;
     const ok = await confirm({
-      title: enable ? "Give portal access?" : "Turn off portal access?",
-      message: enable ? `${x.firmName} will sign in to the portal with ${x.mobile}.` : "They are signed out and cannot sign in to the portal.",
+      title: enable ? (role === "dealer" ? "Give dealer access?" : "Give portal access?") : "Turn off portal access?",
+      message: enable ? `${x.firmName} will sign in to the app as a ${role} with ${x.mobile}.` : "They are signed out and cannot sign in to the portal.",
       confirmLabel: enable ? "Give access" : "Turn off",
       danger: !enable,
     });
     if (!ok) return;
     await run(async () => {
-      const r = await eco.portalAccess(id, enable);
+      const r = await eco.portalAccess(id, enable, enable ? role : undefined);
       if (r.temporaryPassword) setTemp(r.temporaryPassword);
       d.setData(r.distributor);
     }, enable ? "Portal access on" : "Portal access off");
@@ -62,7 +62,8 @@ export default function DistributorDetail() {
             {manage && (
               <>
                 <Button icon={<UserRoundCog size={16} />} onClick={() => setAssigning(true)}>Assign executive</Button>
-                <Button icon={<KeyRound size={16} />} busy={busy} onClick={togglePortal}>{x.portalAccess ? "Turn off portal" : "Give portal access"}</Button>
+                <Button icon={<KeyRound size={16} />} busy={busy} onClick={() => togglePortal("distributor")}>{x.portalAccess ? "Turn off portal" : "Give portal access"}</Button>
+                {!x.portalAccess && <Button icon={<KeyRound size={16} />} busy={busy} onClick={() => togglePortal("dealer")}>Give dealer access</Button>}
                 <Button variant="primary" icon={<Pencil size={16} />} onClick={() => setEditing(true)}>Edit</Button>
               </>
             )}

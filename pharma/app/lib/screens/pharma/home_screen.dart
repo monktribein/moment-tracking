@@ -95,7 +95,7 @@ class PharmaHomeScreen extends ConsumerWidget {
                 child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                   if (hr) _TodayCard(today: today, tracker: ref.read(routeTrackerProvider), onTap: () => context.push('/attendance-page')),
                   if (on(PharmaModule.visits))
-                    GridView.count(crossAxisCount: 2, shrinkWrap: true, physics: const NeverScrollableScrollPhysics(), childAspectRatio: 2.3, mainAxisSpacing: 4, crossAxisSpacing: 8, children: [
+                    GridView.count(crossAxisCount: 2, shrinkWrap: true, physics: const NeverScrollableScrollPhysics(), childAspectRatio: 1.8, mainAxisSpacing: 4, crossAxisSpacing: 8, children: [
                       StatTile(label: 'Doctor calls today', value: '${visits['doctor'] ?? 0}', icon: Icons.medical_services_outlined, color: EcoColors.blue, onTap: () => context.go('/visits')),
                       StatTile(label: 'Chemist calls today', value: '${visits['chemist'] ?? 0}', icon: Icons.local_pharmacy_outlined, color: EcoColors.green, onTap: () => context.go('/visits')),
                       if (on(PharmaModule.doctors)) StatTile(label: 'Doctor coverage', value: coverage['percent'] != null ? '${coverage['percent']}%' : '—', icon: Icons.pie_chart_outline, color: EcoColors.violet),
