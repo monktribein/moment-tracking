@@ -1,9 +1,10 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { CheckCircle2, Clock, ExternalLink, Pencil, Phone, Trash2, UserCheck } from "lucide-react";
+import { CheckCircle2, Clock, ExternalLink, MapPin, Pencil, Phone, Star, Trash2, UserCheck } from "lucide-react";
 import { adminApi, staffApi, type LeadDecision } from "../api";
-import { fmtDateTime, fmtMoney, hasFix, mapsUrl, place, roleLabel } from "../format";
+import { Stars } from "../eco/Stars";
+import { fmtDateTime, fmtDuration, fmtKm, fmtMoney, hasFix, mapsUrl, place, roleLabel } from "../format";
 import { useAsync } from "../hooks";
-import type { Lead, Region, Staff } from "../types";
+import type { Lead, LeadReview, LeadVisit, Region, Staff } from "../types";
 import { InterestBadge, LeadStatusBadge } from "./badges";
 import { AgentOptions, LeadForm, type LeadMode } from "./LeadForm";
 import { Badge, Button, Drawer, ErrorBox, Spinner, errorText, useFeedback } from "./ui";
@@ -42,6 +43,59 @@ function Photos({ images }: { images?: string[] }) {
           </a>
         ))}
     </div>
+  );
+}
+
+/** The agent's check-in and check-out at the shop, and whether the customer confirmed the visit. */
+function VisitPanel({ visit }: { visit: LeadVisit }) {
+  const at = visit.checkInLocation;
+  const metres = visit.distanceFromShopM;
+  return (
+    <section className="panel">
+      <h3 className="panel-title">
+        <MapPin size={16} /> Shop visit
+      </h3>
+      <dl className="kv">
+        <Row label="Field agent">{visit.agentName}</Row>
+        <Row label="Checked in">
+          <a href={mapsUrl(at.lat, at.lng)} target="_blank" rel="noopener noreferrer" className="inline-gap">
+            {fmtDateTime(visit.checkedInAt)} <ExternalLink size={13} />
+          </a>
+        </Row>
+        <Row label="Checked out">
+          {visit.checkedOutAt
+            ? `${fmtDateTime(visit.checkedOutAt)} · ${fmtDuration((Date.parse(visit.checkedOutAt) - Date.parse(visit.checkedInAt)) / 60_000)}`
+            : "Not yet"}
+        </Row>
+        <Row label="From the shop">{metres === null || metres === undefined ? "" : metres < 1000 ? `${metres} m` : fmtKm(metres / 1000)}</Row>
+        <Row label="Customer's OTP">{visit.otpVerifiedAt ? `Verified on ${fmtDateTime(visit.otpVerifiedAt)}` : "Not verified"}</Row>
+      </dl>
+    </section>
+  );
+}
+
+function ReviewPanel({ review }: { review: LeadReview }) {
+  return (
+    <section className="panel">
+      <h3 className="panel-title">
+        <Star size={16} /> Customer's review of the visit
+      </h3>
+      {review.rating ? (
+        <dl className="kv">
+          <Row label="Rating">
+            <Stars value={review.rating} size={18} />
+          </Row>
+          <Row label="Review">{review.comment && <span className="pre">{review.comment}</span>}</Row>
+          <Row label="Reviewed on">{fmtDateTime(review.reviewedAt)}</Row>
+          <Row label="Given">{review.otpVerified ? "In the customer app, confirmed with an OTP" : `Through the link sent to ${review.phone}`}</Row>
+          <Row label="Field agent">{review.requestedByName}</Row>
+        </dl>
+      ) : (
+        <p className="muted">
+          {review.requestedByName} asked for it on {fmtDateTime(review.requestedAt)}. The customer has not answered yet.
+        </p>
+      )}
+    </section>
   );
 }
 
@@ -212,6 +266,9 @@ export function LeadDrawer({
             <p className="muted small">This lead has been reviewed, so it can no longer be reassigned.</p>
           )}
         </section>
+
+        {lead.visit?.checkedInAt && <VisitPanel visit={lead.visit} />}
+        {lead.review && <ReviewPanel review={lead.review} />}
 
         {done && (
           <section className="panel">

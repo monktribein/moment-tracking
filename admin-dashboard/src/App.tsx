@@ -11,6 +11,7 @@ import {
   UserCog,
   Users,
 } from "lucide-react";
+import { getSession } from "./api";
 import { useAuth } from "./auth";
 import { COMPANY_DOMAIN, applyDocumentBrand, domainBrand, rememberBrand, storedBrand } from "./brand";
 import { Layout, type NavItem } from "./components/Layout";
@@ -33,6 +34,7 @@ import { ForgotPassword, ResetPassword } from "./pages/PasswordReset";
 import EcoAccount from "./pages/EcoAccount";
 import Portal from "./pages/portal/Portal";
 import RateService from "./pages/RateService";
+import ReviewVisit from "./pages/ReviewVisit";
 import { ACCOUNT_ICON, ECO_ROUTES, allowed, ecoNav, landingFor } from "./eco/routes";
 import { ROLE_NAMES, SUPER_ADMIN_VIEWER, hasMod, viewerFromEco, type Viewer } from "./eco/access";
 import { ModuleOff, NoAccess } from "./eco/ui";
@@ -85,9 +87,11 @@ export default function App() {
   const { state, signOut } = useAuth();
   const { pathname } = useLocation();
 
+  // Once per session: the server forgets a person's browsers when they sign out or change their password.
+  const session = getSession()?.token;
   useEffect(() => {
     if (state.status === "eco") void initWebPush();
-  }, [state.status]);
+  }, [state.status, session]);
 
   // On a company's own domain only that company's accounts may stay signed in (not the platform
   // owner, not another company's people). Lead staff carry no company and are let through.
@@ -111,11 +115,12 @@ export default function App() {
     if (state.status === "eco" || state.status === "admin" || state.status === "staff") applyDocumentBrand(storedBrand());
   }, [state]);
 
-  // The rating link customers get on WhatsApp: the same page whether or not someone is signed in here.
-  if (/^\/rate\/[^/]+\/?$/.test(pathname))
+  // The links customers get on WhatsApp: the same page whether or not someone is signed in here.
+  if (/^\/(rate|lead-review)\/[^/]+\/?$/.test(pathname))
     return (
       <Routes>
         <Route path="/rate/:token" element={<RateService />} />
+        <Route path="/lead-review/:token" element={<ReviewVisit />} />
       </Routes>
     );
 

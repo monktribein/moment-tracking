@@ -14,7 +14,6 @@ const config = {
 };
 const vapidKey = env.VITE_FIREBASE_VAPID_KEY as string | undefined;
 
-let registeredToken: string | null = null;
 let unsubscribeForeground: (() => void) | null = null;
 
 /** Registers browser FCM web push for signed-in Eco Sor users when VITE_FIREBASE_* env vars are configured. */
@@ -43,10 +42,7 @@ export async function initWebPush(onForeground?: (title: string, body: string) =
   const token = await getToken(messaging, { vapidKey, serviceWorkerRegistration: registration }).catch(() => null);
   if (!token) return;
 
-  if (token !== registeredToken) {
-    await eco.registerPushDevice(token).catch(() => undefined);
-    registeredToken = token;
-  }
+  await eco.registerPushDevice(token).catch(() => undefined);
 
   if (!unsubscribeForeground && onForeground) {
     unsubscribeForeground = onMessage(messaging, (payload: { notification?: { title?: string; body?: string }; data?: Record<string, string> }) => {

@@ -167,6 +167,47 @@ export interface LeadCompletion {
   note: string;
 }
 
+interface FixPoint {
+  lat: number;
+  lng: number;
+  accuracy: number | null;
+}
+
+/** The field agent's last visit to the lead's shop. */
+export interface LeadVisit {
+  checkedInAt: string;
+  checkedOutAt: string | null;
+  agentId: string;
+  agentName: string;
+  checkInLocation: FixPoint;
+  checkOutLocation: FixPoint | null;
+  distanceFromShopM: number | null;
+  /** When the customer's OTP was accepted during this visit. */
+  otpVerifiedAt?: string | null;
+}
+
+/** The customer's review of a visit; no rating yet = asked, not answered. */
+export interface LeadReview {
+  requestedAt: string;
+  requestedByName: string;
+  phone: string;
+  rating: number | null;
+  comment: string;
+  reviewedAt: string | null;
+  /** true: given in the customer app and confirmed with an OTP. Otherwise through the link sent to the phone. */
+  otpVerified?: boolean;
+}
+
+/** What the page behind a review link shows. */
+export interface LeadReviewPage {
+  shopName: string;
+  agentName: string;
+  visitedAt: string;
+  done: boolean;
+  rating: number | null;
+  comment: string;
+}
+
 export interface Lead {
   _id: string;
   name: string;
@@ -203,6 +244,8 @@ export interface Lead {
   lastUpdatedByName?: string;
   lastUpdatedByRole?: string;
   completion?: LeadCompletion | null;
+  visit?: LeadVisit | null;
+  review?: LeadReview | null;
   reviewedByAdminName: string;
   reviewedAt: string | null;
   reviewNote: string;
