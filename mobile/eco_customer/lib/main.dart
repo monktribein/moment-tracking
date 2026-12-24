@@ -20,8 +20,8 @@ Future<void> main() async {
       )),
     ],
     child: const EcoCustomerApp(),
-  ));
-}
+  )); 
+}       
 
 class EcoCustomerApp extends ConsumerWidget {
   const EcoCustomerApp({super.key});
