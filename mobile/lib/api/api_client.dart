@@ -15,8 +15,8 @@ class ApiException implements Exception {
 }
 
 class ApiClient {
-  static const String defaultBaseUrl =
-      'https://moment-tracking.onrender.com/api';
+  /// Another server: build with `--dart-define=API_URL=https://…/api`.
+  static const String defaultBaseUrl = String.fromEnvironment('API_URL', defaultValue: 'https://moment-tracking.onrender.com/api');
 
   /// The server sleeps when idle and can take close to a minute to wake.
   static const Duration timeout = Duration(seconds: 60);

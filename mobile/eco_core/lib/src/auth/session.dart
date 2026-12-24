@@ -35,9 +35,15 @@ class EcoUser {
       ? (raw['modules'] as List).map((e) => e.toString()).toList()
       : const ['sales', 'orders', 'service', 'hr', 'field_tracking'];
 
+  /// Extra screens the server has ready for this person, such as 'visit_reviews' for a customer.
+  /// An older server sends no list: none.
+  List<String> get features => raw['features'] is List ? (raw['features'] as List).map((e) => e.toString()).toList() : const [];
+
   bool can(String permission) => permissions.contains('*') || permissions.contains(permission);
 
   bool hasModule(String module) => modules.contains(module);
+
+  bool hasFeature(String feature) => features.contains(feature);
 }
 
 sealed class AuthState {

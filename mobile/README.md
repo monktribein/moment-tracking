@@ -9,17 +9,19 @@ Everything in this folder is Flutter (Dart). There is no Expo or React Native ap
 | `../pharma/app/` | **Eco Sor Pharma** (Android), kept with the rest of the pharma code in `pharma/` | Medical representatives and their managers in pharma companies |
 | `eco_customer/` | **Eco Sor** (Android and iOS) | Customers |
 | `eco_core/` | Package shared by the two Eco Sor apps | — |
+| `distributor_app/` | **ES Distributor App** (Android), see its `README.md` | Distributors and dealers |
+| `admin_app/` | **Moment Admin** (Android), see its `README.md` | Company Super Admins and the platform owner |
 
-Super Admins, supervisors, lead executives, managers, HR and distributors work on the web
-dashboard (`admin-dashboard/`). The platform owner, who creates the companies, does too.
+Supervisors, lead executives, managers and HR work on the web dashboard (`admin-dashboard/`).
+Super Admins, the platform owner and distributors can use it too.
 
 ---
 
 # Field-agent app (root of `mobile/`)
 
 The field agents' app for the Movement Tracking API (`/api/lead-collection/*`). It talks to the
-deployed backend, `https://moment-tracking.onrender.com/api` (`ApiClient.defaultBaseUrl` in
-`lib/api/api_client.dart`).
+deployed backend, `https://moment-tracking.onrender.com/api`. Build or run it with
+`--dart-define=API_URL=https://api.example.com/api` to use another one.
 
 ## Sign-in
 
@@ -34,6 +36,7 @@ platform owner switched the company's **Field tracking** module off.
 | --- | --- |
 | **Shift** | **Check In & Start Shift** (records the agent's route-tracking consent and a GPS fix) and **End Shift & Check Out**. Shows today's distance and the upload status of the route. **Capture Customer / Lead** |
 | **My Leads** | Search their leads and filter them by day and status. Add a lead with the property, location, owner contact, rooms, interest and voice notes (recorded on the phone with live Hinglish speech-to-text) |
+| A lead | **Check in at the shop** (GPS), update the lead, confirm the visit with the **OTP** the customer gets on WhatsApp, ask the customer for a **review**, complete the lead, **check out**. The server says which of these steps are on and which are compulsory (`LEAD_*` settings, "A field agent's visit" in `backend/README.md`); on an older server they are hidden |
 | **Profile** | Assigned state and district, mobile, employee code, today's check-in, check-out and distance, the server it uses, **Sign Out from Device** |
 
 ## Route recording on duty
@@ -131,7 +134,7 @@ flutter build appbundle --dart-define=API_URL=https://api.example.com/api
 # -> build/app/outputs/bundle/release/app-release.aab (for Google Play)
 ```
 
-Release signing: copy `android/key.properties.example` to `android/key.properties` and follow the steps in it. Without that file a release build is signed with the debug key (fine for testing, refused by Google Play). `key.properties` and keystores are git-ignored: never commit them.
+Release signing (every app in this folder and `pharma/app`): copy `android/key.properties.example` to `android/key.properties` and follow the steps in it. Without that file a release build is signed with the debug key (fine for testing, refused by Google Play). `key.properties` and keystores are git-ignored: never commit them.
 
 iOS (customer app, on a Mac):
 
@@ -156,13 +159,13 @@ dart run flutter_native_splash:create
 
 The apps start Firebase Cloud Messaging only when its config files are present. Without them the apps work normally: in-app notifications and WhatsApp messages still arrive, there are just no push notifications.
 
-1. In the Firebase console, create a project and add the apps: Android `com.ecosor.employee`, Android `com.ecosor.pharma`, Android `com.ecosor.customer`, iOS `com.ecosor.customer`.
-2. Android: put each app's `google-services.json` in `<app>/android/app/`. Add the Google services Gradle plugin (`com.google.gms.google-services`, at the version the Firebase console shows): with `apply false` in `android/settings.gradle.kts` under `plugins { }`, and applied in `android/app/build.gradle.kts` under `plugins { }`.
+1. In the Firebase console, open the project the field-agent app already uses (the backend sends to one project only) and add the apps: Android `com.ecosor.employee`, Android `com.ecosor.pharma`, Android `com.ecosor.customer`, Android `com.movementtracking.vyapar_setu` (the distributor app), iOS `com.ecosor.customer`.
+2. Android: download `google-services.json` after adding them and put it in each app's `android/app/` folder. The file lists every Android app of the project, so the same one fits them all. Nothing else to change: the build uses the file when it is there.
 3. iOS: add `GoogleService-Info.plist` to `ios/Runner/` through Xcode (so it is part of the Runner target), turn on the **Push Notifications** capability, and upload an APNs key in the Firebase project settings. Background "remote notifications" is already set in `Info.plist`.
 4. On the backend, set `FCM_SERVICE_ACCOUNT` to the project's service account key (Firebase console → Project settings → Service accounts → **Generate new private key**; paste the JSON on one line, or base64-encode it) and restart it. Its log then says `Push notifications are on (Firebase project ...)`.
 5. Run the app and sign in: the device token is printed in the debug console as `FCM token: ...`, and the app sends it to the backend (`POST /api/v1/notifications/devices`).
 
-The config files are git-ignored. Every in-app notification is then also pushed to the person's phones: customers hear about their complaints (registered, engineer assigned, status, closed), engineers about a new or reassigned job, sales executives about a new or rescheduled visit and about their order requests. A push that arrives while the app is open shows at the bottom of the screen. When the person logs out, changes or resets their password, every session ends and the backend forgets their phones.
+The config files are git-ignored. Every in-app notification is then also pushed to the person's phones: customers hear about their complaints (registered, engineer assigned, status, closed), engineers about a new or reassigned job, sales executives about a new or rescheduled visit and about their order requests, distributors about their shipments and their customers' complaints. The admin app has no push: Super Admins have no notifications on the server. A push that arrives while the app is open shows at the bottom of the screen. When the person logs out, changes or resets their password, every session ends and the backend forgets their phones.
 
 ## Permissions
 
@@ -173,7 +176,7 @@ Each permission is explained in a dialog before the system asks for it.
 | Location (while using the app) | Employee | A GPS fix at attendance check-in and check-out, at a field-visit check-in and at a service check-in, and the route while on duty (see below). Nothing after check-out. |
 | Camera | Both | Before taking a photo (receipt, payment proof, visit or service photo, warranty card) and before scanning a serial number |
 | Microphone | Employee | When the mic is tapped for Hindi / English voice-to-text notes. The phone's speech recognition turns speech into text; Eco Sor saves only the text. |
-| Notifications | Both | At first start, once Firebase is set up |
+| Notifications | Both, and the distributor app (after sign-in) | At first start, once Firebase is set up |
 
 ## Route recording on duty (Employee app)
 
@@ -188,7 +191,7 @@ From check-in to check-out the Employee app records the person's route, also wit
 
 ## Sign-in, session and offline behaviour
 
-- Sign in with the 10-digit mobile number and password. Each app accepts only its own roles: staff use the Employee app, customers the Eco Sor app; distributors and admins use the web dashboard and portal.
+- Sign in with the 10-digit mobile number and password. Each app accepts only its own roles: staff use the Employee app, customers the Eco Sor app, distributors and dealers the distributor app, admins the admin app (both also have the web dashboard).
 - The platform owner decides per company which modules it has (Sales, Orders & payments, Service, HR, Field tracking). The Employee app hides the tiles and tabs of a module that is off (for example Attendance, Expenses and Leave when HR is off, which also stops route recording), and the server refuses those screens anyway. The customer app cannot be signed in to while Service is off, and the field-agent app while Field tracking is off.
 - The token is kept in the phone's secure storage (Android Keystore / iOS Keychain). The app signs out by itself when the token expires (`ECO_JWT_EXPIRES_IN` on the backend, 8 hours by default) or when the server rejects it (401).
 - Lists show a "No internet connection" state with **Try again**, and refresh with pull-to-refresh.
@@ -223,6 +226,6 @@ cd ../eco_customer     && flutter analyze
 
 **Eco Sor** (customer app, Android and iOS)
 
-Splash · Sign in · Create account (details → WhatsApp code → signed in) · Forgot password · Home (alerts bell, six tiles, recent request) · My products (All / Under warranty / Review pending / Not covered) · Register product (inverter or battery, model, serial number typed or scanned from the barcode / QR code, purchase date, dealer, warranty proof photo) · Scan serial number · Raise service request (product, issue type, description, photos, service address, contact; installation requests are not taken here) · Request submitted (complaint number) · My requests (All / Open / In Progress / Closed) · Request detail (timeline, engineer with call button, OTP step when the service is done, reopen) · Notifications · Support (call / WhatsApp) · Profile (change password, logout)
+Splash · Sign in · Create account (details → WhatsApp code → signed in) · Forgot password · Home (alerts bell, six tiles, recent request) · My products (All / Under warranty / Review pending / Not covered) · Register product (inverter or battery, model, serial number typed or scanned from the barcode / QR code, purchase date, dealer, warranty proof photo) · Scan serial number · Raise service request (product, issue type, description, photos, service address, contact; installation requests are not taken here) · Request submitted (complaint number) · My requests (All / Open / In Progress / Closed) · Request detail (timeline, engineer with call button, OTP step when the service is done, reopen) · Visit reviews (rate a field agent's visit and confirm it with a WhatsApp OTP; shown when the server has it) · Notifications · Support (call / WhatsApp) · Profile (change password, logout)
 
 Not in these apps, as agreed in the SRS: quotations / GST, installation, spare-part requests and AMC. Route recording on duty was added later at the company's request (see above).

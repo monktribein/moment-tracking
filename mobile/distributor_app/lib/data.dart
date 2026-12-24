@@ -122,8 +122,9 @@ class Session extends ChangeNotifier {
   bool get signedIn => user != null;
   String get name => '${user?['name'] ?? ''}';
 
-  /// 'distributor' or 'dealer': both use this app, with their own account.
-  String get role => '${user?['role'] ?? 'distributor'}';
+  /// 'distributor' or 'dealer': both use this app, with their own account. The server gives both the role
+  /// `distributor` and tells them apart with `partnerType` (an older server does not).
+  String get role => '${user?['partnerType'] ?? 'distributor'}';
   bool get isDealer => role == 'dealer';
   String get roleLabel => isDealer ? 'Dealer' : 'Distributor';
 
@@ -164,16 +165,17 @@ class Session extends ChangeNotifier {
   }
 
   Json _distributor(Json profile, {String? expectedRole}) {
-    final role = profile['role'];
-    if ((role != 'distributor' && role != 'dealer') || profile['distributorId'] == null) {
+    if (profile['role'] != 'distributor' || profile['distributorId'] == null) {
       api.token = null;
       vault.clear();
       throw const ApiException('This app is only for distributor and dealer accounts.', 403);
     }
-    if (expectedRole != null && expectedRole != role) {
+    // An older server does not say which of the two it is; then the choice on the sign-in screen stands.
+    final kind = profile['partnerType'];
+    if (expectedRole != null && kind != null && expectedRole != kind) {
       api.token = null;
       vault.clear();
-      final actual = role == 'dealer' ? 'Dealer' : 'Distributor';
+      final actual = kind == 'dealer' ? 'Dealer' : 'Distributor';
       throw ApiException('This is a ${actual.toLowerCase()} account. Choose $actual and sign in again.', 403);
     }
     return profile;
@@ -187,6 +189,8 @@ class Session extends ChangeNotifier {
   Future<void> changePassword(String current, String next) async {
     final data = dataOf(await api.post('/v1/auth/change-password', {'currentPassword': current, 'newPassword': next}));
     if (data['token'] is String) await _keep('${data['token']}');
+    // The server forgot this phone for push: listeners register it again with the new token.
+    notifyListeners();
   }
 
   Future<void> signOut({String? reason}) async {

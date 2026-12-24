@@ -4,7 +4,7 @@ import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../config/lead_video.dart';
 
-import '../../config/lead_review.dart';
+import '../../config/lead_features.dart';
 import '../../models/lead.dart';
 import '../../services/auth_service.dart';
 import '../../theme/app_theme.dart';
@@ -147,6 +147,11 @@ class _LeadDetailsSheetState extends State<_LeadDetailsSheet> {
     final done = lead.completion;
     if (done != null) {
       final at = done.completedAt;
+      // Where the review is optional the customer may answer after the lead was completed.
+      final review = lead.review;
+      final stars = done.reviewRating ?? review?.rating;
+      final comment = done.reviewRating != null ? done.reviewComment : review?.comment ?? '';
+      final confirmed = done.reviewRating != null ? done.otpVerified : review?.otpVerified ?? false;
       return [
         gap,
         Container(
@@ -171,13 +176,13 @@ class _LeadDetailsSheetState extends State<_LeadDetailsSheet> {
                 const SizedBox(height: 6),
                 Text(done.note, style: const TextStyle(fontSize: 13)),
               ],
-              if (done.reviewRating != null) ...[
+              if (stars != null) ...[
                 const SizedBox(height: 8),
                 Row(
                   children: [
-                    for (var i = 1; i <= 5; i++) Icon(i <= done.reviewRating! ? Icons.star_rounded : Icons.star_outline_rounded, size: 20, color: i <= done.reviewRating! ? AppColors.gold : AppColors.faint),
+                    for (var i = 1; i <= 5; i++) Icon(i <= stars ? Icons.star_rounded : Icons.star_outline_rounded, size: 20, color: i <= stars ? AppColors.gold : AppColors.faint),
                     const SizedBox(width: 8),
-                    if (done.otpVerified)
+                    if (confirmed)
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                         decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(20)),
@@ -185,8 +190,12 @@ class _LeadDetailsSheetState extends State<_LeadDetailsSheet> {
                       ),
                   ],
                 ),
-                if (done.reviewComment.isNotEmpty) Text('"${done.reviewComment}"', style: const TextStyle(fontSize: 13, fontStyle: FontStyle.italic)),
-              ],
+                if (comment.isNotEmpty) Text('"$comment"', style: const TextStyle(fontSize: 13, fontStyle: FontStyle.italic)),
+              ] else if (review != null)
+                const Padding(
+                  padding: EdgeInsets.only(top: 6),
+                  child: Text('The customer has not answered the review request yet.', style: TextStyle(fontSize: 12.5, color: AppColors.muted)),
+                ),
               if (done.lat != null && done.lng != null)
                 TextButton.icon(
                   onPressed: () => launchUrl(
@@ -217,11 +226,12 @@ class _LeadDetailsSheetState extends State<_LeadDetailsSheet> {
     final updated =
         lead.updatedByAgentId.isNotEmpty &&
         (session == null || lead.updatedByAgentId == session.id);
+    final review = LeadFeatures.current.customerReview != StepNeed.off;
     return [
       gap,
       Text(
         updated
-            ? (leadOtpReviewReady ? 'Updated. Now complete it: your visit proof, then the customer\'s review from their own phone.' : 'Updated. Now complete it with your location and a photo.')
+            ? (review ? 'Updated. Now complete it: your visit proof, then the customer\'s review from their own phone.' : 'Updated. Now complete it with your location and a photo.')
             : 'Update this lead first. Then you can complete it.',
         style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
       ),
@@ -242,7 +252,7 @@ class _LeadDetailsSheetState extends State<_LeadDetailsSheet> {
                   ? () => _open(FieldCompleteLeadScreen(lead: lead))
                   : null,
               icon: const Icon(Icons.check_circle, size: 18),
-              label: Text(leadOtpReviewReady ? 'Complete & review' : 'Complete'),
+              label: Text(review ? 'Complete & review' : 'Complete'),
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppColors.success,
                 foregroundColor: Colors.white,

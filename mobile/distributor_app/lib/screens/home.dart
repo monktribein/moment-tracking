@@ -9,12 +9,15 @@ import 'products.dart';
 /// The home page: payment / approved / done at a glance, the products, and
 /// the orders with their tracking.
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key, required this.store, required this.name, required this.role, required this.onOpenPayments});
+  const HomeScreen({super.key, required this.store, required this.name, required this.role, required this.onOpenPayments, required this.arrived});
 
   final OrderStore store;
   final String name;
   final String role;
   final VoidCallback onOpenPayments;
+
+  /// Fires when a push message arrives: the bell counts again.
+  final Listenable arrived;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -29,6 +32,13 @@ class _HomeScreenState extends State<HomeScreen> {
   void initState() {
     super.initState();
     _loadUnread();
+    widget.arrived.addListener(_loadUnread);
+  }
+
+  @override
+  void dispose() {
+    widget.arrived.removeListener(_loadUnread);
+    super.dispose();
   }
 
   Future<void> _loadUnread() async {

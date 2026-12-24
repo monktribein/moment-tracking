@@ -1,9 +1,12 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../api/api_service.dart';
+import '../config/lead_features.dart';
+import '../demo/demo_server.dart';
 import '../models/user.dart';
 import 'notification_service.dart';
 
@@ -12,6 +15,9 @@ class AuthService extends ChangeNotifier {
   UserSession? _session;
   bool _initialized = false;
   String? _signOutReason;
+  DateTime? _featuresAsked;
+
+  static const _featuresKey = 'lead_features';
 
   AuthService(this.apiService) {
     // An expired or revoked login signs the agent out with an explanation.
@@ -45,6 +51,7 @@ class AuthService extends ChangeNotifier {
         if (data['kind']?.toString() == 'field') {
           _session = UserSession.fromFieldJson(data, token);
           apiService.setToken(token);
+          LeadFeatures.current = _savedFeatures(prefs);
           NotificationService.instance.attachUser(apiService);
         } else {
           // A Super Admin login saved by an older version: the app is now for
@@ -59,6 +66,35 @@ class AuthService extends ChangeNotifier {
     }
     _initialized = true;
     notifyListeners();
+    unawaited(refreshFeatures());
+  }
+
+  LeadFeatures _savedFeatures(SharedPreferences prefs) {
+    try {
+      return LeadFeatures.fromJson(jsonDecode(prefs.getString(_featuresKey) ?? 'null'));
+    } catch (_) {
+      return const LeadFeatures();
+    }
+  }
+
+  Future<void> _keepFeatures(Object? features) async {
+    LeadFeatures.current = LeadFeatures.fromJson(features);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_featuresKey, jsonEncode(LeadFeatures.fromJson(features).toJson()));
+  }
+
+  /// Asks the server which visit steps it has: that may have changed since the agent signed in. Runs at every
+  /// start and when the app comes back, at most once in ten minutes. Without a connection the last answer stays.
+  Future<void> refreshFeatures() async {
+    final asked = _featuresAsked;
+    if (demoMode || _session == null || (asked != null && DateTime.now().difference(asked) < const Duration(minutes: 10))) return;
+    _featuresAsked = DateTime.now();
+    try {
+      final me = await apiService.fieldMe();
+      if (_session != null) await _keepFeatures(me['features']);
+    } catch (_) {
+      _featuresAsked = null;
+    }
   }
 
   Future<void> loginField(String phone, String password) async {
@@ -68,6 +104,8 @@ class AuthService extends ChangeNotifier {
 
     _session = session;
     apiService.setToken(token);
+    await _keepFeatures(res['features']);
+    _featuresAsked = DateTime.now();
     NotificationService.instance.attachUser(apiService);
 
     final prefs = await SharedPreferences.getInstance();
@@ -100,10 +138,13 @@ class AuthService extends ChangeNotifier {
     await NotificationService.instance.detachUser(callBackend: reason == null);
     _session = null;
     apiService.setToken(null);
+    LeadFeatures.current = const LeadFeatures();
+    _featuresAsked = null;
 
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove('auth_token');
     await prefs.remove('auth_session');
+    await prefs.remove(_featuresKey);
 
     notifyListeners();
   }

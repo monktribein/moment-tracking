@@ -27,6 +27,12 @@ class ApiService {
     return res as Map<String, dynamic>;
   }
 
+  /// The signed-in agent, with `features`: the visit steps this server has (see config/lead_features.dart).
+  Future<Map<String, dynamic>> fieldMe() async {
+    final res = await client.get('/lead-collection/auth/me');
+    return res is Map<String, dynamic> ? res : <String, dynamic>{};
+  }
+
   // ── Push notifications ──────────────────────────────────────────────────────
 
   /// Saves this device's FCM token for the signed-in agent.
@@ -212,8 +218,8 @@ class ApiService {
     return Lead.fromJson(res as Map<String, dynamic>);
   }
 
-  /// Asks the server to send the customer (the lead's own phone) a link and an OTP to review the visit from
-  /// their own phone. Returns how many seconds to wait before asking again. (See config/lead_review.dart.)
+  /// Asks the server to send the customer (the lead's own phone) a link, where they review the visit from their
+  /// own phone. Returns how many seconds to wait before asking again. (See config/lead_features.dart.)
   Future<int> fieldSendLeadReviewRequest(String id) async {
     final res = await client.post('/lead-collection/agent/leads/$id/review-request');
     final wait = res is Map<String, dynamic> ? res['resendAfterSeconds'] : null;
@@ -221,7 +227,7 @@ class ApiService {
   }
 
   /// Sends the customer (the lead's own phone) an OTP for this visit. Returns the seconds to wait before
-  /// sending it again. (See config/lead_review.dart.)
+  /// sending it again. (See config/lead_features.dart.)
   Future<int> fieldSendCustomerOtp(String id) async {
     final res = await client.post('/lead-collection/agent/leads/$id/send-otp');
     final wait = res is Map<String, dynamic> ? res['resendAfterSeconds'] : null;
@@ -233,7 +239,7 @@ class ApiService {
     await client.post('/lead-collection/agent/leads/$id/verify-otp', body: {'otp': otp});
   }
 
-  /// Checks the agent in at this lead's shop (their position is saved). See config/lead_visit.dart.
+  /// Checks the agent in at this lead's shop (their position is saved). See config/lead_features.dart.
   Future<LeadVisit> fieldLeadCheckIn(String id, {required double latitude, required double longitude, double? accuracy}) async {
     final res = await client.post(
       '/lead-collection/agent/leads/$id/check-in',

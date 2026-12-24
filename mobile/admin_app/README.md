@@ -10,4 +10,5 @@ flutter run --dart-define=API_URL=http://10.0.2.2:5100/api   # local backend fro
 flutter build apk --release
 ```
 
-Release builds are signed with the debug key until an upload key is configured.
+Release signing: copy `android/key.properties.example` to `android/key.properties` and follow the steps in
+it. Without that file a release build is signed with the debug key (fine for testing, refused by Google Play).

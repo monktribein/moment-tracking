@@ -26,6 +26,9 @@ class _FakeApi extends ApiService {
   bool onDuty = true;
 
   @override
+  Future<Map<String, dynamic>> fieldMe() async => throw ApiException('Cannot reach server.');
+
+  @override
   Future<TrackingUpload> fieldRecordFixes(
     List<Map<String, dynamic>> fixes,
   ) async {

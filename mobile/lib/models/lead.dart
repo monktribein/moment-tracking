@@ -1,3 +1,4 @@
+import 'lead_review.dart';
 import 'lead_visit.dart';
 
 /// The field agent's proof of finishing a lead.
@@ -10,7 +11,7 @@ class LeadCompletion {
   final List<String> images;
   final String note;
 
-  /// The customer's review, once the server keeps it: stars, comment, and whether the OTP was verified.
+  /// The customer's review, when it was there on completing: stars, comment, and whether an OTP confirmed it.
   final int? reviewRating;
   final String reviewComment;
   final bool otpVerified;
@@ -70,8 +71,11 @@ class Lead {
   final String updatedByAgentId;
   final LeadCompletion? completion;
 
-  /// The agent's last check-in and check-out at the shop, once the server keeps them.
+  /// The last check-in and check-out at the shop, by whichever agent.
   final LeadVisit? visit;
+
+  /// The customer's review of the visit. They may give it after the lead was completed; then it is only here.
+  final LeadReviewStatus? review;
   final DateTime capturedAt;
   final List<String> images;
 
@@ -92,6 +96,7 @@ class Lead {
     this.updatedByAgentId = '',
     this.completion,
     this.visit,
+    this.review,
   });
 
   factory Lead.fromJson(Map<String, dynamic> json) {
@@ -119,6 +124,7 @@ class Lead {
           ? LeadCompletion.fromJson(json['completion'] as Map<String, dynamic>)
           : null,
       visit: json['visit'] is Map<String, dynamic> ? LeadVisit.fromJson(json['visit'] as Map<String, dynamic>) : null,
+      review: LeadReviewStatus.ofLead(json['review']),
       capturedByName: json['capturedByName']?.toString() ?? 'Field Agent',
       // The server sends UTC; the agent's dates and times are local (IST).
       capturedAt:

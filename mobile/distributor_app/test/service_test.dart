@@ -9,7 +9,7 @@ void main() {
     await base.start(tester);
     await base.tab(tester, 'Service');
     expect(find.text('C-0001'), findsOneWidget);
-    expect(find.text('Engineer assigned'), findsOneWidget);
+    expect(find.text('Agent assigned'), findsOneWidget);
     expect(find.text('Battery not charging'), findsOneWidget);
     final closed = find.descendant(of: find.byType(ChipRow), matching: find.text('Closed'));
     await tester.ensureVisible(closed);

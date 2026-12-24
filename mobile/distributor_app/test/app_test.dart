@@ -49,12 +49,16 @@ http.Response reply(Object body, [int code = 200]) => http.Response.bytes(utf8.e
 
 final raised = <Map>[];
 
-Future<(List<String>, Session)> start(WidgetTester tester, {String role = 'distributor', bool signedIn = true}) async {
+/// New passwords the server was asked to save.
+final passwords = <String>[];
+
+/// [partner] is what the server calls the account in `partnerType`; null is an older server, which does not say.
+Future<(List<String>, Session)> start(WidgetTester tester, {String role = 'distributor', String? partner = 'distributor', List<String> permissions = const [], bool signedIn = true}) async {
   tester.view.physicalSize = const Size(360, 720);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   final calls = <String>[];
-  final user = {'id': 'u1', 'name': 'Lake City Traders', 'role': role, 'distributorId': role == 'distributor' || role == 'dealer' ? 'd1' : null, 'company': {'name': 'Acme'}};
+  final user = {'id': 'u1', 'name': 'Lake City Traders', 'role': role, 'partnerType': ?partner, 'permissions': permissions, 'distributorId': role == 'distributor' ? 'd1' : null, 'company': {'name': 'Acme'}};
   final api = Api(
     baseUrl: 'https://api.test/api',
     client: MockClient((req) async {
@@ -65,6 +69,10 @@ Future<(List<String>, Session)> start(WidgetTester tester, {String role = 'distr
         return reply({'data': {'token': 't1', 'user': user}});
       }
       if (path == '/v1/auth/me') return reply({'data': user});
+      if (path == '/v1/auth/change-password') {
+        passwords.add('${(jsonDecode(req.body) as Map)['newPassword']}');
+        return reply({'data': {'token': 't2', 'expiresIn': '8h'}});
+      }
       if (path == '/v1/complaints/for-customer') {
         raised.add(jsonDecode(req.body) as Map);
         return reply({'data': {'id': 'c9', 'complaintNo': 'C-0009'}});
@@ -236,7 +244,7 @@ Future<void> toOrders(WidgetTester tester, [String text = 'PR-o1']) async {
 
 void dealerTests() {
   testWidgets('a dealer signs in from the Dealer choice and sees the dealer label', (tester) async {
-    await start(tester, role: 'dealer', signedIn: false);
+    final (_, session) = await start(tester, partner: 'dealer', signedIn: false);
     await tester.tap(find.text('Dealer'));
     await tester.pumpAndSettle();
     expect(find.text('Dealer sign in'), findsOneWidget);
@@ -246,15 +254,69 @@ void dealerTests() {
     await tester.pumpAndSettle();
     expect(find.text('Dealer'), findsWidgets);
     expect(find.text('Products'), findsOneWidget);
+    expect(session.isDealer, isTrue);
+  });
+
+  testWidgets('an older server does not say who is a dealer: the Dealer choice still signs in', (tester) async {
+    final (_, session) = await start(tester, partner: null, signedIn: false);
+    await tester.tap(find.text('Dealer'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).first, '9000000000');
+    await tester.enterText(find.byType(TextField).last, 'right');
+    await tester.tap(find.widgetWithText(FilledButton, 'Sign in'));
+    await tester.pumpAndSettle();
+    expect(session.signedIn, isTrue);
   });
 
   testWidgets('choosing the wrong kind of account is explained', (tester) async {
-    final (_, session) = await start(tester, role: 'dealer', signedIn: false);
+    final (_, session) = await start(tester, partner: 'dealer', signedIn: false);
     await tester.enterText(find.byType(TextField).first, '9000000000');
     await tester.enterText(find.byType(TextField).last, 'right');
     await tester.tap(find.widgetWithText(FilledButton, 'Sign in')); // Distributor is chosen
     await tester.pumpAndSettle();
     expect(find.textContaining('This is a dealer account. Choose Dealer'), findsOneWidget);
     expect(session.signedIn, isFalse);
+  });
+
+  testWidgets('a new password has 4 to 6 characters, as on the server', (tester) async {
+    passwords.clear();
+    final (_, session) = await start(tester);
+    await tab(tester, 'Profile');
+    await tester.scrollUntilVisible(find.text('Change password'), 200, scrollable: find.byType(Scrollable).hitTestable().first);
+    await tester.tap(find.text('Change password'));
+    await tester.pumpAndSettle();
+    Future<void> save(String next) async {
+      await tester.enterText(find.widgetWithText(TextField, 'Current password'), 'right');
+      await tester.enterText(find.widgetWithText(TextField, 'New password (4 to 6 characters)'), next);
+      await tester.enterText(find.widgetWithText(TextField, 'New password again'), next);
+      await tester.tap(find.text('Save password'));
+      await tester.pumpAndSettle();
+    }
+
+    for (final refused in ['123', '1234567']) {
+      await save(refused);
+      expect(find.text('The new password must be 4 to 6 characters.'), findsOneWidget);
+    }
+    expect(passwords, isEmpty);
+    await save('4321');
+    expect(passwords, ['4321']);
+    expect(find.text('Save password'), findsNothing);
+    expect(session.api.token, 't2'); // the old login ended on the server
+  });
+
+  testWidgets('the assign button follows the permission the server gives the login', (tester) async {
+    Future<void> open(List<String> permissions) async {
+      await tester.pumpWidget(const SizedBox());
+      await start(tester, permissions: permissions);
+      await tab(tester, 'Service');
+      await tester.tap(find.text('C-0001'));
+      await tester.pumpAndSettle();
+    }
+
+    await open(const []);
+    expect(find.text('Field agent & visit'), findsOneWidget);
+    expect(find.text('Change field agent'), findsNothing);
+    await open(const ['complaints.view', 'complaints.assign']);
+    expect(find.text('Change field agent'), findsOneWidget);
   });
 }

@@ -76,12 +76,19 @@ http.Client demoClient() {
   return MockClient((req) async {
     http.Response reply(Object body, [int code = 200]) => http.Response.bytes(utf8.encode(jsonEncode(body)), code, headers: {'content-type': 'application/json'});
     final path = req.url.path.replaceFirst(RegExp(r'^/api'), '');
-    final user = {'id': 'u1', 'name': 'Lake City Traders', 'role': 'distributor', 'distributorId': 'd1', 'company': {'name': 'Eco Sor (demo)'}};
+    final user = {'id': 'u1', 'name': 'Lake City Traders', 'role': 'distributor', 'partnerType': 'distributor', 'permissions': ['complaints.assign'], 'distributorId': 'd1', 'company': {'name': 'Eco Sor (demo)'}};
     if (path == '/v1/auth/login') return reply({'data': {'token': 'demo-token', 'user': user}});
     if (path == '/v1/auth/me') return reply({'data': user});
     if (path == '/v1/auth/refresh') return reply({'data': {'token': 'demo-token'}});
     if (req.method != 'GET' && path.startsWith('/v1/notifications/') && path != '/v1/notifications/read-all') read.add(path.split('/')[3]);
     if (path == '/v1/notifications/read-all') read.addAll(['n1', 'n2', 'n3']);
+    if (path == '/v1/complaints/engineers') {
+      return reply({'data': [
+        {'engineerId': 'en1', 'name': 'Ravi Kumar', 'mobile': '9811100022', 'activeJobs': 2},
+        {'engineerId': 'en2', 'name': 'Imran Khan', 'mobile': '9811100033', 'activeJobs': 0},
+        {'engineerId': 'en3', 'name': 'Deepak Yadav', 'mobile': '9811100044', 'activeJobs': 4},
+      ]});
+    }
     if (req.method != 'GET') return reply({'data': {'id': 'c99', 'complaintNo': 'C-0099'}});
 
     if (path == '/v1/notifications') {
@@ -116,7 +123,8 @@ http.Client demoClient() {
       return reply({'data': [
         for (var i = 0; i < 6; i++)
           {'id': 'c${i + 1}', 'complaintNo': 'C-${(101 + i).toString().padLeft(4, '0')}', 'status': _complaintStatus[i], 'category': i.isEven ? 'inverter_not_working' : 'battery_not_charging', 'productCategory': i.isEven ? 'inverter' : 'battery',
-           'customerName': _customers[i], 'model': i.isEven ? 'PS1100' : 'TT150', 'createdAt': '2026-12-${(20 - i * 3).toString().padLeft(2, '0')}T10:00:00Z', 'engineerName': i == 0 ? null : 'Ravi Kumar'},
+           'customerName': _customers[i], 'model': i.isEven ? 'PS1100' : 'TT150', 'createdAt': '2026-12-${(20 - i * 3).toString().padLeft(2, '0')}T10:00:00Z', 'engineerName': i == 0 ? null : 'Ravi Kumar', 'engineerMobile': i == 0 ? null : '9811100022', 'serviceAddress': '${12 + i}, Station Road, Mathura', 'customerMobile': '98765432${10 + i}',
+           'scheduledDate': i == 0 ? null : '2026-12-${(22 + i).clamp(1, 28)}', 'assignmentNote': i == 0 ? null : 'Call before reaching. Shop is next to the bus stand.'},
       ], 'meta': {'total': 6}});
     }
     if (path == '/v1/distributors/d1') {

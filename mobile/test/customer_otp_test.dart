@@ -2,13 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:movement_tracking/api/api_client.dart';
 import 'package:movement_tracking/api/api_service.dart';
+import 'package:movement_tracking/config/lead_features.dart';
 import 'package:movement_tracking/demo/demo_server.dart';
 import 'package:movement_tracking/models/lead.dart';
 import 'package:movement_tracking/screens/field/field_update_lead_screen.dart';
 import 'package:movement_tracking/widgets/customer_otp_card.dart';
 import 'package:provider/provider.dart';
 
-Lead _lead() => Lead.fromJson({'_id': 'L1', 'name': 'Radhe Guest House', 'status': 'pending', 'capturedAt': '2026-12-20T05:00:00.000Z', 'contact': {'ownerName': 'Shyam', 'phone': '9876543210'}});
+Lead _lead({String phone = '9876543210', Map<String, dynamic>? visit}) => Lead.fromJson({'_id': 'L1', 'name': 'Radhe Guest House', 'status': 'pending', 'capturedAt': '2026-12-20T05:00:00.000Z', 'contact': {'ownerName': 'Shyam', 'phone': phone}, 'visit': ?visit});
 
 Widget _app(Widget home) => Provider<ApiService>.value(
       value: ApiService(ApiClient(baseUrl: 'https://demo.local/api', client: demoClient())),
@@ -62,7 +63,7 @@ void main() {
     tester.view.physicalSize = const Size(360, 2600);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    await tester.pumpWidget(_app(FieldUpdateLeadScreen(lead: _lead(), visitCheckIn: false, video: false, otpRequired: true)));
+    await tester.pumpWidget(_app(FieldUpdateLeadScreen(lead: _lead(), visitCheckIn: false, video: false, customerOtp: StepNeed.required)));
     expect(find.text('Customer OTP (required)'), findsOneWidget);
     await tester.enterText(find.widgetWithText(TextField, 'Update note'), 'Met the owner');
     await tester.scrollUntilVisible(find.text('Save Update'), 300, scrollable: find.byType(Scrollable).first);
@@ -72,12 +73,44 @@ void main() {
     expect(find.text('Update Lead'), findsOneWidget);
   });
 
-  testWidgets('with the server not ready the card shows but does not block', (tester) async {
+  Future<void> save(WidgetTester tester, Widget screen) async {
     tester.view.physicalSize = const Size(360, 2600);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    await tester.pumpWidget(_app(FieldUpdateLeadScreen(lead: _lead(), visitCheckIn: false, video: false, otpRequired: false)));
-    expect(find.text('Customer OTP'), findsOneWidget);
-    expect(find.text('Customer OTP (required)'), findsNothing);
+    await tester.pumpWidget(_app(screen));
+    await tester.enterText(find.widgetWithText(TextField, 'Update note'), 'Met the owner');
+    await tester.scrollUntilVisible(find.byType(ElevatedButton).last, 300, scrollable: find.byType(Scrollable).first);
+    await tester.tap(find.byType(ElevatedButton).last);
+    await tester.pump();
+  }
+
+  testWidgets('optional: the OTP is offered but does not block saving', (tester) async {
+    await save(tester, FieldUpdateLeadScreen(lead: _lead(), visitCheckIn: false, video: false, customerOtp: StepNeed.optional));
+    expect(find.text('Customer OTP (optional)'), findsOneWidget);
+    expect(find.text("Get the customer's OTP and verify it first."), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a server that cannot send OTPs: the app does not offer one', (tester) async {
+    await save(tester, FieldUpdateLeadScreen(lead: _lead(), visitCheckIn: false, video: false));
+    expect(find.byType(CustomerOtpCard), findsNothing);
+    expect(find.text("Get the customer's OTP and verify it first."), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('required, but no mobile number on the lead: the update goes through, as that is how the number gets there', (tester) async {
+    await save(tester, FieldUpdateLeadScreen(lead: _lead(phone: '0565 240'), visitCheckIn: false, video: false, customerOtp: StepNeed.required));
+    expect(find.byType(CustomerOtpCard), findsNothing);
+    expect(find.text("Get the customer's OTP and verify it first."), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('an OTP verified earlier in this visit is not asked for again', (tester) async {
+    final now = DateTime.now().toUtc();
+    final visit = {'checkedInAt': now.subtract(const Duration(minutes: 20)).toIso8601String(), 'otpVerifiedAt': now.subtract(const Duration(minutes: 5)).toIso8601String()};
+    await save(tester, FieldUpdateLeadScreen(lead: _lead(visit: visit), visitCheckIn: true, video: false, customerOtp: StepNeed.required));
+    expect(find.text('Customer OTP verified'), findsOneWidget);
+    expect(find.text("Get the customer's OTP and verify it first."), findsNothing);
+    await tester.pumpWidget(const SizedBox());
   });
 }
