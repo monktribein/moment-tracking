@@ -1,6 +1,6 @@
 import { Injectable, Logger, type OnApplicationBootstrap } from "@nestjs/common";
 import { type Db, SqlService } from "../../../database/sql/sql.service";
-import { ALL_PERMISSIONS, DEFAULT_GRANTS, DEFAULT_PARENT_ROLE, GRANTS_VERSION, INDUSTRY_ROLES, PERMISSIONS, ROLE_DEFS } from "../domain/rbac.constants";
+import { ALL_PERMISSIONS, DEFAULT_GRANTS, DEFAULT_PARENT_ROLE, GRANTS_ADDED, GRANTS_VERSION, INDUSTRY_ROLES, PERMISSIONS, ROLE_DEFS } from "../domain/rbac.constants";
 import type { Principal } from "../domain/principal";
 import { enabledModules, industryOf } from "../../platform/domain/company-modules";
 
@@ -9,7 +9,7 @@ const USER_SQL = `
          r.code AS role_code, r.name AS role_name, r.is_active AS role_active,
          c.status AS company_status, c.name AS company_name, c.disabled_modules AS company_disabled_modules, c.industry AS company_industry,
          e.id AS employee_id, e.is_active AS employee_active,
-         d.id AS distributor_id, d.is_active AS distributor_active, d.portal_access,
+         d.id AS distributor_id, d.is_active AS distributor_active, d.portal_access, d.partner_type,
          cu.id AS customer_id, cu.mobile_verified, cu.name AS customer_name
     FROM leads.lead_users u
     LEFT JOIN leads.roles r ON r.id = u.role_id
@@ -43,6 +43,8 @@ export interface UserRow {
   distributorId: string | null;
   distributorActive: boolean | null;
   portalAccess: boolean | null;
+  /** distributor or dealer; null when this is not a distributor login. */
+  partnerType: string | null;
   customerId: string | null;
   mobileVerified: boolean | null;
 }
@@ -110,14 +112,21 @@ export class RbacService implements OnApplicationBootstrap {
           [companyId, code, ROLE_DEFS[code].name, ROLE_DEFS[code].description, DEFAULT_PARENT_ROLE[code] ?? null],
         );
       const setting = await db.one<{ value: number }>(`SELECT value FROM leads.system_settings WHERE company_id = $1 AND key = 'rbac.grants_version'`, [companyId]);
-      if ((Number(setting?.value) || 0) >= GRANTS_VERSION) return;
+      const from = Number(setting?.value) || 0;
+      if (from >= GRANTS_VERSION) return;
       await db.exec(
         `INSERT INTO leads.role_permissions (company_id, role_id, permission_id)
          SELECT $1, r.id, p.id FROM leads.roles r JOIN leads.permissions p ON true WHERE r.company_id = $1 AND r.code = 'admin'
          ON CONFLICT (role_id, permission_id) DO NOTHING`,
         [companyId],
       );
-      for (const [role, codes] of Object.entries(DEFAULT_GRANTS))
+      const grants =
+        from < 7
+          ? Object.entries(DEFAULT_GRANTS)
+          : Object.entries(GRANTS_ADDED)
+              .filter(([version]) => Number(version) > from)
+              .flatMap(([, added]) => Object.entries(added));
+      for (const [role, codes] of grants)
         await db.exec(
           `INSERT INTO leads.role_permissions (company_id, role_id, permission_id)
            SELECT $1, r.id, p.id FROM leads.roles r JOIN leads.permissions p ON p.code = ANY($3::text[]) WHERE r.company_id = $1 AND r.code = $2
@@ -167,6 +176,7 @@ export class RbacService implements OnApplicationBootstrap {
       industry: industryOf(u.companyIndustry),
       employeeId: u.employeeId,
       distributorId: u.distributorId,
+      partnerType: u.distributorId ? (u.partnerType ?? "distributor") : null,
       customerId: u.customerId,
     };
   }

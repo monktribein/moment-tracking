@@ -204,7 +204,7 @@ export const eco = {
   auditLogs: (q: Query) => list("/audit-logs", q),
   uploadPhoto: (file: File) => upload<{ key: string }>("/uploads", { scope: "photo" }, file),
   fileUrl: (key: string) => get<{ url: string; expiresAt: string }>("/uploads/url", { key }),
-  registerPushDevice: (token: string) => post("/notifications/device", { token, platform: "web", app: "web" }),
+  registerPushDevice: (token: string) => post("/notifications/devices", { token, platform: "web", app: "web" }),
   put,
 };
 

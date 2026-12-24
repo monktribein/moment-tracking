@@ -124,8 +124,9 @@ are rejected.
 
 | Area | Routes |
 | --- | --- |
-| Sign-in | `POST /api/lead-collection/auth/login` (`{ phone, password }`), `GET /api/lead-collection/auth/me` |
+| Sign-in | `POST /api/lead-collection/auth/login` (`{ phone, password }`), `GET /api/lead-collection/auth/me`. Both return `features`: the visit steps this server can do (see *A field agent's visit* below) |
 | Leads | `/api/lead-collection/agent/leads`: `GET`, `GET stats`, `GET field-agents`, `GET :id`, `POST`, `PUT :id`, `DELETE :id`, `POST :id/assign` (lead executives and supervisors), `POST :id/complete` (field agents, after updating the lead: `{ location: { lat, lng, accuracy? }, images: [url], note? }`) |
+| Visits | on a lead that is the agent's own: `POST :id/check-in`, `POST :id/check-out` (`{ location: { lat, lng, accuracy? } }`), `POST :id/send-otp`, `POST :id/verify-otp` (`{ otp }`), `POST :id/review-request`, `GET :id/review-status` |
 | Attendance | `/api/lead-collection/agent/attendance`: `POST check-in` (`{ coords: { lat, lng, accuracy } }`), `POST check-out`, `GET today`, `GET history` |
 | Tracking | `/api/lead-collection/agent/tracking`: `GET`/`POST consent`, `POST fixes` (batch of up to 100 GPS points, `recordedAt` in UTC ISO), `GET today`, `GET day`, `GET history` |
 | Uploads | `POST /api/lead-collection/agent/uploads` (multipart `file`) |
@@ -151,6 +152,22 @@ Assignment rules:
 - A field agent sees their own and their assigned leads in any district, and can delete only leads
   they added themselves.
 
+### A field agent's visit
+
+Check in at the shop → the customer's OTP → update the lead → check out → ask for the customer's review → complete.
+The app offers only the steps in `features`: `{ visitCheckIn: true|false, customerOtp, customerReview: "off"|"optional"|"required" }`.
+
+- **Check-in / check-out:** saved as `visit` on the lead, with both positions and the distance from the shop. One
+  open visit at a time. `LEAD_VISIT_CHECK_IN=false` hides it.
+- **OTP:** sent to the phone on the lead; the customer tells it to the agent. 6 digits, 10 minutes, 5 tries, 30
+  seconds between sends, 3 an hour for a lead and 10 for a phone. Only a hash is stored (`lead_otps`, migration 0028).
+  With `LEAD_OTP_REQUIRED=true` an update is refused without it, except on a lead without a valid phone number.
+- **Review:** a WhatsApp link to `DASHBOARD_URL/lead-review/<token>`, no sign-in; the signed link is the proof
+  (`GET`/`POST /api/lead-collection/public/reviews/:token`, `{ rating, comment? }`). Customers who use the customer app
+  find the same visit there and confirm the review with an OTP (`/api/v1/visit-reviews`). It can be given once, in
+  either place, also after the lead was completed. With `LEAD_REVIEW_REQUIRED=true` completing waits for it.
+- Without a WhatsApp provider that delivers (`WHATSAPP_PROVIDER=log`) the OTP and the review are `off`.
+
 Rules: check-in needs GPS coordinates; shifts left open are closed 9 hours
 after check-in (`LEAD_AUTO_CHECKOUT_ENABLED=false` turns this off); raw GPS points are kept 180 days.
 
@@ -158,8 +175,8 @@ after check-in (`LEAD_AUTO_CHECKOUT_ENABLED=false` turns this off); raw GPS poin
 
 Distributors, purchase requests and payment verification, sales visits, customer complaints with OTP closure, HR and payroll (spec: `docs/Eco_Sor_SRS_V2.docx`). Swagger lists every route at `/api/docs`.
 
-- **Sign in:** `POST /api/v1/auth/login` with `{ identifier, password }` (email or 10-digit mobile). Staff, distributors and customers use the same endpoint; `GET /api/v1/auth/me` returns the role and permissions. A company Super Admin's console token also works on `/api/v1/*`, as the `admin` role. Sessions last `ECO_JWT_EXPIRES_IN` (default 8h); deactivating a user, logging out or changing the password ends them at once.
-- **Authorization:** every route is checked on the server by `@RequireRoles` / `@Permissions` (modules/rbac). The nine roles and their default permissions are in `rbac.constants.ts`; they are created for each company on first use and editable with `PUT /api/v1/roles/:id/permissions`.
+- **Sign in:** `POST /api/v1/auth/login` with `{ identifier, password }` (email or 10-digit mobile). Staff, distributors and customers use the same endpoint; `GET /api/v1/auth/me` returns the role and permissions, `partnerType` for a distributor login (`distributor` or `dealer`; the role is `distributor` for both) and `features`, the extra parts of the customer app this server can do (`visit_reviews`). A company Super Admin's console token also works on `/api/v1/*`, as the `admin` role. Sessions last `ECO_JWT_EXPIRES_IN` (default 8h); deactivating a user, logging out or changing the password ends them at once.
+- **Authorization:** every route is checked on the server by `@RequireRoles` / `@Permissions` (modules/rbac). The nine roles and their default permissions are in `rbac.constants.ts`; they are created for each company on first use and editable with `PUT /api/v1/roles/:id/permissions`. A new default permission needs a higher `GRANTS_VERSION` and an entry in `GRANTS_ADDED`: companies then get just that one, and what their admin took away stays away.
 - **Ownership:** a distributor sees only its own requests and payments, tele/field sales only their assigned distributors, an engineer only their assigned complaints, a customer only their own. Anything else is "not found".
 - **Data access:** these tables are SQL-managed (migrations 0004+), so the modules use raw SQL through `SqlService` (real transactions, `FOR UPDATE` row locks, partial unique indexes), not the Mongoose-style models. Never add a `NOT NULL` column to a model-backed table such as `lead_users` without a default trigger: the model layer inserts NULL for registered columns it does not set (see 0011).
 - **Audit:** every state change calls `AuditService.log(...)` inside the same transaction; `audit_logs` is append-only (`GET /api/v1/audit-logs`, admin).
@@ -167,15 +184,15 @@ Distributors, purchase requests and payment verification, sales visits, customer
 - **Private files:** payment proofs and receipts go to private storage (`STORAGE_DRIVER=local|s3`) and are opened only through short-lived signed links (`GET /payments/:id/proof-url`, `GET /uploads/url`).
 - **Route recording on duty:** the Employee app sends its points to `POST /api/v1/attendance/tracking/fixes` (batches of up to 100) between check-in and check-out, after the person agrees once (`POST /attendance/tracking/consent`; `GET /attendance/tracking` gives consent, duty and today's km). It reuses the field-agent tracking (`LeadTrackingService`, exported by `LeadCollectionModule`): same `lead_location_pings` table, filters, duplicate guard and distance rules, so points outside the shift are dropped and repeats ignored. Check-out saves the day's `distance_km`. HR, managers and admin read `GET /attendance/live` and `GET /attendance/:id/route` (the person can read their own route).
 - **WhatsApp:** `WHATSAPP_PROVIDER=log|meta|interakt|gupshup|aknexus` (credentials in env only; `aknexus` sends plain text with `WHATSAPP_INSTANCE_ID` and `WHATSAPP_API_KEY` = its Access Token; the words are `TEXT_MESSAGES` in `whatsapp-providers.ts`). Every message is saved in `whatsapp_logs`; failures are retried up to 3 times every minute. One-time codes are never stored or logged and are never retried.
-- **Complaints:** raised by the customer (`POST /complaints`), or by a distributor or dealer for their customer (`POST /complaints/for-customer`; a dealer is a distributor record with `partnerType: dealer`, same portal). Closing always goes: service report `resolved` -> the customer gets a rating request (app and WhatsApp link `DASHBOARD_URL/rate/<token>`, no sign-in) -> their rating (`POST /complaints/:id/feedback` or `POST /complaint-ratings/:token`) sends the OTP to their WhatsApp -> the engineer, support, distributor or dealer enters it (`verify-otp`, then `close`). Without a rating given after the last report no OTP is sent and `close` is refused. A rated complaint whose OTP is not given closes by itself after `COMPLAINT_AUTO_CLOSE_DAYS` (default 2, 0 = never; checked every 10 minutes); an unrated one stays open. See `ComplaintClosureService`.
-- **Push notifications:** the Employee and customer apps register their Firebase (FCM) token after sign-in with `POST /api/v1/notifications/devices` (`{ token, platform: android|ios, app: employee|customer }`; table `push_devices`, migration 0013); a phone can take itself off with `POST /api/v1/notifications/devices/remove`. A logout, password change or password reset ends every session and forgets all of the person's phones. Every in-app notification is then also pushed to the person's phones (FCM HTTP v1 with a service account, no SDK) once `FCM_SERVICE_ACCOUNT` is set; without it nothing is sent, and tokens are still saved. A failed push is not retried (the in-app notification is there either way); tokens Firebase reports as gone are deleted. Who gets one: customers about their complaints, the creator of a purchase request about its progress, an engineer about a new or reassigned job (`job_assigned`), and a sales executive about a new or rescheduled visit (`visit_assigned`).
-- **Tests:** `npm test` (rules), `npm run test:pg` (`test/eco-flow.pg-spec.ts` runs the whole API on a real Postgres).
+- **Complaints:** raised by the customer (`POST /complaints`), or by a distributor or dealer for their customer (`POST /complaints/for-customer`; a dealer is a distributor record with `partnerType: dealer`, same portal). Support, and distributors and dealers for their own customers, assign the engineer (`GET /complaints/engineers`, `POST /complaints/:id/assign` / `reassign`, permission `complaints.assign`). Closing always goes: service report `resolved` -> the customer gets a rating request (app and WhatsApp link `DASHBOARD_URL/rate/<token>`, no sign-in) -> their rating (`POST /complaints/:id/feedback` or `POST /complaint-ratings/:token`) sends the OTP to their WhatsApp -> the engineer, support, distributor or dealer enters it (`verify-otp`, then `close`). Without a rating given after the last report no OTP is sent and `close` is refused. A rated complaint whose OTP is not given closes by itself after `COMPLAINT_AUTO_CLOSE_DAYS` (default 2, 0 = never; checked every 10 minutes); an unrated one stays open. See `ComplaintClosureService`.
+- **Push notifications:** the Employee, customer and distributor apps and the web dashboard register their Firebase (FCM) token after sign-in with `POST /api/v1/notifications/devices` (`{ token, platform: android|ios|web, app: employee|customer|distributor|web }`; table `push_devices`, migrations 0013 and 0029); a phone can take itself off with `POST /api/v1/notifications/devices/remove`. A logout, password change or password reset ends every session and forgets all of the person's phones. Every in-app notification is then also pushed to the person's phones (FCM HTTP v1 with a service account, no SDK) once `FCM_SERVICE_ACCOUNT` is set; without it nothing is sent, and tokens are still saved. A failed push is not retried (the in-app notification is there either way); tokens Firebase reports as gone are deleted. Who gets one: customers about their complaints, the creator of a purchase request about its progress, a distributor about its shipments and its customers' complaints, an engineer about a new or reassigned job (`job_assigned`), and a sales executive about a new or rescheduled visit (`visit_assigned`).
+- **Tests:** `npm test` (rules), `npm run test:pg` (`test/eco-flow.pg-spec.ts` runs the whole API on a real Postgres, `test/field-visit.pg-spec.ts` a field agent's visit).
 
 ## Deploying (separate server)
 
 1. Server env: everything in `.env.example`, with `NODE_ENV=production`, the production database
-   URL, `CORS_ORIGINS` (the web dashboard's URL(s); required), `TRUST_PROXY=true` behind nginx, and
-   `SWAGGER_ENABLED=false` if the docs should not be public. `JWT_SECRET` and `LEAD_JWT_SECRET`
+   URL, `CORS_ORIGINS` (the web dashboard's URL(s); required), `TRUST_PROXY=true` behind nginx, and no
+   `SWAGGER_ENABLED=true`: that opens the API docs to everyone. `JWT_SECRET` and `LEAD_JWT_SECRET`
    must be 32+ characters (the API refuses to start otherwise).
 2. Each deploy:
    ```bash
@@ -198,9 +215,10 @@ Distributors, purchase requests and payment verification, sales visits, customer
 
 ## Push notifications (Firebase Cloud Messaging)
 
-One push system serves the Eco Sor Employee and Customer apps and the Movement Tracking field
-app: `PushService` + `FcmClient` (FCM HTTP v1, no SDK) and the `leads.push_devices` table
-(migrations 0013 and 0016). Every notification goes through `WhatsAppService.notify()`: it writes
+One push system serves the Eco Sor Employee and Customer apps, the distributor app, the web dashboard
+and the Movement Tracking field app: `PushService` + `FcmClient` (FCM HTTP v1, no SDK) and the
+`leads.push_devices` table (migrations 0013, 0016 and 0029). Super Admins and the platform owner have no
+notifications, so the admin app has no push. Every notification goes through `WhatsAppService.notify()`: it writes
 the in-app row in `leads.notifications` (what the app's notification list shows) and pushes it, in
 the background, to every phone of that person. A failed push is not retried (the in-app
 notification is there either way); tokens Firebase reports as gone are deleted at once. A phone
@@ -222,7 +240,7 @@ Endpoints:
 
 | Method | Path | Who |
 |---|---|---|
-| POST | `/api/v1/notifications/devices` (`{ token, platform, app: employee\|customer }`), `/devices/remove` | Eco Sor apps, after sign-in / at sign-out |
+| POST | `/api/v1/notifications/devices` (`{ token, platform, app: employee\|customer\|distributor\|web }`), `/devices/remove` | Eco Sor apps, distributor app and dashboard, after sign-in / at sign-out |
 | POST / PUT / DELETE | `/api/lead-collection/agent/device-token` (`{ fcmToken, platform?, oldToken? }`) | field app: register / refresh / remove on logout |
 | GET | `/api/lead-collection/agent/notifications` (`?unread=true&page=&limit=`) | field app history |
 | POST | `/api/lead-collection/agent/notifications/:id/read`, `.../read-all` | field app |
@@ -240,7 +258,8 @@ Endpoints:
    `PUSH_ENABLED=false` (kill switch), `FCM_PROJECT_ID`.
 3. Apply the migrations to the production database **before** the new code serves traffic:
    `npm run db:migrate` (0012 announcements, 0016 lets `push_devices` hold the field app's phones
-   and carries over any phones saved in an earlier `leads.device_tokens`; nothing is dropped), either
+   and carries over any phones saved in an earlier `leads.device_tokens`, 0029 the distributor app's phones
+   and dashboard browsers; nothing is dropped), either
    from a machine with `SUPABASE_MIGRATION_URL` set, or in the build command:
    `npm ci --include=dev && npm run build && npm run db:migrate`.
 4. Deploy. The log shows `Push notifications are on (Firebase project <id>)` and

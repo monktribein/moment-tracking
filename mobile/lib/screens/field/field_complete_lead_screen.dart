@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../api/api_service.dart';
-import '../../config/lead_review.dart';
+import '../../config/lead_features.dart';
 import '../../models/lead.dart';
 import '../../models/lead_review.dart';
 import '../../services/location_service.dart';
@@ -12,15 +12,15 @@ import '../../widgets/lead_photos_field.dart';
 
 /// Finishes the agent's part of a lead, in order:
 ///  1. Visit proof: GPS position and a camera photo (a note is optional).
-///  2. The customer's review, given by the customer on their own phone with an OTP. Here the agent only sends
-///     the request and waits; the verified review appears when the customer is done.
-/// Step 2 only shows when [customerReview] is on (see config/lead_review.dart). The lead is closed later by
-/// the company, never here. Pops with the completed [Lead].
+///  2. The customer's review, given by the customer on their own phone. Here the agent only sends the request;
+///     the review appears when the customer is done.
+/// Step 2 only shows when [customerReview] is on (see config/lead_features.dart), and completing waits for it
+/// only when it is required. The lead is closed later by the company, never here. Pops with the completed [Lead].
 class FieldCompleteLeadScreen extends StatefulWidget {
-  const FieldCompleteLeadScreen({super.key, required this.lead, bool? customerReview}) : customerReview = customerReview ?? leadOtpReviewReady;
+  FieldCompleteLeadScreen({super.key, required this.lead, StepNeed? customerReview}) : customerReview = customerReview ?? LeadFeatures.current.customerReview;
 
   final Lead lead;
-  final bool customerReview;
+  final StepNeed customerReview;
 
   @override
   State<FieldCompleteLeadScreen> createState() => _FieldCompleteLeadScreenState();
@@ -65,7 +65,7 @@ class _FieldCompleteLeadScreenState extends State<FieldCompleteLeadScreen> {
 
   bool get _proofDone => _location != null && !_photos.isEmpty;
   bool get _reviewDone => _review?.done ?? false;
-  bool get _ready => _proofDone && (!widget.customerReview || _reviewDone);
+  bool get _ready => _proofDone && (widget.customerReview != StepNeed.required || _reviewDone);
 
   Future<void> _complete() async {
     final fix = _location;
@@ -96,7 +96,8 @@ class _FieldCompleteLeadScreenState extends State<FieldCompleteLeadScreen> {
   @override
   Widget build(BuildContext context) {
     final fix = _location;
-    final review = widget.customerReview;
+    final review = widget.customerReview != StepNeed.off;
+    final optional = widget.customerReview == StepNeed.optional;
     return Scaffold(
       appBar: AppBar(title: const Text('Complete Lead')),
       body: SingleChildScrollView(
@@ -150,16 +151,26 @@ class _FieldCompleteLeadScreenState extends State<FieldCompleteLeadScreen> {
                 listenable: _photos,
                 builder: (context, _) => _Step(
                   number: 2,
-                  title: 'Customer review',
+                  title: optional ? 'Customer review (optional)' : 'Customer review',
                   done: _reviewDone,
                   locked: !_proofDone,
                   lockedText: 'Finish step 1 first',
-                  child: CustomerReviewRequestCard(
-                    phone: widget.lead.contact.phone,
-                    enabled: !_saving,
-                    onSend: () => context.read<ApiService>().fieldSendLeadReviewRequest(widget.lead.id),
-                    onCheck: () => context.read<ApiService>().fieldLeadReviewStatus(widget.lead.id),
-                    onDone: (status) => setState(() => _review = status),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      CustomerReviewRequestCard(
+                        phone: widget.lead.contact.phone,
+                        enabled: !_saving,
+                        onSend: () => context.read<ApiService>().fieldSendLeadReviewRequest(widget.lead.id),
+                        onCheck: () => context.read<ApiService>().fieldLeadReviewStatus(widget.lead.id),
+                        onDone: (status) => setState(() => _review = status),
+                      ),
+                      if (optional && !_reviewDone)
+                        const Padding(
+                          padding: EdgeInsets.only(top: 8),
+                          child: Text('You need not wait: complete the lead now, and the customer can still answer later.', style: TextStyle(fontSize: 12.5, color: AppColors.muted)),
+                        ),
+                    ],
                   ),
                 ),
               ),

@@ -62,6 +62,44 @@ export interface LeadCompletion {
   location: { lat: number; lng: number; accuracy: number | null };
   images: string[];
   note: string;
+  /** The customer's review the lead was completed with (when reviews are required). */
+  review?: { rating: number; comment: string; reviewedAt: string };
+  /** That review was confirmed with an OTP. */
+  otpVerified?: boolean;
+}
+
+/** The customer's own review of a field agent's visit (given on the link sent to the lead's phone). */
+export interface LeadReview {
+  requestedAt: string;
+  requestedById: string;
+  requestedByName: string;
+  /** The phone the link was sent to, as saved on the lead then. */
+  phone: string;
+  /** The visit the review is about: when the agent came, and for how many minutes (null when they did not check in and out). */
+  visitedAt: string;
+  minutes: number | null;
+  /** How many times the link was sent. */
+  requests: number;
+  /** 1 to 5; null until the customer reviews. */
+  rating: number | null;
+  comment: string;
+  reviewedAt: string | null;
+  /** Given in the customer app and confirmed with an OTP (on the web page the signed link is the proof). */
+  otpVerified?: boolean;
+}
+
+/** A field agent's visit to a lead's shop: checked in on arrival, checked out when the update is done. */
+export interface LeadVisit {
+  checkedInAt: string;
+  checkedOutAt: string | null;
+  agentId: string;
+  agentName: string;
+  checkInLocation: { lat: number; lng: number; accuracy: number | null };
+  checkOutLocation: { lat: number; lng: number; accuracy: number | null } | null;
+  /** Straight-line metres from the shop's saved position at check-in (null when the lead has no position). */
+  distanceFromShopM: number | null;
+  /** When the customer's OTP for this visit was accepted; null until then. */
+  otpVerifiedAt?: string | null;
 }
 
 export interface LeadRecord {
@@ -103,6 +141,10 @@ export interface LeadRecord {
   lastUpdatedByName?: string;
   lastUpdatedByRole?: string;
   completion?: LeadCompletion | null;
+  /** The customer's review of the agent's visit; null until it is asked for. */
+  review?: LeadReview | null;
+  /** The agent's latest visit to the shop; null until the first check-in. */
+  visit?: LeadVisit | null;
   documentChecklist?: any;
   documentCategory?: string;
   docVerificationStatus?: string;

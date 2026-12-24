@@ -13,7 +13,30 @@ Future<void> pumpFor(WidgetTester tester, [int n = 8]) async {
   }
 }
 
+/// A session that is signed in from the start, as the server described the user.
+class _SignedInAs extends AuthController {
+  _SignedInAs(super.api, super.config, Map<String, dynamic> user) {
+    state = SignedIn(EcoUser(user));
+  }
+}
+
 void main() {
+  test('visit reviews show only when the server lists them for the customer', () {
+    bool shown(Map<String, dynamic> extra) {
+      const config = AuthConfig(allowedRoles: {'customer'}, wrongAppMessage: 'wrong app', tokenKey: 'demo', app: 'customer');
+      final container = ProviderContainer(overrides: [
+        authControllerProvider.overrideWith((ref) => _SignedInAs(ApiClient(TokenStore(inMemory: true), adapter: DemoAdapter()), config, {'id': 'u1', 'role': 'customer', ...extra})),
+      ]);
+      addTearDown(container.dispose);
+      return container.read(visitReviewEnabledProvider);
+    }
+
+    expect(shown({'features': ['visit_reviews']}), isTrue);
+    expect(shown({'features': <String>[]}), isFalse);
+    // An older server sends no list.
+    expect(shown({}), isFalse);
+  });
+
   testWidgets('visit review: rate, ask for the OTP, a wrong OTP is refused, the right one saves the review', (tester) async {
     final onError = FlutterError.onError;
     FlutterError.onError = (d) {
@@ -26,7 +49,6 @@ void main() {
     late ProviderContainer container;
     await tester.pumpWidget(ProviderScope(
       overrides: [
-        visitReviewEnabledProvider.overrideWithValue(true),
         authConfigProvider.overrideWithValue(const AuthConfig(allowedRoles: {'customer'}, wrongAppMessage: 'wrong app', tokenKey: 'demo', app: 'customer')),
         tokenStoreProvider.overrideWithValue(TokenStore(inMemory: true)),
         apiClientProvider.overrideWith((ref) => ApiClient(ref.watch(tokenStoreProvider), adapter: DemoAdapter())),
@@ -49,6 +71,14 @@ void main() {
     expect(find.text('Radhe Guest House'), findsOneWidget);
     expect(find.text('Hotel Sagar'), findsOneWidget);
     expect(find.text('Review now'), findsNWidgets(2));
+
+    // Given through the WhatsApp link: saved, but no OTP was used.
+    await tester.tap(find.text('Hotel Sagar'));
+    await pumpFor(tester);
+    expect(find.text('You reviewed this visit'), findsOneWidget);
+    expect(find.text('Review verified with OTP'), findsNothing);
+    router.pop();
+    await pumpFor(tester, 14);
 
     await tester.tap(find.text('Radhe Guest House'));
     await pumpFor(tester);

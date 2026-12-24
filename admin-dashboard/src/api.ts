@@ -7,6 +7,7 @@ import type {
   CompanyAdmin,
   CompanyDetail,
   Lead,
+  LeadReviewPage,
   LeadStats,
   LiveFix,
   Paged,
@@ -366,6 +367,15 @@ export const platformApi = {
       method: "POST",
       body: password ? { password } : {},
     }),
+};
+
+const reviewPath = (token: string) => `/lead-collection/public/reviews/${encodeURIComponent(token)}`;
+
+/** The page behind a customer's review link: no sign-in, the signed link is the key. */
+export const leadReviewApi = {
+  page: (token: string) => request<LeadReviewPage>(reviewPath(token), { auth: false }),
+  submit: (token: string, rating: number, comment: string) =>
+    request<Omit<LeadReviewPage, "visitedAt">>(reviewPath(token), { method: "POST", body: { rating, ...(comment ? { comment } : {}) }, auth: false }),
 };
 
 const S = "/lead-collection/agent/leads";

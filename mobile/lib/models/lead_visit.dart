@@ -2,14 +2,35 @@ import 'dart:math' as math;
 
 /// The agent's last visit to a lead's shop: when they checked in and out.
 class LeadVisit {
-  const LeadVisit({this.checkedInAt, this.checkedOutAt});
+  const LeadVisit({this.checkedInAt, this.checkedOutAt, this.agentId = '', this.otpVerifiedAt});
 
   final DateTime? checkedInAt;
   final DateTime? checkedOutAt;
 
+  /// Who checked in (empty when the server did not say).
+  final String agentId;
+
+  /// When the customer's OTP was accepted during this visit.
+  final DateTime? otpVerifiedAt;
+
+  /// The server lets a visit nobody checked out of lapse after this long, and an accepted OTP too.
+  static const validFor = Duration(hours: 12);
+
   /// Checked in and not yet out.
   bool get open => checkedInAt != null && checkedOutAt == null;
   bool get finished => checkedInAt != null && checkedOutAt != null;
+
+  bool get otpVerified => otpVerifiedAt != null && DateTime.now().difference(otpVerifiedAt!) < validFor;
+
+  /// Whether this visit still counts for [agent]: they are at the shop, or were there earlier today. A colleague's
+  /// visit, one from another day or a forgotten one does not, and the agent checks in again.
+  bool countsFor(String? agent) {
+    if (agent != null && agentId.isNotEmpty && agentId != agent) return false;
+    final now = DateTime.now();
+    if (open) return now.difference(checkedInAt!) < validFor;
+    final out = checkedOutAt;
+    return finished && out!.year == now.year && out.month == now.month && out.day == now.day;
+  }
 
   /// Minutes between check-in and check-out (or now, while the visit is open).
   int get minutes {
@@ -21,6 +42,8 @@ class LeadVisit {
   factory LeadVisit.fromJson(Map<String, dynamic> json) => LeadVisit(
         checkedInAt: DateTime.tryParse('${json['checkedInAt'] ?? ''}')?.toLocal(),
         checkedOutAt: DateTime.tryParse('${json['checkedOutAt'] ?? ''}')?.toLocal(),
+        agentId: '${json['agentId'] ?? ''}',
+        otpVerifiedAt: DateTime.tryParse('${json['otpVerifiedAt'] ?? ''}')?.toLocal(),
       );
 }
 

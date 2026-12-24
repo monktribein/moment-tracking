@@ -3,11 +3,12 @@ import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
 import '../../api/api_service.dart';
-import '../../config/lead_review.dart';
+import '../../config/lead_features.dart';
 import '../../config/lead_video.dart';
 import '../../config/lead_visit.dart';
 import '../../models/lead.dart';
 import '../../models/lead_visit.dart';
+import '../../services/auth_service.dart';
 import '../../services/location_service.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/customer_otp_card.dart';
@@ -16,20 +17,19 @@ import '../../widgets/lead_video_field.dart';
 
 /// The field agent's update of a lead. Pops with the saved [Lead].
 ///
-/// With [visitCheckIn] on (see config/lead_visit.dart) the update is a visit: check in at the shop first,
+/// With [visitCheckIn] on (see config/lead_features.dart) the update is a visit: check in at the shop first,
 /// then fill the update, then "Save & check out". The form stays locked until the agent has checked in.
 class FieldUpdateLeadScreen extends StatefulWidget {
-  const FieldUpdateLeadScreen({super.key, required this.lead, bool? visitCheckIn, bool? video, bool? otpRequired, this.locate})
-      : visitCheckIn = visitCheckIn ?? leadVisitCheckInReady,
-        otpRequired = otpRequired ?? leadOtpReviewReady,
+  FieldUpdateLeadScreen({super.key, required this.lead, bool? visitCheckIn, bool? video, StepNeed? customerOtp, this.locate})
+      : visitCheckIn = visitCheckIn ?? LeadFeatures.current.visitCheckIn,
+        customerOtp = customerOtp ?? LeadFeatures.current.customerOtp,
         video = video ?? leadVideoReady;
 
   final Lead lead;
   final bool visitCheckIn;
 
-  /// The customer's OTP must be verified before the update can be saved. The card itself is always shown;
-  /// it only blocks saving once the server has the OTP calls (see config/lead_review.dart).
-  final bool otpRequired;
+  /// The customer's OTP. [StepNeed.required]: the update cannot be saved before it is verified.
+  final StepNeed customerOtp;
 
   /// Offers a short video next to the photos (see config/lead_video.dart).
   final bool video;
@@ -54,7 +54,7 @@ class _FieldUpdateLeadScreenState extends State<FieldUpdateLeadScreen> {
   bool _otpVerified = false;
   bool _saving = false;
 
-  late LeadVisit? _visit = widget.lead.visit;
+  late LeadVisit? _visit = _mine(widget.lead.visit);
   bool _working = false; // checking in or out
   String? _visitError;
   String? _farWarning;
@@ -62,6 +62,13 @@ class _FieldUpdateLeadScreenState extends State<FieldUpdateLeadScreen> {
 
   bool get _in => _visit?.open ?? false;
   bool get _out => _visit?.finished ?? false;
+
+  /// The visit on the lead, unless it is a colleague's or an old one: then the agent checks in again.
+  LeadVisit? _mine(LeadVisit? visit) => visit != null && visit.countsFor(context.read<AuthService?>()?.session?.id) ? visit : null;
+
+  /// The OTP goes to the phone saved on the lead. Without a mobile number there the server does not ask for one.
+  late final bool _otpOffered = widget.customerOtp != StepNeed.off && RegExp(r'[6-9]\d{9}$').hasMatch(widget.lead.contact.phone.replaceAll(RegExp(r'\D'), ''));
+  bool get _otpDone => _otpVerified || (_visit?.otpVerified ?? false);
 
   @override
   void initState() {
@@ -85,7 +92,9 @@ class _FieldUpdateLeadScreenState extends State<FieldUpdateLeadScreen> {
   Future<void> _loadVisit() async {
     try {
       final fresh = await context.read<ApiService>().fieldGetLead(widget.lead.id);
-      if (mounted && fresh.visit != null) setState(() => _visit = fresh.visit);
+      if (!mounted || _visit != null) return;
+      final visit = _mine(fresh.visit);
+      if (visit != null) setState(() => _visit = visit);
     } catch (_) {
       // Not knowing is fine: the agent checks in as usual.
     }
@@ -147,7 +156,7 @@ class _FieldUpdateLeadScreenState extends State<FieldUpdateLeadScreen> {
     final contactChanged = owner != lead.contact.ownerName || phone != lead.contact.phone;
     final alreadySaved = _saved != null;
     if (!alreadySaved) {
-      if (widget.otpRequired && !_otpVerified) {
+      if (widget.customerOtp == StepNeed.required && _otpOffered && !_otpDone) {
         _say("Get the customer's OTP and verify it first.");
         return;
       }
@@ -286,20 +295,17 @@ class _FieldUpdateLeadScreenState extends State<FieldUpdateLeadScreen> {
             const SizedBox(height: 16),
             LeadVideoField(video: _video),
           ],
-          const SizedBox(height: 16),
-          Builder(
-            builder: (context) {
-              final api = context.read<ApiService>();
-              return CustomerOtpCard(
-                phone: widget.lead.contact.phone,
-                required: widget.otpRequired,
-                verified: _otpVerified,
-                onSend: () => api.fieldSendCustomerOtp(widget.lead.id),
-                onVerify: (otp) => api.fieldVerifyCustomerOtp(widget.lead.id, otp),
-                onVerified: () => setState(() => _otpVerified = true),
-              );
-            },
-          ),
+          if (_otpOffered) ...[
+            const SizedBox(height: 16),
+            CustomerOtpCard(
+              phone: widget.lead.contact.phone,
+              required: widget.customerOtp == StepNeed.required,
+              verified: _otpDone,
+              onSend: () => context.read<ApiService>().fieldSendCustomerOtp(widget.lead.id),
+              onVerify: (otp) => context.read<ApiService>().fieldVerifyCustomerOtp(widget.lead.id, otp),
+              onVerified: () => setState(() => _otpVerified = true),
+            ),
+          ],
         ],
       );
 }

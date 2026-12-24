@@ -84,8 +84,8 @@ export class ServiceService {
     await db.exec(`UPDATE leads.complaint_assignments SET is_current = false, unassigned_at = now() WHERE complaint_id = $1 AND is_current`, [c.id]);
     await db.exec(`UPDATE leads.service_visits SET status = 'cancelled' WHERE complaint_id = $1 AND status IN ('scheduled','checked_in')`, [c.id]);
     const a = await db.one<{ id: string }>(
-      `INSERT INTO leads.complaint_assignments (id, company_id, complaint_id, engineer_id, assigned_by, scheduled_date, reason) VALUES (${NEW_ID}, $1, $2, $3, $4, $5, $6) RETURNING id`,
-      [actor.companyId, c.id, dto.engineerId, actor.id, dto.scheduledDate ?? null, reason ?? dto.note ?? null],
+      `INSERT INTO leads.complaint_assignments (id, company_id, complaint_id, engineer_id, assigned_by, scheduled_date, reason, note) VALUES (${NEW_ID}, $1, $2, $3, $4, $5, $6, $7) RETURNING id`,
+      [actor.companyId, c.id, dto.engineerId, actor.id, dto.scheduledDate ?? null, reason ?? dto.note ?? null, dto.note ?? ""],
     );
     await db.exec(`INSERT INTO leads.service_visits (company_id, complaint_id, assignment_id, engineer_id, scheduled_date) VALUES ($1, $2, $3, $4, $5)`, [actor.companyId, c.id, a!.id, dto.engineerId, dto.scheduledDate ?? null]);
     return a!.id;
@@ -222,7 +222,8 @@ export class ServiceService {
 
   /** A customer (own complaint) or support staff can reopen a resolved or closed complaint with a reason. */
   async reopen(actor: Principal, id: string, reason: string) {
-    if (actor.role !== "customer" && !can(actor, "complaints.assign")) throw new ForbiddenException("Not allowed");
+    // A distributor or dealer may assign engineers, but reopening is for the customer and support.
+    if (actor.role !== "customer" && (actor.role === "distributor" || !can(actor, "complaints.assign"))) throw new ForbiddenException("Not allowed");
     const out = await this.run(
       actor,
       id,

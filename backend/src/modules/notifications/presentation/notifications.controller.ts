@@ -24,7 +24,7 @@ class DeviceTokenDto {
 }
 class RegisterDeviceDto extends DeviceTokenDto {
   @IsIn(["android", "ios", "web"]) platform!: "android" | "ios" | "web";
-  @IsIn(["employee", "customer", "web"]) app!: "employee" | "customer" | "web";
+  @IsIn(["employee", "customer", "distributor", "web"]) app!: "employee" | "customer" | "distributor" | "web";
 }
 
 @EcoController("notifications", "Eco Sor - Notifications")
@@ -55,7 +55,8 @@ export class NotificationsController {
 
   /**
    * The app on this phone receives the signed-in person's notifications as push messages. Sent by
-   * the Employee and customer apps after sign-in (and when Firebase gives them a new token).
+   * the Employee, customer and distributor apps and the web dashboard after sign-in (and when Firebase
+   * gives them a new token).
    */
   @Post("devices")
   @Permissions("notifications.view")

@@ -77,11 +77,12 @@ class _MovementTrackingAppState extends State<MovementTrackingApp>
     super.dispose();
   }
 
-  /// Back in the foreground: pushes may have arrived meanwhile.
+  /// Back in the foreground: pushes may have arrived meanwhile, and the server may do more (or less) by now.
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed && _auth.isAuthenticated) {
       NotificationService.instance.notifyInboxChanged();
+      _auth.refreshFeatures();
     }
   }
 

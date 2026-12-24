@@ -7,6 +7,12 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+// Push notifications: this plugin reads android/app/google-services.json, which is not in git.
+// Without the file the app builds as usual and simply has no push.
+if (file("google-services.json").exists()) {
+    apply(plugin = "com.google.gms.google-services")
+}
+
 // Release signing: android/key.properties (never committed) points at your
 // upload keystore; see android/key.properties.example. Without it, release
 // builds fall back to the debug key, which Google Play does not accept.

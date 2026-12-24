@@ -32,6 +32,33 @@ void main() {
     });
   });
 
+  group('visit note', () {
+    const timeline = [
+      {'type': 'created'},
+      {'type': 'assigned', 'reason': 'Old note'},
+      {'type': 'assigned', 'reason': 'First engineer is on leave'},
+    ];
+
+    test('shows the note, not the reason the engineer was changed', () {
+      expect(visitNote({'assignmentNote': ' Ring the bell ', 'timeline': timeline}), 'Ring the bell');
+      expect(visitNote({'assignmentNote': '', 'timeline': timeline}), '');
+    });
+
+    test('an older assignment kept its note in the reason of the last assignment', () {
+      expect(visitNote({'assignmentNote': null, 'timeline': timeline}), 'First engineer is on leave');
+      expect(visitNote({'timeline': const [{'type': 'created'}]}), '');
+      expect(visitNote({}), '');
+    });
+  });
+
+  group('extra screens', () {
+    test('only what the server lists; an older server lists nothing', () {
+      expect(EcoUser({'features': ['visit_reviews']}).hasFeature('visit_reviews'), isTrue);
+      expect(EcoUser({'features': <String>[]}).hasFeature('visit_reviews'), isFalse);
+      expect(EcoUser({}).hasFeature('visit_reviews'), isFalse);
+    });
+  });
+
   group('token expiry', () {
     test('reads the exp claim of a JWT', () {
       String part(Map<String, dynamic> m) => base64Url.encode(utf8.encode(jsonEncode(m))).replaceAll('=', '');

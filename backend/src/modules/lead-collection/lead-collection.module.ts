@@ -12,6 +12,8 @@ import { LeadAgentNotificationsController } from "./presentation/lead-agent-noti
 import { LeadAuthController } from "./presentation/lead-auth.controller";
 import { LeadSupervisorController } from "./presentation/lead-supervisor.controller";
 import { LeadUploadController } from "./presentation/lead-upload.controller";
+import { LeadReviewPublicController } from "./presentation/lead-review-public.controller";
+import { VisitReviewsController } from "./presentation/visit-reviews.controller";
 import { LeadAttendanceAgentController } from "./presentation/lead-attendance-agent.controller";
 import { LeadTrackingAgentController } from "./presentation/lead-tracking-agent.controller";
 import { LeadAgentGuard } from "./presentation/guards/lead-agent.guard";
@@ -24,6 +26,8 @@ import { SuperAdminModule } from "../super-admin/super-admin.module";
 import { LeadAttendanceService } from "./application/lead-attendance.service";
 import { LeadTrackingService } from "./application/lead-tracking.service";
 import { LeadAutoCheckoutService } from "./application/lead-auto-checkout.service";
+import { LeadOtpService } from "./application/lead-otp.service";
+import { VisitReviewsService } from "./application/visit-reviews.service";
 
 @Module({
   imports: [
@@ -51,6 +55,8 @@ import { LeadAutoCheckoutService } from "./application/lead-auto-checkout.servic
     LeadAdminController,
     LeadSupervisorController,
     LeadUploadController,
+    LeadReviewPublicController,
+    VisitReviewsController,
     LeadAttendanceAgentController,
     LeadTrackingAgentController,
   ],
@@ -58,6 +64,8 @@ import { LeadAutoCheckoutService } from "./application/lead-auto-checkout.servic
     LeadAuthService,
     LeadUsersService,
     LeadsService,
+    LeadOtpService,
+    VisitReviewsService,
     LeadAttendanceService,
     LeadTrackingService,
     LeadAutoCheckoutService,

@@ -36,6 +36,7 @@ Map<String, dynamic> _user(String role) => {
       'id': 'u-$role', 'name': role == 'customer' ? 'Mohan Lal' : _people[role.hashCode.abs() % 8], 'phone': role == 'customer' ? '9000000010' : '9000000001', 'email': 'demo@example.test', 'role': role,
       'employeeId': role == 'customer' ? null : 'e1', 'customerId': role == 'customer' ? 'cu1' : null, 'industry': 'marketing',
       'company': {'name': 'Eco Sor (demo)', 'industry': 'marketing'}, 'permissions': ['*'], 'modules': ['sales', 'orders', 'service', 'hr', 'field_tracking'],
+      'features': [if (role == 'customer') 'visit_reviews'],
     };
 
 Map<String, dynamic> _order(int i) {
@@ -86,11 +87,11 @@ Map<String, dynamic> _complaint(int i) {
     'customerName': ['Mohan Lal', 'Sita Devi', 'Rakesh Gupta', 'Anjali Verma', 'Dinesh Kumar', 'Meena Sharma', 'Harish Goyal', 'Kavita Rao'][i % 8], 'customerMobile': '98765${(10010 + i * 31).toString().padLeft(5, '0')}',
     'serviceAddress': '${5 + i} Gandhi Nagar, ${_cities[i % 8]}', 'city': _cities[i % 8], 'pin': '28100${i % 9}', 'state': 'Uttar Pradesh', 'warrantyStatus': i % 3 == 2 ? 'pending' : 'eligible',
     'engineerName': status == 'open' ? null : 'Ravi Kumar', 'engineerMobile': status == 'open' ? null : '9876500033', 'assignedName': status == 'open' ? null : 'Ravi Kumar',
-    'createdAt': _t(21 - i * 2), 'scheduledDate': _d(22 + i % 3), 'awaitingRating': status == 'resolved', 'closedAt': status == 'closed' ? _t(20) : null,
+    'createdAt': _t(21 - i * 2), 'scheduledDate': _d(22 + i % 3), 'assignmentNote': status == 'open' ? null : 'Call before reaching. Shop is next to the bus stand.', 'awaitingRating': status == 'resolved', 'closedAt': status == 'closed' ? _t(20) : null,
     if (status == 'closed') ...{'feedbackRating': 5, 'feedbackComment': 'Quick and polite service.'},
     'timeline': [
       {'type': 'created', 'at': _t(21 - i * 2)},
-      if (status != 'open') {'type': 'assigned', 'at': _t(21 - i * 2, 12), 'engineer': 'Ravi Kumar'},
+      if (status != 'open') {'type': 'assigned', 'at': _t(21 - i * 2, 12), 'engineer': 'Ravi Kumar', 'scheduledDate': _d(22 + i % 3), 'reason': 'Call before reaching. Shop is next to the bus stand.'},
       if (['in_progress', 'resolved', 'closed'].contains(status)) {'type': 'engineer_check_in', 'at': _t(22 - i, 9), 'engineer': 'Ravi Kumar'},
       if (['resolved', 'closed'].contains(status)) {'type': 'service_report', 'at': _t(22 - i, 11), 'engineer': 'Ravi Kumar'},
     ],
@@ -102,11 +103,11 @@ Map<String, dynamic> _complaint(int i) {
 class DemoAdapter implements HttpClientAdapter {
   final _read = <String>{};
 
-  /// Visits to review, by id. The demo OTP is 123456.
+  /// Visits to review, by id. The demo OTP is 123456. v3 was reviewed through the WhatsApp link (no OTP).
   final _visits = <String, Map<String, dynamic>>{
-    'v1': {'id': 'v1', 'shopName': 'Radhe Guest House', 'agentName': 'Rakesh Meena', 'visitedAt': '2026-12-22T09:40:00.000Z', 'minutes': 24, 'status': 'waiting', 'phoneMasked': '98••••3210'},
-    'v2': {'id': 'v2', 'shopName': 'Sharma Electric', 'agentName': 'Rakesh Meena', 'visitedAt': '2026-12-21T06:15:00.000Z', 'minutes': 18, 'status': 'waiting', 'phoneMasked': '91••••5612'},
-    'v3': {'id': 'v3', 'shopName': 'Hotel Sagar', 'agentName': 'Imran Khan', 'visitedAt': '2026-12-19T11:00:00.000Z', 'minutes': 31, 'status': 'done', 'phoneMasked': '99••••4488', 'rating': 5, 'comment': 'Agent was polite and explained everything.', 'reviewedAt': '2026-12-19T12:10:00.000Z'},
+    'v1': {'id': 'v1', 'shopName': 'Radhe Guest House', 'agentName': 'Rakesh Meena', 'visitedAt': '2026-12-22T09:40:00.000Z', 'minutes': 24, 'status': 'waiting', 'phoneMasked': '98••••3210', 'otpVerified': false},
+    'v2': {'id': 'v2', 'shopName': 'Sharma Electric', 'agentName': 'Rakesh Meena', 'visitedAt': '2026-12-21T06:15:00.000Z', 'minutes': 18, 'status': 'waiting', 'phoneMasked': '91••••5612', 'otpVerified': false},
+    'v3': {'id': 'v3', 'shopName': 'Hotel Sagar', 'agentName': 'Imran Khan', 'visitedAt': '2026-12-19T11:00:00.000Z', 'minutes': 31, 'status': 'done', 'phoneMasked': '99••••4488', 'rating': 5, 'comment': 'Agent was polite and explained everything.', 'reviewedAt': '2026-12-19T12:10:00.000Z', 'otpVerified': false},
   };
 
   @override
@@ -155,7 +156,8 @@ class DemoAdapter implements HttpClientAdapter {
           ..['status'] = 'done'
           ..['rating'] = b['rating']
           ..['comment'] = b['comment'] ?? ''
-          ..['reviewedAt'] = DateTime.now().toUtc().toIso8601String();
+          ..['reviewedAt'] = DateTime.now().toUtc().toIso8601String()
+          ..['otpVerified'] = true;
         return _json({'success': true, 'data': row});
       }
     }

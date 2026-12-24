@@ -319,6 +319,7 @@ class _TicketDetailScreenState extends ConsumerState<TicketDetailScreen> {
               AssignEngineerCard(complaint: c, onDone: reload),
               const SizedBox(height: 10),
             ],
+            if (status != 'closed') _visitCard(c),
             EcoCard(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Row(children: [
@@ -393,6 +394,39 @@ class _TicketDetailScreenState extends ConsumerState<TicketDetailScreen> {
             ],
           ]);
         },
+      ),
+    );
+  }
+
+  /// Where to go and when: the day the manager set, the note they left, and the address with Map and Call.
+  Widget _visitCard(Map<String, dynamic> c) {
+    final timeline = (c['timeline'] as List? ?? []).cast<Map>();
+    final assigned = timeline.lastWhere((t) => t['type'] == 'assigned', orElse: () => const {});
+    final day = c['scheduledDate'] ?? assigned['scheduledDate'];
+    final note = visitNote(c);
+    final hasVisit = day != null && '$day'.isNotEmpty;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: EcoCard(
+        color: const Color(0xFFEAF0FF),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Row(children: [
+            Icon(Icons.route, color: EcoColors.blue),
+            SizedBox(width: 8),
+            Text('Your visit', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+          ]),
+          const SizedBox(height: 8),
+          InfoRow('Visit on', hasVisit ? inDate(day) : 'Day not set yet', icon: Icons.event_available),
+          InfoRow('Go to', '${c['serviceAddress']}', icon: Icons.location_on_outlined),
+          InfoRow('Customer', '${c['customerName']} · ${c['contact'] ?? c['customerMobile']}', icon: Icons.person_outline),
+          if (note.isNotEmpty) InfoRow('Note', note, icon: Icons.sticky_note_2_outlined),
+          const SizedBox(height: 4),
+          Row(children: [
+            Expanded(child: OutlinedButton.icon(onPressed: () => openMaps('${c['serviceAddress']}'), icon: const Icon(Icons.directions), label: const Text('Directions'))),
+            const SizedBox(width: 8),
+            Expanded(child: OutlinedButton.icon(onPressed: () => openPhone('${c['contact'] ?? c['customerMobile']}'), icon: const Icon(Icons.call), label: const Text('Call customer'))),
+          ]),
+        ]),
       ),
     );
   }

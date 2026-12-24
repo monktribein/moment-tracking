@@ -252,7 +252,7 @@ class _RaiseComplaintScreenState extends ConsumerState<RaiseComplaintScreen> {
               validator:
                   (v) =>
                       (v ?? '').trim().isEmpty
-                          ? 'Where should the engineer come?'
+                          ? 'Where should the field agent come?'
                           : null,
             ),
             const SizedBox(height: 12),
@@ -325,7 +325,7 @@ class ComplaintDoneScreen extends ConsumerWidget {
                 ),
                 const SizedBox(height: 8),
                 const Text(
-                  'Keep this number. We assign an engineer and keep you updated on WhatsApp.',
+                  'Keep this number. The dealer assigns a field agent and keeps you updated on WhatsApp.',
                   textAlign: TextAlign.center,
                   style: TextStyle(color: EcoColors.muted),
                 ),
@@ -491,9 +491,9 @@ class ComplaintDetailScreen extends ConsumerWidget {
       case 'status':
         return t['from'] == null ? 'Request registered' : words(t['to']);
       case 'assigned':
-        return 'Engineer assigned: ${t['engineer']}';
+        return 'Field agent assigned: ${t['engineer']}';
       case 'engineer_check_in':
-        return 'Engineer reached your site';
+        return 'Field agent reached your site';
       case 'service_report':
         return 'Service report by ${t['engineer']}';
       default:
@@ -537,7 +537,7 @@ class ComplaintDetailScreen extends ConsumerWidget {
                       child: Text(
                         c['awaitingRating'] == true
                             ? 'The service is done. Rate it below to receive the OTP on WhatsApp. The request cannot be closed without your rating.'
-                            : 'An OTP was sent to your WhatsApp. Tell it to the engineer or your dealer to close the request, only if you are satisfied.',
+                            : 'An OTP was sent to your WhatsApp. Tell it to the field agent or your dealer to close the request, only if you are satisfied.',
                         style: const TextStyle(fontWeight: FontWeight.w600),
                       ),
                     ),
@@ -568,13 +568,13 @@ class ComplaintDetailScreen extends ConsumerWidget {
                 ]),
               ),
             if (status == 'resolved' || status == 'closed') _ReviewCard(complaintId: id, complaint: c, onSaved: reload),
-            if (c['engineerName'] != null && status != 'closed')
-              EcoCard(
+            if (c['engineerName'] != null && status != 'closed') _EngineerVisitCard(c, timeline),
+            if (c['engineerName'] == null && status != 'closed' && status != 'resolved')
+              const EcoCard(
                 child: Row(children: [
-                  const CircleAvatar(backgroundColor: Color(0xFFEAF0FF), child: Icon(Icons.engineering, color: EcoColors.blue)),
-                  const SizedBox(width: 10),
-                  Expanded(child: Text('Your engineer: ${c['engineerName']}', style: const TextStyle(fontWeight: FontWeight.w700))),
-                  if (c['engineerMobile'] != null) IconButton.filledTonal(onPressed: () => openPhone('${c['engineerMobile']}'), icon: const Icon(Icons.call, color: EcoColors.green)),
+                  CircleAvatar(backgroundColor: Color(0xFFFFF4DC), child: Icon(Icons.hourglass_top, color: EcoColors.amber)),
+                  SizedBox(width: 10),
+                  Expanded(child: Text('Your request has reached the dealer. They will assign a field agent and you will see the visit day here.', style: TextStyle(height: 1.4))),
                 ]),
               ),
             const SectionTitle('Timeline'),
@@ -607,111 +607,6 @@ class ComplaintDetailScreen extends ConsumerWidget {
                   label: const Text('Problem is back — reopen'),
                 ),
               ),
-              if (status == 'resolved')
-                const EcoCard(
-                  color: Color(0xFFFFF7ED),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Icon(Icons.password, color: EcoColors.orange),
-                      SizedBox(width: 10),
-                      Expanded(
-                        child: Text(
-                          'The engineer has marked the service done. To close it, share the 6-digit OTP you receive on WhatsApp — only with the engineer at your site, and only if you are satisfied.',
-                          style: TextStyle(fontWeight: FontWeight.w600),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              if (status == 'closed')
-                EcoCard(
-                  color: const Color(0xFFEFFAF3),
-                  child: Row(
-                    children: [
-                      const Icon(Icons.verified, color: EcoColors.green),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Text(
-                          'Service completed and closed with your OTP on ${inDateTime(c['closedAt'])}.',
-                          style: const TextStyle(fontWeight: FontWeight.w600),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              if (c['engineerName'] != null && status != 'closed')
-                EcoCard(
-                  child: Row(
-                    children: [
-                      const CircleAvatar(
-                        backgroundColor: Color(0xFFEAF0FF),
-                        child: Icon(Icons.engineering, color: EcoColors.blue),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Text(
-                          'Your engineer: ${c['engineerName']}',
-                          style: const TextStyle(fontWeight: FontWeight.w700),
-                        ),
-                      ),
-                      if (c['engineerMobile'] != null)
-                        IconButton.filledTonal(
-                          onPressed: () => openPhone('${c['engineerMobile']}'),
-                          icon: const Icon(Icons.call, color: EcoColors.green),
-                        ),
-                    ],
-                  ),
-                ),
-              const SectionTitle('Timeline'),
-              EcoCard(
-                child: TimelineList(
-                  items: [
-                    for (final t in timeline)
-                      (
-                        title: _title(t),
-                        subtitle:
-                            '${inDateTime(t['at'])}${t['reason'] != null && t['type'] == 'status' ? ' · ${t['reason']}' : ''}',
-                        done: true,
-                        warn: t['to'] == 'reopened',
-                      ),
-                    if (status != 'closed')
-                      (
-                        title: 'Closed with your OTP',
-                        subtitle: 'Waiting',
-                        done: false,
-                        warn: false,
-                      ),
-                  ],
-                ),
-              ),
-              const SectionTitle('Issue'),
-              EcoCard(child: Text('${c['description']}')),
-              if (status == 'resolved' || status == 'closed')
-                Padding(
-                  padding: const EdgeInsets.only(top: 8),
-                  child: OutlinedButton.icon(
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: EcoColors.red,
-                      side: const BorderSide(color: EcoColors.red),
-                    ),
-                    onPressed: () async {
-                      final reason = await _askReason(context);
-                      if (reason == null || !context.mounted) return;
-                      final ok = await runSubmit(
-                        context,
-                        () => api.post(
-                          '/v1/complaints/$id/reopen',
-                          body: {'reason': reason},
-                        ),
-                        success: 'Request reopened',
-                      );
-                      if (ok) await reload();
-                    },
-                    icon: const Icon(Icons.replay),
-                    label: const Text('Problem is back — reopen'),
-                  ),
-                ),
             ],
           );
         },
@@ -827,7 +722,7 @@ class _ReviewCardState extends ConsumerState<_ReviewCard> {
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         const Text('How was the service?', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
         const SizedBox(height: 4),
-        const Text('Write a few lines about the engineer and the repair, then rate it with the stars.', style: TextStyle(color: EcoColors.muted)),
+        const Text('Write a few lines about the field agent and the repair, then rate it with the stars.', style: TextStyle(color: EcoColors.muted)),
         const SizedBox(height: 10),
         TextField(
           controller: _text,
@@ -878,8 +773,8 @@ class RequestTracker extends StatelessWidget {
         warn: reopened,
         steps: const [
           (label: 'Raised', icon: Icons.edit_note),
-          (label: 'Engineer assigned', icon: Icons.engineering),
-          (label: 'Engineer reached', icon: Icons.location_on),
+          (label: 'Agent assigned', icon: Icons.engineering),
+          (label: 'Agent reached', icon: Icons.location_on),
           (label: 'Resolved', icon: Icons.build_circle),
           (label: 'Closed', icon: Icons.verified),
         ],
@@ -887,8 +782,42 @@ class RequestTracker extends StatelessWidget {
       if (reopened)
         const Padding(
           padding: EdgeInsets.only(top: 10),
-          child: Text('You reopened this request. We will assign an engineer again.', style: TextStyle(color: EcoColors.red, fontSize: 12, fontWeight: FontWeight.w600)),
+          child: Text('You reopened this request. The dealer will assign a field agent again.', style: TextStyle(color: EcoColors.red, fontSize: 12, fontWeight: FontWeight.w600)),
         ),
     ]);
+  }
+}
+
+/// The engineer, the day they come, and how the job ends: they finish, you rate and give the OTP, they close it.
+class _EngineerVisitCard extends StatelessWidget {
+  const _EngineerVisitCard(this.c, this.timeline);
+
+  final Map<String, dynamic> c;
+  final List<Map> timeline;
+
+  @override
+  Widget build(BuildContext context) {
+    final assigned = timeline.lastWhere((t) => t['type'] == 'assigned', orElse: () => const {});
+    final day = c['scheduledDate'] ?? assigned['scheduledDate'];
+    final note = visitNote(c);
+    return EcoCard(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          const CircleAvatar(backgroundColor: Color(0xFFEAF0FF), child: Icon(Icons.engineering, color: EcoColors.blue)),
+          const SizedBox(width: 10),
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('Your field agent', style: TextStyle(color: EcoColors.muted, fontSize: 12)),
+            Text('${c['engineerName']}', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+          ])),
+          if (c['engineerMobile'] != null) IconButton.filledTonal(onPressed: () => openPhone('${c['engineerMobile']}'), icon: const Icon(Icons.call, color: EcoColors.green)),
+        ]),
+        const Divider(height: 20),
+        InfoRow('Visit on', day == null || '$day'.isEmpty ? 'Day will be shared soon' : inDate(day), icon: Icons.event_available),
+        InfoRow('At', '${c['serviceAddress'] ?? '—'}', icon: Icons.location_on_outlined),
+        if (note.isNotEmpty) InfoRow('Note', note, icon: Icons.sticky_note_2_outlined),
+        const SizedBox(height: 4),
+        const Text('After the work is done you rate the service and give the OTP. The field agent closes the request with it.', style: TextStyle(color: EcoColors.muted, fontSize: 12.5, height: 1.4)),
+      ]),
+    );
   }
 }

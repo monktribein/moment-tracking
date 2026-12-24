@@ -14,9 +14,9 @@ String maskPhone(String phone) {
   return '${ten.substring(0, 2)}••••${ten.substring(6)}';
 }
 
-/// Step "customer review". The customer reviews from their own phone: they get a link and an OTP there,
-/// rate, write a comment and enter the code themselves. This card only sends the request, waits, and shows
-/// the verified review. The agent types nothing.
+/// Step "customer review". The customer reviews from their own phone: they get a link there, rate the visit and
+/// write a comment themselves. This card only sends the request, waits, and shows the review. The agent types
+/// nothing.
 class CustomerReviewRequestCard extends StatefulWidget {
   const CustomerReviewRequestCard({
     super.key,
@@ -30,13 +30,13 @@ class CustomerReviewRequestCard extends StatefulWidget {
   /// The lead's own phone: the request goes here, and it cannot be changed on this screen.
   final String phone;
 
-  /// Sends the link and OTP. Returns the seconds to wait before sending again.
+  /// Sends the link. Returns the seconds to wait before sending again.
   final Future<int> Function() onSend;
 
   /// Asks the server whether the customer has finished.
   final Future<LeadReviewStatus> Function() onCheck;
 
-  /// Called once, when the verified review has arrived.
+  /// Called once, when the review has arrived.
   final ValueChanged<LeadReviewStatus> onDone;
   final bool enabled;
 
@@ -53,6 +53,40 @@ class _CustomerReviewRequestCardState extends State<CustomerReviewRequestCard> {
   LeadReviewStatus? _result;
   Timer? _tick;
   Timer? _poll;
+
+  @override
+  void initState() {
+    super.initState();
+    _resume();
+  }
+
+  /// The request may have gone out when this screen was open before, and the customer may even have answered.
+  Future<void> _resume() async {
+    try {
+      final status = await widget.onCheck();
+      if (!mounted || _sent || _result != null) return;
+      if (status.done) {
+        _finish(status);
+      } else if (status.requested) {
+        setState(() => _sent = true);
+        _startPolling();
+      }
+    } catch (_) {
+      // Not knowing is fine: the agent sends the request as usual.
+    }
+  }
+
+  void _startPolling() {
+    _poll?.cancel();
+    _poll = Timer.periodic(const Duration(seconds: leadReviewPollSeconds), (_) => _check(quiet: true));
+  }
+
+  void _finish(LeadReviewStatus status) {
+    _poll?.cancel();
+    _tick?.cancel();
+    setState(() => _result = status);
+    widget.onDone(status);
+  }
 
   @override
   void dispose() {
@@ -82,8 +116,7 @@ class _CustomerReviewRequestCardState extends State<CustomerReviewRequestCard> {
         }
         setState(() => _wait--);
       });
-      _poll?.cancel();
-      _poll = Timer.periodic(const Duration(seconds: leadReviewPollSeconds), (_) => _check(quiet: true));
+      _startPolling();
     } catch (e) {
       if (mounted) setState(() => _error = '$e');
     } finally {
@@ -100,12 +133,7 @@ class _CustomerReviewRequestCardState extends State<CustomerReviewRequestCard> {
     try {
       final status = await widget.onCheck();
       if (!mounted) return;
-      if (status.done) {
-        _poll?.cancel();
-        _tick?.cancel();
-        setState(() => _result = status);
-        widget.onDone(status);
-      }
+      if (status.done && _result == null) _finish(status);
     } catch (e) {
       if (mounted && !quiet) setState(() => _error = '$e');
     } finally {
@@ -116,7 +144,7 @@ class _CustomerReviewRequestCardState extends State<CustomerReviewRequestCard> {
   @override
   Widget build(BuildContext context) {
     final result = _result;
-    if (result != null) return _Verified(result: result);
+    if (result != null) return _Given(result: result);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -131,8 +159,8 @@ class _CustomerReviewRequestCardState extends State<CustomerReviewRequestCard> {
               Expanded(
                 child: Text(
                   _sent
-                      ? 'A link and an OTP went to ${maskPhone(widget.phone)}. The customer opens it on their own phone, rates the visit and enters the OTP there.'
-                      : 'The customer gives the review from their own phone. We send a link and an OTP to ${maskPhone(widget.phone)}.',
+                      ? 'A link went to ${maskPhone(widget.phone)} on WhatsApp. The customer opens it on their own phone and rates the visit there.'
+                      : 'The customer gives the review from their own phone. We send a link to ${maskPhone(widget.phone)} on WhatsApp.',
                   style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.primaryDark),
                 ),
               ),
@@ -173,9 +201,9 @@ class _CustomerReviewRequestCardState extends State<CustomerReviewRequestCard> {
   }
 }
 
-/// The customer's verified review, as it will be saved with the lead.
-class _Verified extends StatelessWidget {
-  const _Verified({required this.result});
+/// The customer's review, as it will be saved with the lead.
+class _Given extends StatelessWidget {
+  const _Given({required this.result});
 
   final LeadReviewStatus result;
 
@@ -192,9 +220,11 @@ class _Verified extends StatelessWidget {
             children: [
               for (var i = 1; i <= 5; i++) Icon(i <= rating ? Icons.star_rounded : Icons.star_outline_rounded, size: 24, color: i <= rating ? AppColors.gold : AppColors.faint),
               const Spacer(),
-              const Icon(Icons.verified, size: 18, color: AppColors.success),
-              const SizedBox(width: 4),
-              const Text('OTP verified', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.success)),
+              if (result.otpVerified) ...const [
+                Icon(Icons.verified, size: 18, color: AppColors.success),
+                SizedBox(width: 4),
+                Text('OTP verified', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.success)),
+              ],
             ],
           ),
           if (result.comment.isNotEmpty) ...[

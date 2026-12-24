@@ -868,6 +868,16 @@ export const REGISTRY: Registry = {
      "field": "completion",
      "column": "completion",
      "kind": "json"
+    },
+    {
+     "field": "review",
+     "column": "review",
+     "kind": "json"
+    },
+    {
+     "field": "visit",
+     "column": "visit",
+     "kind": "json"
     }
    ],
    "indexes": [
@@ -1414,6 +1424,11 @@ export const REGISTRY: Registry = {
      "field": "updatedAt",
      "column": "updated_at",
      "kind": "date"
+    },
+    {
+     "field": "note",
+     "column": "note",
+     "kind": "string"
     }
    ],
    "indexes": []
@@ -4894,6 +4909,87 @@ export const REGISTRY: Registry = {
     {
      "field": "createdBy",
      "column": "created_by",
+     "kind": "string"
+    },
+    {
+     "field": "createdAt",
+     "column": "created_at",
+     "kind": "date"
+    },
+    {
+     "field": "updatedAt",
+     "column": "updated_at",
+     "kind": "date"
+    }
+   ],
+   "indexes": []
+  },
+  {
+   "database": "movement_tracking",
+   "collection": "lead_otps",
+   "schema": "leads",
+   "table": "lead_otps",
+   "idKind": "objectId",
+   "managedBy": "sql",
+   "columns": [
+    {
+     "field": "companyId",
+     "column": "company_id",
+     "kind": "string"
+    },
+    {
+     "field": "leadId",
+     "column": "lead_id",
+     "kind": "string"
+    },
+    {
+     "field": "purpose",
+     "column": "purpose",
+     "kind": "string"
+    },
+    {
+     "field": "mobile",
+     "column": "mobile",
+     "kind": "string"
+    },
+    {
+     "field": "requestedBy",
+     "column": "requested_by",
+     "kind": "string"
+    },
+    {
+     "field": "otpHash",
+     "column": "otp_hash",
+     "kind": "string"
+    },
+    {
+     "field": "expiresAt",
+     "column": "expires_at",
+     "kind": "date"
+    },
+    {
+     "field": "attempts",
+     "column": "attempts",
+     "kind": "number"
+    },
+    {
+     "field": "maxAttempts",
+     "column": "max_attempts",
+     "kind": "number"
+    },
+    {
+     "field": "verifiedAt",
+     "column": "verified_at",
+     "kind": "date"
+    },
+    {
+     "field": "invalidatedAt",
+     "column": "invalidated_at",
+     "kind": "date"
+    },
+    {
+     "field": "deliveryStatus",
+     "column": "delivery_status",
      "kind": "string"
     },
     {

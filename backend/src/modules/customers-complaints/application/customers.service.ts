@@ -207,7 +207,7 @@ export class CustomersService {
     where.eq("a.scheduled_date = ?", query.scheduledDate);
     where.search(["c.complaint_no", "cu.name", "cp.model", "cp.serial_no"], query.search);
     return paginate(this.sql, {
-      select: `c.id, c.complaint_no, c.customer_id, cu.name AS customer_name, cu.city, cp.category AS product_category, cp.model, cp.serial_no, c.category, c.status, c.service_address, a.engineer_id, en.name AS engineer_name, a.scheduled_date, c.feedback_rating, c.distributor_id, d.firm_name AS distributor_name, coalesce(d.partner_type, 'distributor') AS distributor_type, c.created_at, c.updated_at`,
+      select: `c.id, c.complaint_no, c.customer_id, cu.name AS customer_name, cu.mobile AS customer_mobile, cu.city, cp.category AS product_category, cp.model, cp.serial_no, c.category, c.description, c.status, c.service_address, a.engineer_id, en.name AS engineer_name, en.mobile AS engineer_mobile, a.scheduled_date, a.note AS assignment_note, c.feedback_rating, c.distributor_id, d.firm_name AS distributor_name, coalesce(d.partner_type, 'distributor') AS distributor_type, c.created_at, c.updated_at`,
       from: `leads.complaints c JOIN leads.customers cu ON cu.id = c.customer_id JOIN leads.customer_products cp ON cp.id = c.customer_product_id
              LEFT JOIN leads.distributors d ON d.id = c.distributor_id
              LEFT JOIN leads.complaint_assignments a ON a.complaint_id = c.id AND a.is_current LEFT JOIN leads.employees en ON en.id = a.engineer_id`,
@@ -216,6 +216,19 @@ export class CustomersService {
       query,
       tiebreak: "c.id",
     });
+  }
+
+  /** The field support engineers a complaint can be given to, the least busy first. */
+  engineers(actor: Principal) {
+    return this.sql.all<{ engineerId: string; name: string; mobile: string | null; activeJobs: number }>(
+      `SELECT e.id AS engineer_id, e.name, e.mobile, count(c.id)::int AS active_jobs
+         FROM leads.employees e JOIN leads.roles r ON r.id = e.role_id AND r.code = 'field_support'
+         LEFT JOIN leads.complaint_assignments a ON a.engineer_id = e.id AND a.is_current
+         LEFT JOIN leads.complaints c ON c.id = a.complaint_id AND c.status IN ('assigned', 'in_progress', 'pending')
+        WHERE e.company_id = $1 AND e.is_active
+        GROUP BY e.id ORDER BY active_jobs, e.name LIMIT 200`,
+      [actor.companyId],
+    );
   }
 
   async getComplaint(actor: Principal, id: string, db: Db = this.sql) {

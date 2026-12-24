@@ -166,7 +166,7 @@ export const DEFAULT_GRANTS: Record<Exclude<EcoRole, "admin">, string[]> = {
   field_support: [...COMMON, "complaints.view", "complaints.service", "complaints.close"],
   logistics: [...COMMON, "logistics.view", "logistics.manage", "purchases.view", "products.view", "distributors.view", "reports.view"],
   hr: [...COMMON, "employees.manage", "users.manage", "attendance.view", "attendance.correct", "expenses.approve", "leaves.approve", "holidays.manage", "payroll.manage", "reports.view", "reports.export"],
-  distributor: ["products.view", "distributors.view", "purchases.view", "purchases.create", "complaints.view", "complaints.create", "complaints.close", "notifications.view", "dashboard.view"],
+  distributor: ["products.view", "distributors.view", "purchases.view", "purchases.create", "complaints.view", "complaints.create", "complaints.assign", "complaints.close", "notifications.view", "dashboard.view"],
   customer: ["complaints.view", "complaints.create", "customers.self", "notifications.view"],
   mr: PHARMA_FIELD,
   asm: PHARMA_MANAGER,
@@ -175,7 +175,16 @@ export const DEFAULT_GRANTS: Record<Exclude<EcoRole, "admin">, string[]> = {
   nsm: [...PHARMA_MANAGER, "pharma_products.manage"],
 };
 
-/** Bump when DEFAULT_GRANTS gains entries: companies get the new defaults added once (nothing is removed). */
-export const GRANTS_VERSION = 7;
+/** Bump when DEFAULT_GRANTS gains entries, and list the new ones in GRANTS_ADDED: companies get them added once (nothing is removed). */
+export const GRANTS_VERSION = 8;
+
+/**
+ * What each version after 7 added. A company that already had version 7 gets only these, so a permission its
+ * admin took away from a role stays away.
+ */
+export const GRANTS_ADDED: Record<number, Partial<Record<EcoRole, string[]>>> = {
+  // Distributors and dealers choose the engineer for their own customers' complaints (assertCanSeeComplaint limits it).
+  8: { distributor: ["complaints.assign"] },
+};
 
 export const ALL_PERMISSIONS = "*";

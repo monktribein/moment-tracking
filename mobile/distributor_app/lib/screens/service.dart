@@ -15,15 +15,15 @@ const _issues = {
 
 (String, Color) _complaintStatus(Object? status) => switch (status) {
       'open' || 'pending' => ('Raised', Palette.amber),
-      'assigned' => ('Engineer assigned', Palette.blue),
-      'in_progress' => ('Engineer on the job', Palette.blue),
+      'assigned' => ('Agent assigned', Palette.blue),
+      'in_progress' => ('Agent on the job', Palette.blue),
       'resolved' => ('Resolved', Palette.green),
       'closed' => ('Closed', Palette.green),
       'reopened' => ('Reopened', Palette.red),
       _ => (words(status), Palette.muted),
     };
 
-/// Where a request stands, as a short row of dots: Raised, Engineer, Resolved, Closed.
+/// Where a request stands, as a short row of dots: Raised, Field agent, Resolved, Closed.
 int _step(Object? status) => switch (status) {
       'open' || 'pending' || 'reopened' => 0,
       'assigned' => 1,
@@ -35,9 +35,12 @@ int _step(Object? status) => switch (status) {
 
 /// Service requests for the distributor's customers: the ones raised so far, and a way to raise a new one.
 class ServiceScreen extends StatefulWidget {
-  const ServiceScreen({super.key, required this.api});
+  const ServiceScreen({super.key, required this.api, this.assign = false});
 
   final Api api;
+
+  /// Lets the distributor assign a field agent. See `assign_flag.dart`.
+  final bool assign;
 
   @override
   State<ServiceScreen> createState() => _ServiceScreenState();
@@ -114,7 +117,7 @@ class _ServiceScreenState extends State<ServiceScreen> {
                     ? Message(_error!, icon: Icons.cloud_off, onRetry: _load)
                     : rows.isEmpty
                         ? Message(_items.isEmpty ? 'No service requests yet.\nRaise one when a customer has a problem with an inverter or battery.' : 'No ${_filter.toLowerCase()} requests.', icon: Icons.build_circle_outlined)
-                        : Column(children: [for (final c in rows) _ComplaintCard(c)]),
+                        : Column(children: [for (final c in rows) _ComplaintCard(c, api: widget.api, assign: widget.assign, onChanged: _load)]),
           ),
         ]),
       ),
@@ -123,15 +126,21 @@ class _ServiceScreenState extends State<ServiceScreen> {
 }
 
 class _ComplaintCard extends StatelessWidget {
-  const _ComplaintCard(this.c);
+  const _ComplaintCard(this.c, {this.api, this.assign = false, this.onChanged});
 
   final Json c;
+  final Api? api;
+  final bool assign;
+  final VoidCallback? onChanged;
 
   @override
   Widget build(BuildContext context) {
     final step = _step(c['status']);
     return Tile(
-      onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => _ComplaintDetail(c))),
+      onTap: () async {
+        final changed = await Navigator.of(context).push<bool>(MaterialPageRoute(builder: (_) => _ComplaintDetail(c, api: api, assign: assign)));
+        if (changed == true) onChanged?.call();
+      },
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
           Expanded(child: Text('${c['complaintNo'] ?? 'Request'}', style: const TextStyle(color: Palette.ink, fontWeight: FontWeight.w900, fontSize: 15))),
@@ -149,7 +158,7 @@ class _ComplaintCard extends StatelessWidget {
         ]),
         const SizedBox(height: 4),
         Row(children: [
-          for (final (i, label) in ['Raised', 'Engineer', 'Resolved', 'Closed'].indexed)
+          for (final (i, label) in ['Raised', 'Agent', 'Resolved', 'Closed'].indexed)
             Expanded(
               child: Text(
                 label,
@@ -165,13 +174,78 @@ class _ComplaintCard extends StatelessWidget {
   }
 }
 
-class _ComplaintDetail extends StatelessWidget {
-  const _ComplaintDetail(this.c);
+const _steps = ['Raised', 'Agent', 'On the job', 'Resolved', 'Closed'];
 
-  final Json c;
+/// Five stages as a row of dots: Raised, Field agent assigned, On the job, Resolved, Closed.
+class _Stages extends StatelessWidget {
+  const _Stages(this.step);
+
+  final int step;
 
   @override
-  Widget build(BuildContext context) => Scaffold(
+  Widget build(BuildContext context) => Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        for (final (i, label) in _steps.indexed) ...[
+          Expanded(
+            child: Column(children: [
+              Container(
+                width: 26,
+                height: 26,
+                decoration: BoxDecoration(shape: BoxShape.circle, color: i <= step ? Palette.green : Colors.white, border: Border.all(color: i <= step ? Palette.green : Palette.line, width: 2)),
+                child: Icon(i <= step ? Icons.check_rounded : Icons.circle, size: i <= step ? 15 : 6, color: i <= step ? Colors.white : Palette.line),
+              ),
+              const SizedBox(height: 4),
+              Text(label, maxLines: 1, textAlign: TextAlign.center, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 10.5, fontWeight: i <= step ? FontWeight.w800 : FontWeight.w500, color: i <= step ? Palette.ink : Palette.muted)),
+            ]),
+          ),
+        ],
+      ]);
+}
+
+class _ComplaintDetail extends StatefulWidget {
+  const _ComplaintDetail(this.c, {this.api, this.assign = false});
+
+  final Json c;
+  final Api? api;
+
+  /// Show the assign-engineer button. See `assign_flag.dart`.
+  final bool assign;
+
+  @override
+  State<_ComplaintDetail> createState() => _ComplaintDetailState();
+}
+
+class _ComplaintDetailState extends State<_ComplaintDetail> {
+  late Json c = Json.from(widget.c);
+  bool _changed = false;
+
+  bool get _assigned => '${c['engineerName'] ?? ''}'.isNotEmpty;
+  bool get _canAssign => widget.assign && widget.api != null && const ['open', 'pending', 'assigned', 'reopened'].contains(c['status']);
+
+  Future<void> _assign() async {
+    final result = await showModalBottomSheet<Json>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (_) => _AssignSheet(api: widget.api!, complaint: c, reassign: _assigned),
+    );
+    if (result == null || !mounted) return;
+    setState(() {
+      c = {...c, ...result, 'status': 'assigned'};
+      _changed = true;
+    });
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${result['engineerName']} is assigned. They get the address, date and note.')));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final step = _step(c['status']);
+    final note = '${c['assignmentNote'] ?? ''}';
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) Navigator.of(context).pop(_changed);
+      },
+      child: Scaffold(
         appBar: AppBar(title: Text('${c['complaintNo'] ?? 'Request'}')),
         body: ListView(padding: const EdgeInsets.all(16), children: [
           Tile(
@@ -180,19 +254,157 @@ class _ComplaintDetail extends StatelessWidget {
                 Expanded(child: Text(_issues['${c['category']}'] ?? words(c['category']), style: const TextStyle(color: Palette.ink, fontWeight: FontWeight.w800, fontSize: 16))),
                 Pill(_complaintStatus(c['status'])),
               ]),
-              const Divider(height: 24),
+              const SizedBox(height: 14),
+              _Stages(step == 0 ? 0 : step),
+              const Divider(height: 28),
               Info('Customer', c['customerName']),
               Info('Mobile', c['customerMobile']),
+              Info('Address', c['serviceAddress']),
               Info('Product', [c['productCategory'], c['model']].where((x) => '${x ?? ''}'.isNotEmpty).map(words).join(' ')),
               Info('Serial no.', c['serialNo']),
               Info('Raised on', dateTime(c['createdAt'])),
-              Info('Engineer', c['engineerName']),
             ]),
           ),
           if ('${c['description'] ?? ''}'.isNotEmpty) Tile(child: Text('${c['description']}', style: const TextStyle(color: Palette.ink, height: 1.4))),
+          Tile(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Heading('Field agent & visit'),
+              if (!_assigned)
+                const Text('No field agent is assigned yet.', style: TextStyle(color: Palette.muted))
+              else ...[
+                Info('Field agent', c['engineerName']),
+                if ('${c['engineerMobile'] ?? ''}'.isNotEmpty) Info('Agent phone', c['engineerMobile']),
+                Info('Visit on', '${c['scheduledDate'] ?? ''}'.isEmpty ? '—' : day(c['scheduledDate'])),
+                if (note.isNotEmpty) Info('Note for field agent', note),
+              ],
+              if (_canAssign) ...[
+                const SizedBox(height: 10),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.icon(onPressed: _assign, icon: const Icon(Icons.engineering), label: Text(_assigned ? 'Change field agent' : 'Assign field agent')),
+                ),
+              ],
+            ]),
+          ),
           if (c['status'] == 'resolved')
-            const Tile(child: Text('The service is done. The customer receives a rating request and a closing OTP on WhatsApp.', style: TextStyle(color: Palette.muted, height: 1.4))),
+            const Tile(child: Text('The service is done. The customer gives a rating and receives a closing OTP on WhatsApp. The field agent enters the OTP to close the request.', style: TextStyle(color: Palette.muted, height: 1.4))),
+          if (c['status'] != 'resolved' && c['status'] != 'closed')
+            const Tile(child: Text('How it ends: the field agent visits and finishes the work, the customer rates it and gives the OTP, then the field agent closes the request.', style: TextStyle(color: Palette.muted, height: 1.4))),
         ]),
+      ),
+    );
+  }
+}
+
+/// Pick the field agent, the visit day and a note. The field agent sees all three.
+class _AssignSheet extends StatefulWidget {
+  const _AssignSheet({required this.api, required this.complaint, required this.reassign});
+
+  final Api api;
+  final Json complaint;
+  final bool reassign;
+
+  @override
+  State<_AssignSheet> createState() => _AssignSheetState();
+}
+
+class _AssignSheetState extends State<_AssignSheet> {
+  List<Json> _engineers = [];
+  bool _loading = true;
+  bool _busy = false;
+  String? _error;
+  String? _picked;
+  DateTime _date = DateTime.now().add(const Duration(days: 1));
+  final _note = TextEditingController();
+  final _reason = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void dispose() {
+    _note.dispose();
+    _reason.dispose();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    try {
+      final body = await widget.api.get('/v1/complaints/engineers');
+      if (mounted) setState(() => _engineers = listOf(body is Map ? body['data'] : null));
+    } on ApiException catch (e) {
+      if (mounted) setState(() => _error = e.message);
+    }
+    if (mounted) setState(() => _loading = false);
+  }
+
+  Future<void> _pickDate() async {
+    final now = DateTime.now();
+    final d = await showDatePicker(context: context, initialDate: _date, firstDate: DateTime(now.year, now.month, now.day), lastDate: now.add(const Duration(days: 60)));
+    if (d != null) setState(() => _date = d);
+  }
+
+  String get _iso => '${_date.year}-${_date.month.toString().padLeft(2, '0')}-${_date.day.toString().padLeft(2, '0')}';
+
+  Future<void> _save() async {
+    if (_picked == null) return setState(() => _error = 'Choose a field agent');
+    if (widget.reassign && _reason.text.trim().isEmpty) return setState(() => _error = 'Tell why the field agent is changed');
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    final agent = _engineers.firstWhere((e) => e['engineerId'] == _picked);
+    try {
+      await widget.api.post('/v1/complaints/${widget.complaint['id']}/${widget.reassign ? 'reassign' : 'assign'}', {
+        'engineerId': _picked,
+        'scheduledDate': _iso,
+        'note': _note.text.trim(),
+        if (widget.reassign) 'reason': _reason.text.trim(),
+      });
+      if (!mounted) return;
+      Navigator.of(context).pop(<String, dynamic>{'engineerName': agent['name'], 'engineerMobile': agent['mobile'], 'scheduledDate': _iso, 'assignmentNote': _note.text.trim()});
+    } on ApiException catch (e) {
+      if (mounted) setState(() => _error = e.message);
+    }
+    if (mounted) setState(() => _busy = false);
+  }
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: EdgeInsets.fromLTRB(16, 0, 16, MediaQuery.viewInsetsOf(context).bottom + 16),
+        child: SingleChildScrollView(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+            Text(widget.reassign ? 'Change field agent' : 'Assign a field agent', style: const TextStyle(color: Palette.ink, fontWeight: FontWeight.w800, fontSize: 18)),
+            const SizedBox(height: 10),
+            if (_loading)
+              const Padding(padding: EdgeInsets.all(24), child: Center(child: CircularProgressIndicator()))
+            else if (_engineers.isEmpty)
+              const Padding(padding: EdgeInsets.symmetric(vertical: 12), child: Text('No field agents are available.', style: TextStyle(color: Palette.muted)))
+            else
+              for (final e in _engineers)
+                ListTile(
+                  onTap: () => setState(() => _picked = '${e['engineerId']}'),
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(_picked == '${e['engineerId']}' ? Icons.radio_button_checked : Icons.radio_button_off, color: _picked == '${e['engineerId']}' ? Palette.brand : Palette.muted),
+                  title: Text('${e['name']}', style: const TextStyle(fontWeight: FontWeight.w700)),
+                  subtitle: Text('${e['activeJobs'] ?? 0} active jobs${'${e['mobile'] ?? ''}'.isEmpty ? '' : ' · ${e['mobile']}'}'),
+                ),
+            const SizedBox(height: 8),
+            OutlinedButton.icon(onPressed: _pickDate, icon: const Icon(Icons.event), label: Text('Visit on ${day(_iso)}')),
+            const SizedBox(height: 12),
+            TextField(controller: _note, maxLines: 2, decoration: const InputDecoration(labelText: 'Note for the field agent (optional)', hintText: 'Gate code, landmark, what to carry')),
+            if (widget.reassign) ...[
+              const SizedBox(height: 12),
+              TextField(controller: _reason, decoration: const InputDecoration(labelText: 'Why change the field agent?')),
+            ],
+            if (_error != null) Padding(padding: const EdgeInsets.only(top: 10), child: Text(_error!, style: const TextStyle(color: Palette.red))),
+            const SizedBox(height: 14),
+            SizedBox(width: double.infinity, child: FilledButton(onPressed: _busy ? null : _save, child: Text(_busy ? 'Saving…' : (widget.reassign ? 'Change field agent' : 'Assign field agent')))),
+          ]),
+        ),
       );
 }
 

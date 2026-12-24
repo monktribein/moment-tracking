@@ -10,8 +10,8 @@ export interface PushSender {
 export interface DeviceInput {
   token: string;
   platform: "android" | "ios" | "web";
-  /** employee / customer / web: the Eco Sor apps. field: the Movement Tracking field-agent app. */
-  app: "employee" | "customer" | "field" | "web";
+  /** employee / customer / distributor: those apps. web: the dashboard. field: the Movement Tracking field-agent app. */
+  app: "employee" | "customer" | "distributor" | "field" | "web";
 }
 
 /** Who a token belongs to: any signed-in person (Eco Sor Principal or field agent). */

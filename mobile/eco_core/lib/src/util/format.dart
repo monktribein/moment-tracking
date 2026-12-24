@@ -57,3 +57,14 @@ String hoursText(num? minutes) {
   final m = minutes.round();
   return '${(m ~/ 60).toString().padLeft(2, '0')}:${(m % 60).toString().padLeft(2, '0')} Hrs';
 }
+
+/// The note left for the engineer's current visit to [complaint] ('' for none).
+///
+/// Assignments made before the server had `assignmentNote` kept the note in the timeline's `reason`. On newer
+/// ones `reason` says why the engineer was changed, which is not a note for the visit.
+String visitNote(Map<String, dynamic> complaint) {
+  final note = complaint['assignmentNote'];
+  if (note != null) return '$note'.trim();
+  final assigned = (complaint['timeline'] as List? ?? []).cast<Map>().lastWhere((t) => t['type'] == 'assigned', orElse: () => const {});
+  return '${assigned['reason'] ?? ''}'.trim();
+}

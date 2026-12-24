@@ -38,6 +38,9 @@ dependencies:
   flutter_secure_storage: 11.2.0
   intl: ^0.20.3
   url_launcher: ^6.3.3
+  # Push notifications: off unless android/app/google-services.json is added (see README.md).
+  firebase_core: ^4.0.0
+  firebase_messaging: ^16.0.0
 
 dev_dependencies:
   flutter_test:

@@ -175,12 +175,14 @@ class _DoneCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final comment = '${row['comment'] ?? ''}'.trim();
+    // A review given through the WhatsApp link needed no OTP.
+    final byOtp = row['otpVerified'] == true;
     return EcoCard(
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const Row(children: [
-          Icon(Icons.verified, color: EcoColors.green),
-          SizedBox(width: 8),
-          Expanded(child: Text('Review verified with OTP', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: EcoColors.green))),
+        Row(children: [
+          Icon(byOtp ? Icons.verified : Icons.check_circle, color: EcoColors.green),
+          const SizedBox(width: 8),
+          Expanded(child: Text(byOtp ? 'Review verified with OTP' : 'You reviewed this visit', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: EcoColors.green))),
         ]),
         const SizedBox(height: 10),
         StarRating(value: (row['rating'] as num?)?.toInt() ?? 0, size: 30),

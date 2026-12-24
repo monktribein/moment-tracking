@@ -140,8 +140,8 @@ class _PasswordScreenState extends State<PasswordScreen> {
   Future<void> _save() async {
     final problem = _current.text.isEmpty
         ? 'Enter your current password.'
-        : _next.text.length < 8
-            ? 'The new password needs at least 8 characters.'
+        : _next.text.length < 4 || _next.text.length > 6
+            ? 'The new password must be 4 to 6 characters.'
             : _next.text != _again.text
                 ? 'The new passwords do not match.'
                 : null;
@@ -179,7 +179,7 @@ class _PasswordScreenState extends State<PasswordScreen> {
         appBar: AppBar(title: const Text('Change password')),
         body: ListView(padding: const EdgeInsets.all(16), children: [
           _field('Current password', _current),
-          _field('New password', _next),
+          _field('New password (4 to 6 characters)', _next),
           _field('New password again', _again),
           if (_error != null) Padding(padding: const EdgeInsets.only(bottom: 12), child: Text(_error!, style: const TextStyle(color: Palette.red))),
           FilledButton(onPressed: _busy ? null : _save, child: Text(_busy ? 'Saving…' : 'Save password')),

@@ -57,6 +57,30 @@ void main() {
     expect(done.minutes, 25);
   });
 
+  test('which visits still count: the own one that is open or ended today', () {
+    LeadVisit visit(Duration ago, {bool out = false, String agent = 'a1'}) {
+      final at = DateTime.now().subtract(ago).toUtc().toIso8601String();
+      return LeadVisit.fromJson({'checkedInAt': at, 'checkedOutAt': out ? at : null, 'agentId': agent});
+    }
+
+    expect(visit(const Duration(minutes: 5)).countsFor('a1'), true);
+    expect(visit(const Duration(minutes: 5)).countsFor('a2'), false); // a colleague is there
+    expect(visit(const Duration(minutes: 5)).countsFor(null), true);
+    expect(visit(const Duration(hours: 13)).countsFor('a1'), false); // never checked out
+    expect(visit(Duration.zero, out: true).countsFor('a1'), true);
+    expect(visit(const Duration(hours: 25), out: true).countsFor('a1'), false); // yesterday's
+    expect(const LeadVisit().countsFor('a1'), false);
+  });
+
+  testWidgets('a visit from another day, or one nobody checked out of, asks for a new check-in', (tester) async {
+    String at(Duration ago) => DateTime.now().subtract(ago).toUtc().toIso8601String();
+    await _open(tester, _lead(visit: {'checkedInAt': at(const Duration(hours: 26)), 'checkedOutAt': at(const Duration(hours: 25))}));
+    expect(find.text('Check in at the shop'), findsOneWidget);
+    await _open(tester, _lead(visit: {'checkedInAt': at(const Duration(hours: 20))}));
+    expect(find.text('Check in at the shop'), findsOneWidget);
+    expect(find.text('Save & check out'), findsNothing);
+  });
+
   testWidgets('before check-in the form is locked and the only action is Check in', (tester) async {
     await _open(tester, _lead());
     expect(find.text('Check in first'), findsOneWidget);

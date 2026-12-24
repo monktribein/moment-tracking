@@ -11,6 +11,7 @@ import {
   IsOptional,
   IsString,
   IsUrl,
+  Matches,
   Max,
   MaxLength,
   Min,
@@ -19,6 +20,7 @@ import {
   ValidateNested,
 } from "class-validator";
 import { IsEntityId } from "../../../../common/decorators/is-entity-id.decorator";
+import { Trim } from "../../../../common/eco/params";
 import {
   LEAD_INTERESTS,
   LEAD_MEETING_MODES,
@@ -154,6 +156,30 @@ export class CompleteLeadDto {
   @IsUrl({ protocols: ["https"], require_protocol: true }, { each: true })
   images!: string[];
   @IsOptional() @IsString() @MaxLength(2000) note?: string;
+}
+
+/** Where the agent is, when they check in at a lead's shop or check out again. */
+export class LeadVisitDto {
+  @IsDefined({ message: "Location is required" })
+  @ValidateNested()
+  @Type(() => LeadCompletionLocationDto)
+  location!: LeadCompletionLocationDto;
+}
+
+/** The customer's review of a visit, from the link sent to their phone. */
+export class LeadReviewDto {
+  @Type(() => Number) @IsInt({ message: "Give 1 to 5 stars" }) @Min(1, { message: "Give 1 to 5 stars" }) @Max(5, { message: "Give 1 to 5 stars" }) rating!: number;
+  @IsOptional() @IsString() @MaxLength(1000) comment?: string;
+}
+
+/** The code the customer got on their phone and told the agent. */
+export class LeadOtpDto {
+  @Trim() @Matches(/^\d{6}$/, { message: "Enter the 6-digit OTP" }) otp!: string;
+}
+
+/** The customer's review from their own app, confirmed with the code sent to their phone. */
+export class SubmitVisitReviewDto extends LeadReviewDto {
+  @Trim() @Matches(/^\d{6}$/, { message: "Enter the 6-digit OTP" }) otp!: string;
 }
 
 export class LeadQueryDto {

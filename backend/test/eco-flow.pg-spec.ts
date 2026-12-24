@@ -584,10 +584,33 @@ describe("Eco Sor API (real Postgres)", () => {
       const r = path ? await api("post", `/complaints/${c.id}${path}`, "dist").send(path === "/verify-otp" ? { otp: "123456" } : {}) : await api("get", `/complaints/${c.id}`, "dist");
       expect(r.status).toBe(404);
     }
-    expect((await api("post", `/complaints/${c.id}/assign`, "dist2").send({ engineerId: ids.eng })).status).toBe(403);
-    expect((await api("post", `/complaints/${c.id}/reopen`, "dist2").send({ reason: "x" })).status).not.toBe(200);
+    expect((await api("post", `/complaints/${c.id}/reopen`, "dist2").send({ reason: "Not solved" })).status).toBe(403);
 
-    data(await api("post", `/complaints/${c.id}/assign`, "sup").send({ engineerId: ids.eng }));
+    // The dealer picks the engineer for their own customer; another distributor cannot, and customers and engineers cannot either.
+    const me = data(await api("get", "/auth/me", "dist2"));
+    expect(me).toMatchObject({ role: "distributor", partnerType: "dealer" });
+    expect(me.permissions).toContain("complaints.assign");
+    expect(data(await api("get", "/auth/me", "dist"))).toMatchObject({ role: "distributor", partnerType: "distributor" });
+    expect(data(await api("get", "/auth/me", "sup")).partnerType).toBeNull();
+    const engineers = data(await api("get", "/complaints/engineers", "dist2"));
+    expect(engineers.map((e: any) => [e.engineerId, e.name, e.mobile])).toEqual([[ids.eng, "Sanjay Yadav", "9000000006"]]);
+    const busy = engineers[0].activeJobs;
+    for (const who of ["cust", "eng", "fs"]) expect((await api("get", "/complaints/engineers", who)).status).toBe(403);
+    for (const who of ["cust", "eng"]) expect((await api("post", `/complaints/${c.id}/assign`, who).send({ engineerId: ids.eng })).status).toBe(403);
+    expect((await api("post", `/complaints/${c.id}/assign`, "dist").send({ engineerId: ids.eng })).status).toBe(404);
+    expect((await api("post", `/complaints/${c.id}/reassign`, "dist").send({ engineerId: ids.eng, reason: "x" })).status).toBe(404);
+    expect((await api("post", `/complaints/${c.id}/assign`, "dist2").send({ engineerId: ids.fs })).status).toBe(400); // not an engineer
+    expect(data(await api("post", `/complaints/${c.id}/assign`, "dist2").send({ engineerId: ids.eng, scheduledDate: today, note: "Call before going" }))).toMatchObject({ status: "assigned", engineerId: ids.eng, assignmentNote: "Call before going" });
+    expect((await api("post", `/complaints/${c.id}/assign`, "dist2").send({ engineerId: ids.eng })).status).toBe(409); // already assigned: reassign needs a reason
+    const moved = data(await api("post", `/complaints/${c.id}/reassign`, "dist2").send({ engineerId: ids.eng, reason: "New day", note: "Bring a battery", scheduledDate: today }));
+    expect(moved).toMatchObject({ assignmentNote: "Bring a battery", scheduledDate: today });
+    expect(moved.assignments.find((a: any) => a.isCurrent)).toMatchObject({ reason: "New day", note: "Bring a battery" });
+    expect(data(await api("get", "/complaints/engineers", "dist2"))[0].activeJobs).toBe(busy + 1);
+    // The list carries what the partner's detail page shows.
+    expect(data(await api("get", "/complaints", "dist2"))[0]).toMatchObject({ customerMobile: "9900033344", description: "Backup only 10 minutes", engineerName: "Sanjay Yadav", engineerMobile: "9000000006", assignmentNote: "Bring a battery" });
+    // The company's sales leads stay closed to them.
+    expect((await api("post", `/sales/leads/${c.id}/service-request`, "dist2").send({ productCategory: "battery", model: "TB-1", category: "battery_low_backup", description: "x" })).status).toBe(403);
+
     data(await api("post", `/complaints/${c.id}/check-in`, "eng").send({ lat: 27.49, lng: 77.67 }));
     expect((await api("post", `/complaints/${c.id}/request-rating`, "dist2")).status).toBe(409); // not done yet
     ratingLinks = [];
@@ -964,6 +987,15 @@ describe("Eco Sor API (real Postgres)", () => {
       // Firebase said that token no longer exists: it is deleted.
       expect((await db.query("SELECT count(*)::int AS n FROM leads.push_devices WHERE token LIKE 'expired-%'")).rows[0].n).toBe(0);
 
+      // The distributor app and the dashboard in a browser register too, and get what is sent to that person.
+      const distPhone = "dist-phone-fcm-token-000000001";
+      const supBrowser = "sup-browser-fcm-token-00000001";
+      data(await api("post", "/notifications/devices", "dist").send({ token: distPhone, platform: "android", app: "distributor" }));
+      data(await api("post", "/notifications/devices", "sup").send({ token: supBrowser, platform: "web", app: "web" }));
+      data(await api("post", "/notifications/announcements", "admin").send({ title: "Office closed on Friday", roles: ["distributor", "support_manager"] }));
+      await push.settle();
+      expect(sent.filter((s) => s.title === "Office closed on Friday").map((s) => s.token).sort()).toEqual([distPhone, supBrowser]);
+
       // A visit for a field executive without a registered phone: in-app only.
       const pushed = sent.length;
       const visit = data(await api("post", "/sales/visits", "sm").send({ distributorId: ids.d1, employeeId: ids.fs, visitDate: today, purpose: "Payment follow-up" }));
@@ -1150,6 +1182,21 @@ describe("Eco Sor API (real Postgres)", () => {
     const summary = data(await api("get", "/logistics/summary", "admin")).counts;
     expect(summary.cancelled).toBeGreaterThanOrEqual(1);
     expect(summary.delivered).toBeGreaterThanOrEqual(1);
+  });
+
+  it("an upgraded company gets only the newly added permission: what its admin took from a role stays away", async () => {
+    const { RbacService } = await import("../src/modules/rbac/application/rbac.service");
+    const rbac = app.get(RbacService);
+    const granted = async (): Promise<string[]> =>
+      (await db.query(`SELECT p.code FROM leads.role_permissions rp JOIN leads.roles r ON r.id = rp.role_id JOIN leads.permissions p ON p.id = rp.permission_id WHERE r.company_id = $1 AND r.code = 'distributor' ORDER BY p.code`, [COMPANY])).rows.map((r: any) => r.code);
+    const before = await granted();
+    expect(before).toEqual(expect.arrayContaining(["complaints.assign", "purchases.create"]));
+    await db.query(`DELETE FROM leads.role_permissions rp USING leads.roles r, leads.permissions p WHERE r.id = rp.role_id AND p.id = rp.permission_id AND r.company_id = $1 AND r.code = 'distributor' AND p.code IN ('complaints.assign', 'purchases.create')`, [COMPANY]);
+    await db.query(`UPDATE leads.system_settings SET value = '7' WHERE company_id = $1 AND key = 'rbac.grants_version'`, [COMPANY]);
+    (rbac as any).ensured.delete(COMPANY); // as after a restart with the new version
+    await rbac.ensureCompanyRoles(COMPANY);
+    expect(await granted()).toEqual(before.filter((code) => code !== "purchases.create"));
+    await db.query(`INSERT INTO leads.role_permissions (company_id, role_id, permission_id) SELECT $1, r.id, p.id FROM leads.roles r JOIN leads.permissions p ON p.code = 'purchases.create' WHERE r.company_id = $1 AND r.code = 'distributor'`, [COMPANY]);
   });
 
   it("weekly performance: everyone against their target, below 50% is reported, admin only", async () => {

@@ -14,5 +14,13 @@ paid, new (waiting to be checked) or due, and their business profile.
 flutter run                                   # live server
 flutter run --dart-define=API_URL=http://10.0.2.2:5000/api
 flutter test
-flutter build apk --release                   # signed with the debug key
+flutter build apk --release
 ```
+
+- **Release signing:** copy `android/key.properties.example` to `android/key.properties` and follow the
+  steps in it. Without that file a release build is signed with the debug key (fine for testing, refused
+  by Google Play).
+- **Push notifications (optional):** in the Firebase project the other apps use, add the Android app
+  `com.movementtracking.vyapar_setu`, download `google-services.json` and put it in `android/app/`. The
+  build uses it when it is there; without it the app works the same, only without push. What is pushed is
+  what shows under the bell. See "Push notifications" in `mobile/README.md`.

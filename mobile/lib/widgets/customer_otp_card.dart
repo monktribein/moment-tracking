@@ -143,7 +143,7 @@ class _CustomerOtpCardState extends State<CustomerOtpCard> {
             children: [
               const Icon(Icons.password, color: AppColors.primary),
               const SizedBox(width: 8),
-              Expanded(child: Text(widget.required ? 'Customer OTP (required)' : 'Customer OTP', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700))),
+              Expanded(child: Text(widget.required ? 'Customer OTP (required)' : 'Customer OTP (optional)', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700))),
             ],
           ),
           const SizedBox(height: 6),
