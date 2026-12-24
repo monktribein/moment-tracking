@@ -50,6 +50,45 @@ class HomeScreen extends StatelessWidget {
 
   final VoidCallback onApprovals;
 
+  /// What waits for a decision, as one tappable card that opens Approvals.
+  List<Widget> _needsAction(Session session, Json? leads, Json? b) {
+    final items = <(IconData, String, int, Color)>[
+      if (session.has('hr')) (Icons.beach_access_outlined, 'leave', _of(b, 'pendingLeaves'), AppColors.accent),
+      if (session.has('orders')) (Icons.account_balance_wallet_outlined, 'payment to verify', _of(b, 'paymentsAwaitingVerification'), AppColors.amber),
+      if (session.has('field_tracking')) (Icons.assignment_outlined, 'lead to review', _of(leads, 'pending'), AppColors.primary),
+    ].where((i) => i.$3 > 0).toList();
+    if (items.isEmpty) return const [];
+    final total = items.fold<int>(0, (a, i) => a + i.$3);
+    return [
+      const SizedBox(height: 14),
+      AppCard(
+        onTap: onApprovals,
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            const Icon(Icons.pending_actions, color: AppColors.amber),
+            const SizedBox(width: 8),
+            Expanded(child: Text('$total waiting for you', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16))),
+            const Text('Review', style: TextStyle(color: AppColors.primary, fontWeight: FontWeight.w700)),
+            const Icon(Icons.chevron_right, color: AppColors.primary),
+          ]),
+          const SizedBox(height: 10),
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            for (final i in items)
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                decoration: BoxDecoration(color: i.$4.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(20)),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  Icon(i.$1, size: 15, color: i.$4),
+                  const SizedBox(width: 5),
+                  Text('${i.$3} ${i.$2}${i.$3 == 1 ? '' : 's'}', style: TextStyle(color: i.$4, fontWeight: FontWeight.w700, fontSize: 12.5)),
+                ]),
+              ),
+          ]),
+        ]),
+      ),
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
     final session = context.session;
@@ -93,6 +132,7 @@ class HomeScreen extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 for (final e in d.errors) AppCard(margin: const EdgeInsets.only(top: 12), child: Text(e, style: const TextStyle(color: AppColors.red, fontSize: 13))),
+                ..._needsAction(session, leads, b),
                 if (leads != null) ...[
                   SectionHeader('Field leads', action: 'View all', onAction: () => open(ResourceScreen(leadsResource()))),
                   StatGrid([

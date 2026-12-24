@@ -58,6 +58,36 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
     );
   }
 
+  static const _monthNames = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+  static String _monthOf(Bill b) {
+    final m = RegExp(r'^(\d{4})-(\d{2})').firstMatch('${b.order['createdAt'] ?? ''}');
+    if (m == null) return 'Earlier';
+    return '${_monthNames[int.parse(m.group(2)!) - 1]} ${m.group(1)}';
+  }
+
+  /// The bills under a heading for each month, with what was paid that month (like a khata).
+  List<Widget> _ledger(List<Bill> rows) {
+    final out = <Widget>[];
+    String? month;
+    for (final bill in rows) {
+      final m = _monthOf(bill);
+      if (m != month) {
+        month = m;
+        final paid = store.bills.where((b) => _monthOf(b) == m && b.state == PayState.paid).fold<double>(0, (s, b) => s + (b.amount ?? 0));
+        out.add(Padding(
+          padding: const EdgeInsets.fromLTRB(2, 8, 2, 8),
+          child: Row(children: [
+            Expanded(child: Text(m, style: const TextStyle(color: Palette.ink, fontWeight: FontWeight.w800, fontSize: 15))),
+            if (paid > 0) Text('${money(paid)} paid', style: const TextStyle(color: Palette.green, fontWeight: FontWeight.w800, fontSize: 13)),
+          ]),
+        ));
+      }
+      out.add(_BillCard(bill: bill, store: store));
+    }
+    return out;
+  }
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(
         listenable: store,
@@ -95,7 +125,7 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
                     else if (rows.isEmpty)
                       Message(_state == null ? 'No payments yet.' : 'Nothing under ${_state!.label}.', icon: Icons.account_balance_wallet_outlined)
                     else
-                      for (final bill in rows) _BillCard(bill: bill, store: store),
+                      ..._ledger(rows),
                     if (store.orders.length > OrderStore.billLimit && !waiting)
                       const Text('Showing payments of your newest ${OrderStore.billLimit} orders.', textAlign: TextAlign.center, style: TextStyle(color: Palette.muted, fontSize: 12)),
                   ]),

@@ -66,6 +66,9 @@ Resource companiesResource() => Resource(
           Field('email', 'Email', type: FieldType.email, required: true),
           Field('password', 'Password', type: FieldType.password, help: 'Leave empty for a temporary password'),
         ], row: (_) => {}),
+        RecordAction('Link existing admin', Icons.link, (api, r, v) => api.post('/platform/companies/${r['id']}/admins/link', body: {'adminId': v['adminId']}), fields: [
+          Field('adminId', 'Super Admin', type: FieldType.pick, required: true, source: PickSource('/platform/admins', label: (a) => _s(a, 'name'), subtitle: (a) => _s(a, 'email'))),
+        ], row: (_) => {}),
         RecordAction('Suspend', Icons.block, (api, r, v) => api.put('/platform/companies/${r['id']}', {'status': 'suspended'}), when: (r) => r['status'] == 'active', danger: true, confirmText: 'Everyone in this company will be locked out.'),
         RecordAction('Reactivate', Icons.check_circle_outline, (api, r, v) => api.put('/platform/companies/${r['id']}', {'status': 'active'}), when: (r) => r['status'] == 'suspended'),
       ],
@@ -101,6 +104,8 @@ class _Admins extends StatelessWidget {
               itemBuilder: (_) => [
                 PopupMenuItem(value: RecordAction('Edit admin', Icons.edit, (api, r, v) => api.put('/platform/admins/${r['id']}', v), fields: const [Field('name', 'Name'), Field('email', 'Email', type: FieldType.email)]), child: const Text('Edit')),
                 PopupMenuItem(value: RecordAction('Reset password', Icons.lock_reset, (api, r, v) => api.post('/platform/admins/${r['id']}/reset-password'), confirmText: 'Create a new temporary password?'), child: const Text('Reset password')),
+                if ('${admin['companyId'] ?? ''}' != _s(company, 'id') && admin['companyId'] != null)
+                  PopupMenuItem(value: RecordAction('Remove from this company', Icons.link_off, (api, r, v) => api.delete('/platform/companies/${company['id']}/admins/${r['id']}/link'), confirmText: 'This admin will lose access to this company and be signed out.', danger: true), child: const Text('Remove from this company')),
                 if (admin['status'] == 'active')
                   PopupMenuItem(value: RecordAction('Suspend admin', Icons.block, (api, r, v) => api.put('/platform/admins/${r['id']}', {'status': 'suspended'}), confirmText: 'This admin will not be able to sign in.', danger: true), child: const Text('Suspend'))
                 else

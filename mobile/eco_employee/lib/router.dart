@@ -35,6 +35,8 @@ List<({String path, String label, IconData icon})> navFor(String role, List<Stri
       ];
     case 'logistics':
       return [home, if (modules.contains('orders')) (path: '/shipments', label: 'Shipments', icon: Icons.local_shipping_outlined), if (hr) attendance, profile];
+    case 'support_manager':
+      return [home, if (modules.contains('service')) (path: '/tickets', label: 'Complaints', icon: Icons.confirmation_number_outlined), if (hr) attendance, profile];
     case 'field_support':
       return [home, if (modules.contains('service')) (path: '/tickets', label: 'Tickets', icon: Icons.confirmation_number_outlined), if (hr) attendance, profile];
     default:
@@ -78,7 +80,10 @@ final routerProvider = Provider<GoRouter>((ref) {
           GoRoute(path: '/profile', builder: (_, __) => const ProfileScreen()),
           GoRoute(path: '/visits', builder: (_, __) => const VisitsScreen()),
           GoRoute(path: '/requests', builder: (_, __) => const RequestsScreen()),
-          GoRoute(path: '/tickets', builder: (_, __) => const TicketsScreen()),
+          GoRoute(path: '/tickets', builder: (context, __) {
+            final me = ProviderScope.containerOf(context).read(authControllerProvider);
+            return TicketsScreen(manager: me is SignedIn && me.user.role == 'support_manager');
+          }),
           GoRoute(path: '/shipments', builder: (_, __) => const ShipmentsScreen()),
           GoRoute(path: '/notifications', builder: (_, __) => const NotificationsScreen()),
         ],
@@ -96,6 +101,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/requests/:id', builder: (_, s) => RequestDetailScreen(id: s.pathParameters['id']!)),
       GoRoute(path: '/requests/:id/correct', builder: (_, s) => NewRequestScreen(correctId: s.pathParameters['id'])),
       GoRoute(path: '/requests/:id/done', builder: (_, s) => RequestDoneScreen(id: s.pathParameters['id']!)),
+      GoRoute(path: '/engineer-jobs/:id', builder: (_, s) => EngineerJobsScreen(engineerId: s.pathParameters['id']!, name: s.uri.queryParameters['name'] ?? '')),
       GoRoute(path: '/tickets/:id', builder: (_, s) => TicketDetailScreen(id: s.pathParameters['id']!)),
       GoRoute(path: '/shipments/:id', builder: (_, s) => ShipmentDetailScreen(id: s.pathParameters['id']!)),
       GoRoute(path: '/tickets-done', builder: (_, __) => const TicketsScreen(completed: true)),

@@ -31,10 +31,10 @@ class ShopPhotoService {
   static final _stampTime = DateFormat('dd MMM yyyy, h:mm a');
 
   /// A stamped copy of [shot].
-  static Future<XFile> stamp(XFile shot) async {
+  static Future<XFile> stamp(XFile shot, {LocationResult? at}) async {
     final LocationResult where;
     try {
-      where = await LocationService.getCurrentLocation();
+      where = at ?? await LocationService.getCurrentLocation();
     } catch (_) {
       throw const ShopPhotoException(
         'Photo added without the location stamp. Turn on GPS to stamp it.',

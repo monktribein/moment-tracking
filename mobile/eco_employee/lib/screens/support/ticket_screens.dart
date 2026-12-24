@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:eco_core/eco_core.dart';
@@ -7,12 +8,16 @@ import 'package:go_router/go_router.dart';
 
 import '../../util/location.dart';
 import '../../widgets/voice_field.dart';
+import 'assign_engineer.dart';
 
 /// My tickets (design: tabs All / New / In Progress / Today), or the completed history.
 class TicketsScreen extends ConsumerWidget {
-  const TicketsScreen({super.key, this.completed = false});
+  const TicketsScreen({super.key, this.completed = false, this.manager = false});
 
   final bool completed;
+
+  /// The support manager's view: every complaint, with the ones waiting for an engineer first.
+  final bool manager;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -23,6 +28,7 @@ class TicketsScreen extends ConsumerWidget {
         body: _TicketList(load: () => api.page('/v1/complaints', query: {'status': 'closed', 'limit': 50})),
       );
     }
+    if (manager) return const ManagerComplaintsScreen();
     return DefaultTabController(
       length: 4,
       child: Scaffold(
@@ -47,8 +53,104 @@ class TicketsScreen extends ConsumerWidget {
   }
 }
 
+/// The support manager's complaints: tabs by stage, and a search box (complaint number, customer, serial no.).
+class ManagerComplaintsScreen extends ConsumerStatefulWidget {
+  const ManagerComplaintsScreen({super.key});
+
+  @override
+  ConsumerState<ManagerComplaintsScreen> createState() => _ManagerComplaintsState();
+}
+
+class _ManagerComplaintsState extends ConsumerState<ManagerComplaintsScreen> {
+  final _search = TextEditingController();
+  Timer? _wait;
+  String _term = '';
+
+  @override
+  void dispose() {
+    _wait?.cancel();
+    _search.dispose();
+    super.dispose();
+  }
+
+  void _typed(String v) {
+    _wait?.cancel();
+    _wait = Timer(const Duration(milliseconds: 400), () {
+      if (mounted) setState(() => _term = v.trim());
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final api = ref.read(apiClientProvider);
+    Map<String, dynamic> q([String? status]) => {'limit': 50, if (status != null) 'status': status, if (_term.isNotEmpty) 'search': _term};
+    final searching = _term.isNotEmpty;
+    return DefaultTabController(
+      length: 4,
+      child: Scaffold(
+        appBar: AppBar(
+          title: const Text('Complaints'),
+          bottom: const TabBar(
+            isScrollable: true,
+            labelColor: Colors.white,
+            unselectedLabelColor: Colors.white70,
+            indicatorColor: EcoColors.orange,
+            tabs: [Tab(text: 'Waiting'), Tab(text: 'Assigned'), Tab(text: 'In Progress'), Tab(text: 'All')],
+          ),
+        ),
+        body: Column(children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 10, 14, 0),
+            child: TextField(
+              controller: _search,
+              onChanged: _typed,
+              textInputAction: TextInputAction.search,
+              decoration: InputDecoration(
+                hintText: 'Search complaint no., customer or serial no.',
+                prefixIcon: const Icon(Icons.search),
+                suffixIcon: _search.text.isEmpty ? null : IconButton(tooltip: 'Clear', icon: const Icon(Icons.close), onPressed: () => setState(() { _search.clear(); _term = ''; })),
+                filled: true,
+                fillColor: Colors.white,
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
+                contentPadding: const EdgeInsets.symmetric(vertical: 10),
+              ),
+            ),
+          ),
+          Expanded(
+            child: TabBarView(children: [
+              _TicketList(key: ValueKey('w$_term'), load: () => api.page('/v1/complaints', query: q('open')), emptyHint: searching ? 'No match here.' : 'Every complaint has an engineer.'),
+              _TicketList(key: ValueKey('a$_term'), load: () => api.page('/v1/complaints', query: q('assigned')), emptyHint: searching ? 'No match here.' : 'Nothing assigned and waiting.'),
+              _TicketList(key: ValueKey('p$_term'), load: () => api.page('/v1/complaints', query: q('in_progress')), emptyHint: searching ? 'No match here.' : 'No job is in progress.'),
+              _TicketList(key: ValueKey('l$_term'), load: () => api.page('/v1/complaints', query: q()), emptyHint: searching ? 'No complaint matches your search.' : 'No complaints yet.'),
+            ]),
+          ),
+        ]),
+      ),
+    );
+  }
+}
+
+/// The open jobs of one engineer, from the support manager's team board.
+class EngineerJobsScreen extends ConsumerWidget {
+  const EngineerJobsScreen({super.key, required this.engineerId, required this.name});
+
+  final String engineerId;
+  final String name;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final api = ref.read(apiClientProvider);
+    return Scaffold(
+      appBar: AppBar(title: Text(name.isEmpty ? 'Engineer jobs' : '$name · jobs')),
+      body: _TicketList(load: () => api.page('/v1/complaints', query: {'engineerId': engineerId, 'limit': 50}), hideClosed: true, emptyHint: 'This engineer has no open jobs.'),
+    );
+  }
+}
+
 class _TicketList extends StatelessWidget {
-  const _TicketList({required this.load, this.hideClosed = false});
+  const _TicketList({super.key, required this.load, this.hideClosed = false, this.emptyHint = 'Your support manager assigns complaints to you.'});
+
+  final String emptyHint;
 
   final Future<Paged> Function() load;
   final bool hideClosed;
@@ -60,7 +162,7 @@ class _TicketList extends StatelessWidget {
     return Loader<Paged>(
       load: load,
       isEmpty: (p) => p.items.where(_keep).isEmpty,
-      empty: const EmptyView(text: 'No tickets here', hint: 'Your support manager assigns complaints to you.', icon: Icons.assignment_turned_in_outlined),
+      empty: EmptyView(text: 'No tickets here', hint: emptyHint, icon: Icons.assignment_turned_in_outlined),
       builder: (context, p, reload) => ListView(padding: const EdgeInsets.all(14), children: [
         for (final t in p.items.where(_keep))
           EcoCard(
@@ -81,6 +183,7 @@ class _TicketList extends StatelessWidget {
                     Text('#${t['complaintNo']}', style: const TextStyle(fontSize: 11, color: EcoColors.muted)),
                   ]),
                   Text('${t['customerName']}', style: const TextStyle(fontWeight: FontWeight.w600)),
+                  if ('${t['engineerName'] ?? ''}'.isNotEmpty && t['status'] != 'open') Text('Engineer: ${t['engineerName']}', style: const TextStyle(fontSize: 12, color: EcoColors.blue, fontWeight: FontWeight.w600)),
                   Row(children: [
                     const Icon(Icons.location_on_outlined, size: 14, color: EcoColors.muted),
                     Expanded(child: Text('${t['city'] ?? t['serviceAddress'] ?? ''}', style: const TextStyle(color: EcoColors.muted, fontSize: 12), overflow: TextOverflow.ellipsis)),
@@ -209,7 +312,13 @@ class _TicketDetailScreenState extends ConsumerState<TicketDetailScreen> {
         builder: (context, c, reload) {
           final status = '${c['status']}';
           final reports = (c['reports'] as List? ?? []).cast<Map>();
+          final me = ref.read(authControllerProvider);
+          final manager = me is SignedIn && me.user.role == 'support_manager';
           return ListView(padding: const EdgeInsets.all(14), children: [
+            if (manager) ...[
+              AssignEngineerCard(complaint: c, onDone: reload),
+              const SizedBox(height: 10),
+            ],
             EcoCard(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Row(children: [

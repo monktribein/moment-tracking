@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../api/api_client.dart';
 import '../api/token_store.dart';
+import '../demo/demo_server.dart';
 import '../util/push.dart';
 
 /// The signed-in user, as GET /api/v1/auth/me returns them.
@@ -75,9 +76,9 @@ class AuthConfig {
 
 final authConfigProvider = Provider<AuthConfig>((ref) => throw UnimplementedError('Override authConfigProvider in main()'));
 
-final tokenStoreProvider = Provider<TokenStore>((ref) => TokenStore(key: ref.watch(authConfigProvider).tokenKey));
+final tokenStoreProvider = Provider<TokenStore>((ref) => TokenStore(key: ref.watch(authConfigProvider).tokenKey, inMemory: ecoDemo));
 
-final apiClientProvider = Provider<ApiClient>((ref) => ApiClient(ref.watch(tokenStoreProvider)));
+final apiClientProvider = Provider<ApiClient>((ref) => ApiClient(ref.watch(tokenStoreProvider), adapter: ecoDemo ? DemoAdapter() : null));
 
 final authControllerProvider = StateNotifierProvider<AuthController, AuthState>((ref) {
   final controller = AuthController(ref.watch(apiClientProvider), ref.watch(authConfigProvider));

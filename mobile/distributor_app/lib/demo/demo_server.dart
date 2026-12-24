@@ -1,0 +1,128 @@
+import 'dart:convert';
+
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+
+import '../data.dart';
+
+/// Demo mode: `flutter run --dart-define=DEMO=true`. The app talks to this in-memory server instead of the
+/// live API, so every screen shows sample records and nothing is read from or written to the real data.
+/// Live builds leave DEMO off and never use this file.
+const demoMode = bool.fromEnvironment('DEMO');
+
+/// Demo mode keeps the sign-in and saved numbers in memory only.
+class DemoVault implements TokenVault {
+  String? _token;
+  @override
+  Future<String?> read() async => _token;
+  @override
+  Future<void> write(String token) async => _token = token;
+  @override
+  Future<void> clear() async => _token = null;
+}
+
+class DemoBook implements NumberBook {
+  final _saved = <String, String>{'executive': '9876500011', 'manager': '9876500022'};
+  @override
+  Future<String?> read(String key) async => _saved[key];
+  @override
+  Future<void> write(String key, String? number) async => number == null ? _saved.remove(key) : _saved[key] = number;
+}
+
+const _products = [
+  ('Inverter PS900', 'PS900', 'inverter'), ('Inverter PS1100', 'PS1100', 'inverter'), ('Inverter PS1500', 'PS1500', 'inverter'), ('Solar Inverter 3kVA', 'SI3000', 'inverter'),
+  ('Tall Tubular Battery 100Ah', 'TT100', 'battery'), ('Tall Tubular Battery 150Ah', 'TT150', 'battery'), ('Tall Tubular Battery 200Ah', 'TT200', 'battery'), ('Solar Battery 12V 150Ah', 'SB150', 'battery'),
+];
+
+// (status, order payment status, payment record status or null, units)
+const _orders = [
+  ('submitted', 'pending', 'pending', 12), ('approved', 'verified', 'verified', 8), ('processed', 'verified', 'verified', 20), ('under_review', 'pending', null, 6),
+  ('rejected', 'pending', null, 4), ('approved', 'pending', 'rejected', 10), ('processed', 'verified', 'verified', 16), ('submitted', 'pending', null, 5),
+];
+
+Map<String, dynamic> _summary(int i) {
+  final o = _orders[i];
+  final day = (20 - i * 2).clamp(1, 28).toString().padLeft(2, '0');
+  return {
+    'id': 'o${i + 1}', 'requestNo': 'PR-${(1040 + i).toString().padLeft(4, '0')}', 'status': o.$1, 'paymentStatus': o.$2,
+    'createdAt': '2026-12-${day}T10:00:00Z', 'itemCount': 2, 'totalQuantity': o.$4,
+    if (o.$1 == 'rejected') 'rejectionReason': 'Payment proof was not clear. Please send it again.',
+  };
+}
+
+Map<String, dynamic> _record(int i) {
+  final o = _orders[i];
+  final a = _products[i % 8];
+  final b = _products[(i + 3) % 8];
+  return {
+    ..._summary(i),
+    'remarks': i.isEven ? 'Deliver before Friday please.' : null,
+    'items': [
+      {'productSnapshot': {'name': a.$1, 'model': a.$2}, 'quantity': o.$4 - 2},
+      {'productSnapshot': {'name': b.$1, 'model': b.$2}, 'quantity': 2},
+    ],
+    'payment': o.$3 == null
+        ? null
+        : {'status': o.$3, 'amount': 18000 + i * 6500, 'method': i.isEven ? 'upi' : 'bank_transfer', 'utrRaw': 'UTR${640000 + i * 17}', 'paymentDate': '2026-12-${(21 - i * 2).clamp(1, 28).toString().padLeft(2, '0')}', if (o.$3 == 'rejected') 'reason': 'UTR does not match the bank statement'},
+  };
+}
+
+const _complaintStatus = ['open', 'assigned', 'in_progress', 'resolved', 'closed', 'closed'];
+const _customers = ['Mohan Lal', 'Sita Devi', 'Rakesh Gupta', 'Anjali Verma', 'Dinesh Kumar', 'Meena Sharma'];
+
+/// The in-memory server. Reads return sample records; writes are accepted and not kept.
+http.Client demoClient() {
+  final read = <String>{};
+  return MockClient((req) async {
+    http.Response reply(Object body, [int code = 200]) => http.Response.bytes(utf8.encode(jsonEncode(body)), code, headers: {'content-type': 'application/json'});
+    final path = req.url.path.replaceFirst(RegExp(r'^/api'), '');
+    final user = {'id': 'u1', 'name': 'Lake City Traders', 'role': 'distributor', 'distributorId': 'd1', 'company': {'name': 'Eco Sor (demo)'}};
+    if (path == '/v1/auth/login') return reply({'data': {'token': 'demo-token', 'user': user}});
+    if (path == '/v1/auth/me') return reply({'data': user});
+    if (path == '/v1/auth/refresh') return reply({'data': {'token': 'demo-token'}});
+    if (req.method != 'GET' && path.startsWith('/v1/notifications/') && path != '/v1/notifications/read-all') read.add(path.split('/')[3]);
+    if (path == '/v1/notifications/read-all') read.addAll(['n1', 'n2', 'n3']);
+    if (req.method != 'GET') return reply({'data': {'id': 'c99', 'complaintNo': 'C-0099'}});
+
+    if (path == '/v1/notifications') {
+      final rows = [
+        for (final n in [
+          ('n1', 'purchase.approved', 'Order approved', 'PR-1041 is approved and will be sent to logistics.', '2026-12-21T09:10:00Z'),
+          ('n2', 'payment.verified', 'Payment verified', 'Your payment of ₹24,500 for PR-1042 is verified.', '2026-12-20T15:30:00Z'),
+          ('n3', 'shipment.dispatched', 'Order dispatched', 'PR-1042 left the warehouse. Expected 24 Dec.', '2026-12-20T11:00:00Z'),
+          ('n4', 'purchase.rejected', 'Order rejected', 'PR-1044 was rejected. See the reason in the order.', '2026-12-18T10:00:00Z'),
+        ])
+          {'id': n.$1, 'event': n.$2, 'title': n.$3, 'body': n.$4, 'isRead': read.contains(n.$1) || n.$1 == 'n4', 'createdAt': n.$5},
+      ];
+      final unread = rows.where((r) => r['isRead'] == false).length;
+      final onlyUnread = req.url.queryParameters['unread'] == 'true';
+      final shown = onlyUnread ? rows.where((r) => r['isRead'] == false).toList() : rows;
+      return reply({'data': shown, 'meta': {'total': shown.length}, 'unread': unread});
+    }
+    if (path == '/v1/products') {
+      return reply({'data': [for (var i = 0; i < _products.length; i++) {'id': 'p${i + 1}', 'name': _products[i].$1, 'model': _products[i].$2, 'sku': 'SKU-${100 + i}', 'category': _products[i].$3}], 'meta': {'total': _products.length}});
+    }
+    if (path == '/v1/purchase-requests') return reply({'data': [for (var i = 0; i < _orders.length; i++) _summary(i)], 'meta': {'total': _orders.length}});
+    if (path.endsWith('/history')) {
+      return reply({'data': {'statusLog': [
+        {'toStatus': 'submitted', 'at': '2026-12-12T10:00:00Z'}, {'toStatus': 'under_review', 'at': '2026-12-12T14:20:00Z'}, {'toStatus': 'approved', 'at': '2026-12-13T09:45:00Z'},
+      ]}});
+    }
+    if (path.startsWith('/v1/purchase-requests/')) {
+      final n = int.tryParse(path.split('/').last.replaceFirst('o', '')) ?? 1;
+      return reply({'data': _record((n - 1).clamp(0, _orders.length - 1))});
+    }
+    if (path == '/v1/complaints') {
+      return reply({'data': [
+        for (var i = 0; i < 6; i++)
+          {'id': 'c${i + 1}', 'complaintNo': 'C-${(101 + i).toString().padLeft(4, '0')}', 'status': _complaintStatus[i], 'category': i.isEven ? 'inverter_not_working' : 'battery_not_charging', 'productCategory': i.isEven ? 'inverter' : 'battery',
+           'customerName': _customers[i], 'model': i.isEven ? 'PS1100' : 'TT150', 'createdAt': '2026-12-${(20 - i * 3).toString().padLeft(2, '0')}T10:00:00Z', 'engineerName': i == 0 ? null : 'Ravi Kumar'},
+      ], 'meta': {'total': 6}});
+    }
+    if (path == '/v1/distributors/d1') {
+      return reply({'data': {'firmName': 'Lake City Traders', 'distributorCode': 'DST-1042', 'executiveName': 'Neha Gupta', 'assignedExecutiveId': 'e1', 'contactPerson': 'Suresh Jain', 'mobile': '9876543210', 'altMobile': '9876500000', 'email': 'lakecity@example.test',
+        'gstin': '08ABCDE1234F1Z5', 'address': '12 Civil Lines', 'city': 'Mathura', 'state': 'Uttar Pradesh', 'manager': 'Amit Sharma'}});
+    }
+    return reply({'data': <String, dynamic>{}});
+  });
+}

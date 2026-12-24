@@ -9,8 +9,10 @@ import 'business.dart';
 import 'field.dart';
 import 'hr.dart';
 import 'maps.dart';
+import 'performance.dart';
 import 'pharma.dart';
 import 'platform.dart';
+import 'structure.dart';
 import 'system.dart';
 
 class MenuItem {
@@ -78,6 +80,8 @@ List<MenuGroup> adminMenu(Session s) {
     if (s.has('orders'))
       MenuGroup('Orders & payments', [
         _res(purchasesResource, 'Orders'),
+        _res(shipmentsResource),
+        _res(awaitingShipmentResource, 'Awaiting shipment'),
         _res(paymentsResource, 'Payments'),
         _res(productsResource),
         if (!s.has('sales')) _res(distributorsResource),
@@ -91,6 +95,7 @@ List<MenuGroup> adminMenu(Session s) {
       _res(() => employeesResource(pharma: pharma)),
       if (s.has('hr')) ...[
         const MenuItem('Live staff', Icons.my_location, AppColors.red, _hrLive),
+        const MenuItem('Weekly performance', Icons.trending_up, AppColors.green, PerformanceScreen.new),
         _res(expensesResource),
         _res(payrollResource),
         const MenuItem('Payroll rules', Icons.tune, AppColors.violet, PayrollSettingsScreen.new),
@@ -100,6 +105,7 @@ List<MenuGroup> adminMenu(Session s) {
       MenuItem('Announcements', Icons.campaign_outlined, AppColors.pink, () => ResourceScreen(announcementsResource(announceRoles))),
       if (reportKinds.isNotEmpty) MenuItem('Reports', Icons.bar_chart, AppColors.blue, () => ReportsScreen(kinds: reportKinds)),
       const MenuItem('Roles', Icons.admin_panel_settings_outlined, AppColors.violet, RolesScreen.new),
+      const MenuItem('Team structure', Icons.account_tree_outlined, AppColors.blue, StructureScreen.new),
       _res(auditResource),
       const MenuItem('My account', Icons.person_outline, AppColors.primary, AccountScreen.new),
     ]),

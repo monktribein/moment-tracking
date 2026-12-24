@@ -54,8 +54,29 @@ Marker _pin(LatLng at, String label, Color color, {VoidCallback? onTap}) => Mark
       ),
     );
 
-/// Everyone on duty now, on a map with a pull-up list.
-class LiveMapScreen extends StatelessWidget {
+/// How fresh a person's last location is, for the pin colour and the radar chips.
+enum Freshness {
+  live('Live', AppColors.green),
+  stale('Stale', AppColors.amber),
+  lost('No signal', AppColors.red),
+  none('No location', AppColors.muted);
+
+  const Freshness(this.label, this.color);
+
+  final String label;
+  final Color color;
+
+  /// Live up to 5 minutes, stale up to 20, then no signal.
+  static Freshness of(Json r, bool located) {
+    if (!located) return none;
+    final m = r['minutesAgo'];
+    if (m is! num) return live;
+    return m <= 5 ? live : (m <= 20 ? stale : lost);
+  }
+}
+
+/// Everyone on duty now, on a map with a pull-up list, like a dispatch radar.
+class LiveMapScreen extends StatefulWidget {
   const LiveMapScreen({super.key, required this.title, required this.path, this.onOpen});
 
   final String title;
@@ -64,6 +85,15 @@ class LiveMapScreen extends StatelessWidget {
 
   static String nameOf(Json r) => '${r['agentName'] ?? r['employeeName'] ?? r['name'] ?? 'Staff'}';
 
+  @override
+  State<LiveMapScreen> createState() => _LiveMapScreenState();
+}
+
+class _LiveMapScreenState extends State<LiveMapScreen> {
+  final _key = GlobalKey<LoaderState<List<Json>>>();
+  final _map = MapController();
+  Freshness? _only;
+
   String _ago(Json r) {
     final m = r['minutesAgo'];
     if (m is num) return m < 1 ? 'just now' : '${m.round()} min ago';
@@ -71,28 +101,54 @@ class LiveMapScreen extends StatelessWidget {
     return at == null ? '' : dateTime(at);
   }
 
+  Widget _chip(Freshness f, int count) => Padding(
+        padding: const EdgeInsets.only(right: 8),
+        child: FilterChip(
+          avatar: CircleAvatar(radius: 5, backgroundColor: f.color),
+          label: Text('${f.label} $count'),
+          selected: _only == f,
+          showCheckmark: false,
+          backgroundColor: Colors.white,
+          selectedColor: f.color.withValues(alpha: 0.18),
+          onSelected: count == 0 ? null : (v) => setState(() => _only = v ? f : null),
+        ),
+      );
+
   @override
   Widget build(BuildContext context) {
-    final key = GlobalKey<LoaderState<List<Json>>>();
     return Scaffold(
-      appBar: AppBar(title: Text(title), actions: [IconButton(onPressed: () => key.currentState?.reload(), icon: const Icon(Icons.refresh))]),
+      appBar: AppBar(title: Text(widget.title), actions: [IconButton(tooltip: 'Refresh', onPressed: () => _key.currentState?.reload(), icon: const Icon(Icons.refresh))]),
       body: Loader<List<Json>>(
-        key: key,
-        load: () => context.api.getList(path),
-        builder: (context, rows, _) {
-          final located = [
-            for (final r in rows)
-              if (pointOf(r) != null) (r, pointOf(r)!),
+        key: _key,
+        load: () => context.api.getList(widget.path),
+        builder: (context, all, _) {
+          final tagged = [
+            for (final r in all) (r, pointOf(r), Freshness.of(r, pointOf(r) != null)),
           ];
+          int count(Freshness f) => tagged.where((t) => t.$3 == f).length;
+          final shown = tagged.where((t) => _only == null || t.$3 == _only).toList();
+          final located = [for (final t in shown) if (t.$2 != null) t];
           return Stack(children: [
             FlutterMap(
-              options: _options([for (final p in located) p.$2]),
+              mapController: _map,
+              options: _options([for (final t in located) t.$2!]),
               children: [
                 _tiles(),
-                MarkerLayer(markers: [for (final p in located) _pin(p.$2, initials(nameOf(p.$1)), AppColors.primary, onTap: onOpen == null ? null : () => onOpen!(context, p.$1))]),
+                MarkerLayer(markers: [for (final t in located) _pin(t.$2!, initials(LiveMapScreen.nameOf(t.$1)), t.$3.color, onTap: widget.onOpen == null ? null : () => widget.onOpen!(context, t.$1))]),
                 _credit,
               ],
             ),
+            if (all.isNotEmpty)
+              Positioned(
+                top: 8,
+                left: 0,
+                right: 0,
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  child: Row(children: [for (final f in Freshness.values) if (count(f) > 0) _chip(f, count(f))]),
+                ),
+              ),
             DraggableScrollableSheet(
               initialChildSize: 0.28,
               minChildSize: 0.12,
@@ -103,14 +159,20 @@ class LiveMapScreen extends StatelessWidget {
                 borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
                 child: ListView(controller: scroll, padding: const EdgeInsets.fromLTRB(8, 10, 8, 16), children: [
                   Center(child: Container(width: 38, height: 4, decoration: BoxDecoration(color: AppColors.line, borderRadius: BorderRadius.circular(4)))),
-                  Padding(padding: const EdgeInsets.all(10), child: Text(rows.isEmpty ? 'Nobody is on duty right now' : '${rows.length} on duty', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16))),
-                  for (final r in rows)
+                  Padding(padding: const EdgeInsets.all(10), child: Text(all.isEmpty ? 'Nobody is on duty right now' : '${shown.length} of ${all.length} on duty', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16))),
+                  for (final t in shown)
                     ListTile(
-                      leading: Avatar(nameOf(r), size: 40),
-                      title: Text(nameOf(r), style: const TextStyle(fontWeight: FontWeight.w700)),
-                      subtitle: Text(pointOf(r) == null ? 'No location yet' : _ago(r)),
-                      trailing: onOpen == null ? null : const Icon(Icons.chevron_right),
-                      onTap: onOpen == null ? null : () => onOpen!(context, r),
+                      leading: Stack(clipBehavior: Clip.none, children: [
+                        Avatar(LiveMapScreen.nameOf(t.$1), size: 40),
+                        Positioned(right: -2, bottom: -2, child: Container(width: 14, height: 14, decoration: BoxDecoration(color: t.$3.color, shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 2)))),
+                      ]),
+                      title: Text(LiveMapScreen.nameOf(t.$1), style: const TextStyle(fontWeight: FontWeight.w700)),
+                      subtitle: Text(t.$2 == null ? 'No location yet' : _ago(t.$1)),
+                      trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                        if (t.$2 != null) IconButton(tooltip: 'Show on map', icon: const Icon(Icons.my_location, size: 20), onPressed: () => _map.move(t.$2!, 16)),
+                        if (widget.onOpen != null) const Icon(Icons.chevron_right),
+                      ]),
+                      onTap: widget.onOpen != null ? () => widget.onOpen!(context, t.$1) : (t.$2 == null ? null : () => _map.move(t.$2!, 16)),
                     ),
                 ]),
               ),

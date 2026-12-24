@@ -9,7 +9,7 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await initializeDateFormatting('en_IN');
   // Push works only once the Firebase files are added (see mobile/README.md).
-  await PushSetup.init();
+  if (!ecoDemo) await PushSetup.init();
   runApp(ProviderScope(
     overrides: [
       authConfigProvider.overrideWithValue(const AuthConfig(

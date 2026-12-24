@@ -47,6 +47,8 @@ class MemoryBook implements NumberBook {
 
 http.Response reply(Object body, [int code = 200]) => http.Response.bytes(utf8.encode(jsonEncode(body)), code, headers: {'content-type': 'application/json'});
 
+final raised = <Map>[];
+
 Future<(List<String>, Session)> start(WidgetTester tester, {String role = 'distributor', bool signedIn = true}) async {
   tester.view.physicalSize = const Size(360, 720);
   tester.view.devicePixelRatio = 1;
@@ -63,6 +65,13 @@ Future<(List<String>, Session)> start(WidgetTester tester, {String role = 'distr
         return reply({'data': {'token': 't1', 'user': user}});
       }
       if (path == '/v1/auth/me') return reply({'data': user});
+      if (path == '/v1/complaints/for-customer') {
+        raised.add(jsonDecode(req.body) as Map);
+        return reply({'data': {'id': 'c9', 'complaintNo': 'C-0009'}});
+      }
+      if (path == '/v1/complaints') return reply({'data': [{'id': 'c1', 'complaintNo': 'C-0001', 'status': 'assigned', 'category': 'battery_not_charging', 'customerName': 'Mohan', 'model': 'T-1500', 'createdAt': '2026-12-10T10:00:00Z', 'engineerName': 'Ravi'}, {'id': 'c2', 'complaintNo': 'C-0002', 'status': 'closed', 'category': 'inverter_not_working', 'customerName': 'Sita', 'createdAt': '2026-12-01T10:00:00Z'}], 'meta': {'total': 2}});
+      if (path == '/v1/notifications') return reply({'data': [{'id': 'n1', 'event': 'purchase.approved', 'title': 'Order approved', 'body': 'PR-o1 is approved', 'isRead': false, 'createdAt': '2026-12-20T10:00:00Z'}, {'id': 'n2', 'event': 'x', 'title': 'Old note', 'body': '', 'isRead': true, 'createdAt': '2026-12-01T10:00:00Z'}], 'meta': {'total': 2}, 'unread': 1});
+      if (path.startsWith('/v1/notifications/')) return reply({'data': {'read': true}});
       if (path == '/v1/products') return reply({'data': [{'id': 'p1', 'name': 'Solar Inverter X', 'model': 'X1', 'sku': 'SKU-1'}], 'meta': {'total': 1}});
       if (path == '/v1/purchase-requests') return reply({'data': [for (final id in orders.keys) summary(id)], 'meta': {'total': orders.length}});
       if (path.endsWith('/history')) return reply({'data': {'statusLog': [{'toStatus': 'submitted', 'at': '2026-12-01T10:00:00Z'}]}});
@@ -161,7 +170,7 @@ void main() {
   testWidgets('connect: the executive comes from the server, a saved number can be called', (tester) async {
     final (_, session) = await start(tester);
     final labels = tester.widget<NavigationBar>(find.byType(NavigationBar)).destinations.map((d) => (d as NavigationDestination).label);
-    expect(labels, ['Home', 'Payments', 'Connect', 'Profile']);
+    expect(labels, ['Home', 'Payments', 'Service', 'Connect', 'Profile']);
     await tab(tester, 'Connect');
     expect(find.text('Neha Gupta'), findsOneWidget);
     expect(find.text('Call'), findsNothing);

@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../config/visit_review.dart';
+
 /// Home (design: 12 customer app): greeting, tiles, latest request.
 class HomeScreen extends ConsumerWidget {
   const HomeScreen({super.key});
@@ -12,6 +14,7 @@ class HomeScreen extends ConsumerWidget {
     final auth = ref.watch(authControllerProvider);
     if (auth is! SignedIn) return const SizedBox.shrink();
     final api = ref.read(apiClientProvider);
+    final reviews = ref.watch(visitReviewEnabledProvider);
     return Scaffold(
       body: SafeArea(
         child: Loader<Map<String, dynamic>>(
@@ -19,12 +22,20 @@ class HomeScreen extends ConsumerWidget {
             final me = ((await api.get('/v1/customers/me')) as Map).cast<String, dynamic>();
             final recent = await api.page('/v1/complaints', query: {'limit': 1});
             final notes = await api.page('/v1/notifications', query: {'limit': 1});
-            return {'me': me, 'recent': recent.items, 'unread': notes.extra['unread'] ?? 0};
+            // Visits waiting for a review (only when the server has them; never blocks the home screen).
+            var waiting = 0;
+            if (reviews) {
+              try {
+                waiting = (await api.page('/v1/visit-reviews')).items.where((r) => (r as Map)['status'] != 'done').length;
+              } catch (_) {}
+            }
+            return {'me': me, 'recent': recent.items, 'unread': notes.extra['unread'] ?? 0, 'waiting': waiting};
           },
           builder: (context, d, reload) {
             final me = d['me'] as Map<String, dynamic>;
             final recent = (d['recent'] as List).cast<Map<String, dynamic>>();
             final unread = (d['unread'] as num?)?.toInt() ?? 0;
+            final waiting = (d['waiting'] as num?)?.toInt() ?? 0;
             return ListView(children: [
               Container(
                 color: Colors.white,
@@ -42,6 +53,13 @@ class HomeScreen extends ConsumerWidget {
               Padding(
                 padding: const EdgeInsets.all(14),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  if (reviews) ...[
+                    _ReviewBanner(waiting: waiting, onTap: () async {
+                      await context.push('/visit-reviews');
+                      await reload();
+                    }),
+                    const SizedBox(height: 12),
+                  ],
                   GridView.count(
                     crossAxisCount: 2,
                     shrinkWrap: true,
@@ -84,6 +102,42 @@ class HomeScreen extends ConsumerWidget {
             ]);
           },
         ),
+      ),
+    );
+  }
+}
+
+/// Visits waiting for the customer's review (or a quiet link to the list when there are none).
+class _ReviewBanner extends StatelessWidget {
+  const _ReviewBanner({required this.waiting, required this.onTap});
+
+  final int waiting;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final has = waiting > 0;
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(14),
+      child: Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: has ? const Color(0xFFFFF1E6) : Colors.white,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: has ? EcoColors.orange : EcoColors.border),
+        ),
+        child: Row(children: [
+          Icon(Icons.rate_review_rounded, color: has ? EcoColors.orangeDark : EcoColors.blue, size: 30),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(has ? '$waiting visit${waiting == 1 ? '' : 's'} waiting for your review' : 'Visit reviews', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+              Text(has ? 'Rate it and confirm with an OTP' : 'See visits you have reviewed', style: const TextStyle(color: EcoColors.muted, fontSize: 12.5)),
+            ]),
+          ),
+          const Icon(Icons.chevron_right),
+        ]),
       ),
     );
   }

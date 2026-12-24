@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../api/api_service.dart';
+import '../screens/field/camera_capture_screen.dart';
+import '../services/location_service.dart';
 import '../services/shop_photo_service.dart';
 import '../theme/app_theme.dart';
 
@@ -16,6 +18,34 @@ class LeadPhotos extends ChangeNotifier {
 
   /// Already uploaded files, so a retry after a failure doesn't send them again.
   final Map<String, String> _uploaded = {};
+
+  /// Save the agent's live position with the very first photo. Later photos do not change it.
+  bool _saveLocation = true;
+  bool get saveLocation => _saveLocation;
+  set saveLocation(bool value) {
+    _saveLocation = value;
+    notifyListeners();
+  }
+
+  /// The agent's position when the first photo was added (null until then, or if it could not be read).
+  LocationResult? where;
+  bool locating = false;
+
+  /// Reads the live position for the first photo, unless it was already read or the option is off.
+  Future<bool> markFirstPhoto({LocationResult? known}) async {
+    if (!_saveLocation || where != null) return true;
+    locating = true;
+    notifyListeners();
+    try {
+      where = known ?? await LocationService.getCurrentLocation();
+      return true;
+    } catch (_) {
+      return false;
+    } finally {
+      locating = false;
+      notifyListeners();
+    }
+  }
 
   List<XFile> get files => List.unmodifiable(_files);
   bool get isEmpty => _files.isEmpty;
@@ -53,6 +83,9 @@ class LeadPhotosField extends StatelessWidget {
     required this.photos,
     required this.title,
     this.cameraOnly = false,
+    this.locationOption = true,
+    this.shots = 3,
+    this.capture,
   });
 
   final LeadPhotos photos;
@@ -60,6 +93,47 @@ class LeadPhotosField extends StatelessWidget {
 
   /// Proof of a visit must be a new photo, not one from the gallery.
   final bool cameraOnly;
+
+  /// Shows the "save live location with the first photo" switch.
+  final bool locationOption;
+
+  /// How many photos one tap on the camera button takes in a row.
+  final int shots;
+
+  /// Takes [count] photos. Defaults to the in-app camera; a test gives its own.
+  final Future<List<XFile>?> Function(BuildContext context, int count)? capture;
+
+  Future<void> _takePhotos(BuildContext context) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final count = shots < photos.max - photos.files.length ? shots : photos.max - photos.files.length;
+    if (count <= 0) return;
+    final taken = await (capture ?? _openCamera)(context, count);
+    if (taken == null || taken.isEmpty) return;
+    final first = photos.isEmpty;
+    // Each photo carries the place and time. The position is read once for the whole set.
+    LocationResult? where;
+    try {
+      where = await LocationService.getCurrentLocation();
+    } catch (_) {}
+    var unstamped = false;
+    for (final file in taken) {
+      try {
+        photos.add(await ShopPhotoService.stamp(file, at: where));
+      } on ShopPhotoException {
+        photos.add(file);
+        unstamped = true;
+      }
+    }
+    if (unstamped) {
+      messenger.showSnackBar(const SnackBar(content: Text('Photos added without the location stamp. Turn on GPS to stamp them.')));
+    }
+    if (locationOption && first && !await photos.markFirstPhoto(known: where)) {
+      messenger.showSnackBar(const SnackBar(content: Text('Live location could not be saved. Turn on GPS and try again.')));
+    }
+  }
+
+  static Future<List<XFile>?> _openCamera(BuildContext context, int count) =>
+      Navigator.push<List<XFile>>(context, MaterialPageRoute(builder: (_) => CameraCaptureScreen(count: count)));
 
   Future<void> _pick(BuildContext context, ImageSource source) async {
     final messenger = ScaffoldMessenger.of(context);
@@ -71,8 +145,12 @@ class LeadPhotosField extends StatelessWidget {
         imageQuality: 80,
       );
       if (file == null) return;
+      final first = photos.isEmpty;
       if (source != ImageSource.camera) {
         photos.add(file);
+        if (locationOption && first && !await photos.markFirstPhoto()) {
+          messenger.showSnackBar(const SnackBar(content: Text('Live location could not be saved. Turn on GPS and try again.')));
+        }
         return;
       }
       // Camera photos carry the place and time on the picture.
@@ -153,9 +231,9 @@ class LeadPhotosField extends StatelessWidget {
                 child: OutlinedButton.icon(
                   onPressed: photos.isFull
                       ? null
-                      : () => _pick(context, ImageSource.camera),
+                      : () => _takePhotos(context),
                   icon: const Icon(Icons.photo_camera, size: 18),
-                  label: const Text('Take photo'),
+                  label: Text(photos.max - photos.files.length >= shots ? 'Take $shots photos' : 'Take photo'),
                 ),
               ),
               if (!cameraOnly) ...[
@@ -172,6 +250,10 @@ class LeadPhotosField extends StatelessWidget {
               ],
             ],
           ),
+          if (locationOption) ...[
+            const SizedBox(height: 12),
+            _LiveLocationCard(photos: photos),
+          ],
           if (photos.isEmpty && cameraOnly)
             const Padding(
               padding: EdgeInsets.only(top: 6),
@@ -180,6 +262,59 @@ class LeadPhotosField extends StatelessWidget {
                 style: TextStyle(fontSize: 12, color: AppColors.muted),
               ),
             ),
+        ],
+      ),
+    );
+  }
+}
+
+/// "Live location": filled in by itself when the first photo is added.
+class _LiveLocationCard extends StatelessWidget {
+  const _LiveLocationCard({required this.photos});
+
+  final LeadPhotos photos;
+
+  @override
+  Widget build(BuildContext context) {
+    final where = photos.where;
+    final failed = where == null && !photos.locating && !photos.isEmpty;
+    final color = where != null ? AppColors.success : (failed ? AppColors.danger : AppColors.muted);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(
+        color: where != null ? AppColors.successLight : Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: where != null ? AppColors.success : AppColors.border),
+      ),
+      child: Row(
+        children: [
+          Icon(where != null ? Icons.location_on : Icons.location_searching, color: color),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('Live location', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+                const SizedBox(height: 2),
+                Text(
+                  photos.locating
+                      ? 'Finding your location...'
+                      : where != null
+                          ? '${where.latitude.toStringAsFixed(5)}, ${where.longitude.toStringAsFixed(5)}'
+                          : failed
+                              ? 'Could not get the location. Turn on GPS and tap retry.'
+                              : 'Not saved yet',
+                  style: TextStyle(fontSize: 13, fontWeight: where != null ? FontWeight.w700 : FontWeight.w500, color: color),
+                ),
+              ],
+            ),
+          ),
+          if (photos.locating)
+            const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+          else if (where != null)
+            const Icon(Icons.check_circle, color: AppColors.success)
+          else if (failed)
+            IconButton(tooltip: 'Retry location', onPressed: photos.markFirstPhoto, icon: const Icon(Icons.refresh)),
         ],
       ),
     );

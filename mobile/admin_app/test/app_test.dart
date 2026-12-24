@@ -3,7 +3,9 @@ import 'dart:convert';
 import 'package:admin_app/core/api.dart';
 import 'package:admin_app/core/session.dart';
 import 'package:admin_app/main.dart';
+import 'package:admin_app/screens/field.dart';
 import 'package:admin_app/screens/menu.dart';
+import 'package:admin_app/screens/structure.dart';
 import 'package:admin_app/ui/form.dart';
 import 'package:admin_app/ui/resource.dart';
 import 'package:flutter/material.dart';
@@ -82,8 +84,29 @@ class FakeServer {
           if (path == '/v1/pharma/dashboard') return _json({'data': {'visitsToday': 4, 'activeMrs': 6}});
           if (path.endsWith('/attendance/summary')) return _json({'data': {'summaryMap': {}, 'todayMap': {}}});
           if (path.startsWith('/lead-collection/admin/attendance/agent/')) return _json({'data': {'summary': {}, 'records': [row('present')]}});
+          if (path == '/v1/roles/hierarchy') {
+            return _json({'data': {'roles': [
+              {'id': 'r1', 'name': 'Sales Manager', 'parentRoleId': null, 'memberCount': 1},
+              {'id': 'r2', 'name': 'Field Sales', 'parentRoleId': 'r1', 'memberCount': 1},
+            ], 'employees': [
+              {'id': 'e1', 'name': 'Asha Mehta', 'roleId': 'r1', 'managerId': null, 'isActive': true},
+              {'id': 'e2', 'name': 'Ravi Kumar', 'roleId': 'r2', 'managerId': null, 'isActive': true},
+            ]}});
+          }
           if (path == '/v1/roles') return _json({'data': {'roles': [{'id': 'r1', 'code': 'hr', 'name': 'HR', 'permissions': ['x']}], 'catalogue': {'leaves.approve': 'Approve leave'}}});
           if (path.startsWith('/v1/reports/')) return _json({'data': {'rows': [row('pending')], 'total': 1, 'summary': {'total': 1}}});
+          if (path == '/v1/performance/weekly') {
+            return _json({
+              'data': {
+                'from': '2026-12-15', 'to': '2026-12-21', 'threshold': 50, 'lowCount': 1, 'noTargetCount': 1,
+                'rows': [
+                  {'employeeId': 'e1', 'employeeName': 'Ravi Kumar', 'roleName': 'Field Sales', 'role': 'field_sales', 'pct': 30, 'low': true, 'hasTarget': true,
+                   'metrics': ['visits', 'calls'], 'monthlyTarget': {'visits': 20}, 'results': [{'metric': 'visits', 'target': 20, 'actual': 6, 'pct': 30}], 'process': {'daysPresent': 4, 'visitsDone': 6, 'calls': 9, 'leaveDays': 1}},
+                  {'employeeId': 'e2', 'employeeName': 'Neha Gupta', 'roleName': 'Tele Sales', 'role': 'tele_sales', 'pct': null, 'low': false, 'hasTarget': false, 'results': [], 'process': {}},
+                ],
+              },
+            });
+          }
           if (path == '/v1/settings/payroll') return _json({'data': {'calcDaysMode': 'calendar', 'halfDayEnabled': true}});
           if (path == '/v1/sales/targets') return _json({'data': {'month': '2026-12', 'orders': [{'distributorName': 'Not a target'}], 'rows': [{'employeeName': 'Ravi', 'targetUnits': 10, 'actualUnits': 4}]}});
           if (path == '/lead-collection/admin/leads' || path == '/lead-collection/admin/users') return _json({'data': {'items': rows, 'total': 1}});
@@ -206,6 +229,73 @@ void main() {
     await tester.pumpAndSettle();
     expect(server.calls, contains('GET /v1/purchase-requests'));
     expect(tester.getTopLeft(find.text('Orders (1)')).dy, lessThan(tester.getTopLeft(find.textContaining('Leads to review')).dy));
+  });
+
+  testWidgets('weekly performance lists people worst first, with targets and the low count', (tester) async {
+    final (server, session) = await start(tester);
+    final navigator = tester.state<NavigatorState>(find.byType(Navigator).first);
+    final item = [for (final g in adminMenu(session)) ...g.items].firstWhere((i) => i.label == 'Weekly performance');
+    navigator.push(MaterialPageRoute(builder: (_) => item.build()));
+    await settle(tester);
+    expect(find.text('Ravi Kumar'), findsOneWidget);
+    expect(find.text('30%'), findsOneWidget);
+    expect(find.text('6 / 20'), findsOneWidget);
+    expect(find.text('No target'), findsOneWidget);
+    expect(find.text('Below 50%'), findsOneWidget);
+    expect(server.calls, contains('GET /v1/performance/weekly'));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('tapping a person sets this month\'s target', (tester) async {
+    final (server, session) = await start(tester);
+    final navigator = tester.state<NavigatorState>(find.byType(Navigator).first);
+    final item = [for (final g in adminMenu(session)) ...g.items].firstWhere((i) => i.label == 'Weekly performance');
+    navigator.push(MaterialPageRoute(builder: (_) => item.build()));
+    await settle(tester);
+    await tester.tap(find.text('Ravi Kumar'));
+    await tester.pumpAndSettle();
+    expect(find.text('Target for Ravi Kumar'), findsOneWidget);
+    expect(find.widgetWithText(TextField, '20'), findsOneWidget);
+    await tester.enterText(find.byType(TextField).last, '15');
+    await tester.tap(find.text('Save target'));
+    await tester.pumpAndSettle();
+    expect(server.calls, contains('POST /v1/performance/targets'));
+    expect(server.bodies['POST /v1/performance/targets'], allOf(containsPair('employeeId', 'e1'), containsPair('month', '2026-12'), containsPair('targetVisits', 20), containsPair('targetCalls', 15)));
+    expect(find.text('Target for Ravi Kumar'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('live map shows freshness chips and filters the list', (tester) async {
+    final (server, _) = await start(tester);
+    final navigator = tester.state<NavigatorState>(find.byType(Navigator).first);
+    navigator.push(MaterialPageRoute(builder: (_) => fieldLiveScreen()));
+    await settle(tester);
+    expect(server.calls, contains('GET /lead-collection/admin/tracking/live'));
+    expect(find.widgetWithText(FilterChip, 'Live 1'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilterChip, 'Live 1'));
+    await tester.pump();
+    await tester.tap(find.widgetWithText(FilterChip, 'Live 1'));
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('team structure shows the role tree and saves a reporting line', (tester) async {
+    final (server, _) = await start(tester);
+    final navigator = tester.state<NavigatorState>(find.byType(Navigator).first);
+    navigator.push(MaterialPageRoute(builder: (_) => const StructureScreen()));
+    await settle(tester);
+    expect(server.calls, contains('GET /v1/roles/hierarchy'));
+    expect(find.text('Sales Manager'), findsOneWidget);
+    expect(find.text('Field Sales'), findsOneWidget);
+    await tester.tap(find.text('Reporting'));
+    await settle(tester);
+    expect(find.text('Reports to nobody'), findsNWidgets(2));
+    await tester.tap(find.text('Ravi Kumar'));
+    await settle(tester);
+    await tester.tap(find.text('Asha Mehta').last);
+    await settle(tester);
+    expect(server.bodies['POST /v1/roles/reporting-line'], {'employeeId': 'e2', 'managerId': 'e1'});
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('Team switches between employees and the field team only', (tester) async {

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'core/api.dart';
 import 'core/session.dart';
 import 'core/theme.dart';
+import 'demo/demo_server.dart';
 import 'screens/approvals.dart';
 import 'screens/business.dart';
 import 'screens/field.dart';
@@ -18,7 +19,20 @@ import 'ui/widgets.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
-  runApp(AdminApp(session: Session(Api())..restore()));
+  // DEMO=true: sample records from an in-memory server, nothing from the live API.
+  final api = demoMode ? Api(client: demoClient(), baseUrl: 'https://demo.local/api') : Api();
+  runApp(AdminApp(session: Session(api, vault: demoMode ? _DemoVault() : null)..restore()));
+}
+
+/// Demo mode keeps the sign-in in memory only.
+class _DemoVault implements TokenVault {
+  String? _token;
+  @override
+  Future<String?> read() async => _token;
+  @override
+  Future<void> write(String token) async => _token = token;
+  @override
+  Future<void> clear() async => _token = null;
 }
 
 class AdminApp extends StatefulWidget {

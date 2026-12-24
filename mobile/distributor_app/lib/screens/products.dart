@@ -64,6 +64,7 @@ class ProductsScreen extends StatefulWidget {
 
 class _ProductsScreenState extends State<ProductsScreen> {
   String _query = '';
+  String? _category;
 
   OrderStore get store => widget.store;
 
@@ -72,9 +73,17 @@ class _ProductsScreenState extends State<ProductsScreen> {
         listenable: store,
         builder: (context, _) {
           final q = _query.trim().toLowerCase();
+          final categories = {
+            for (final p in store.products)
+              if ('${p['category'] ?? ''}'.isNotEmpty) '${p['category']}',
+          }.toList()
+            ..sort();
+          // A category that no longer exists (the list was refreshed) shows everything.
+          final category = categories.contains(_category) ? _category : null;
           final rows = [
             for (final p in store.products)
-              if (q.isEmpty || ['name', 'model', 'sku', 'category'].any((k) => '${p[k] ?? ''}'.toLowerCase().contains(q))) p,
+              if ((category == null || '${p['category']}' == category) &&
+                  (q.isEmpty || ['name', 'model', 'sku', 'category'].any((k) => '${p[k] ?? ''}'.toLowerCase().contains(q)))) p,
           ];
           return Scaffold(
             appBar: AppBar(title: const Text('Products')),
@@ -86,6 +95,12 @@ class _ProductsScreenState extends State<ProductsScreen> {
                   decoration: const InputDecoration(hintText: 'Search name, model or SKU', prefixIcon: Icon(Icons.search), contentPadding: EdgeInsets.symmetric(vertical: 12)),
                 ),
               ),
+              if (categories.length > 1)
+                ChipRow(
+                  labels: ['All', for (final c in categories) words(c)],
+                  selected: category == null ? 0 : categories.indexOf(category) + 1,
+                  onSelected: (i) => setState(() => _category = i == 0 ? null : categories[i - 1]),
+                ),
               Expanded(
                 child: RefreshIndicator(
                   onRefresh: store.loadProducts,
@@ -96,8 +111,21 @@ class _ProductsScreenState extends State<ProductsScreen> {
                       Message(store.productsError!, icon: Icons.cloud_off, onRetry: store.loadProducts)
                     else if (rows.isEmpty)
                       const Message('No products found.', icon: Icons.inventory_2_outlined)
-                    else
-                      for (final p in rows) ProductRow(p),
+                    else ...[
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: Text('${rows.length} ${rows.length == 1 ? 'product' : 'products'}', style: const TextStyle(color: Palette.muted, fontSize: 12.5, fontWeight: FontWeight.w600)),
+                      ),
+                      GridView.count(
+                        crossAxisCount: 2,
+                        shrinkWrap: true,
+                        physics: const NeverScrollableScrollPhysics(),
+                        mainAxisSpacing: 12,
+                        crossAxisSpacing: 12,
+                        childAspectRatio: 0.82,
+                        children: [for (final p in rows) ProductCard(p)],
+                      ),
+                    ],
                   ]),
                 ),
               ),
@@ -129,6 +157,44 @@ class ProductRow extends StatelessWidget {
         ),
         const Icon(Icons.chevron_right, color: Palette.muted),
       ]),
+    );
+  }
+}
+
+/// A product in the grid: picture on top, then name, model and category.
+class ProductCard extends StatelessWidget {
+  const ProductCard(this.product, {super.key});
+
+  final Json product;
+
+  @override
+  Widget build(BuildContext context) {
+    final detail = [product['model'], product['sku']].where((x) => '${x ?? ''}'.isNotEmpty).join(' · ');
+    final category = '${product['category'] ?? ''}';
+    return Material(
+      color: Colors.white,
+      elevation: 0.6,
+      shadowColor: Colors.black26,
+      borderRadius: BorderRadius.circular(18),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () => showProduct(context, product),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Expanded(
+            child: LayoutBuilder(
+              builder: (context, box) => ProductImage(product, size: box.maxWidth),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('${product['name'] ?? 'Product'}', maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Palette.ink, fontWeight: FontWeight.w800, height: 1.2)),
+              if (detail.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 2), child: Text(detail, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Palette.muted, fontSize: 12))),
+              if (category.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: Pill((words(category), Palette.brand))),
+            ]),
+          ),
+        ]),
+      ),
     );
   }
 }

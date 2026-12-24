@@ -4,7 +4,10 @@ import '../data.dart';
 import '../ui.dart';
 
 class Header extends StatelessWidget {
-  const Header({super.key, required this.name, required this.store, this.role = 'Distributor'});
+  const Header({super.key, required this.name, required this.store, this.role = 'Distributor', this.unread = 0, this.onBell});
+
+  final int unread;
+  final VoidCallback? onBell;
 
   final String name;
   final String role;
@@ -21,7 +24,21 @@ class Header extends StatelessWidget {
       );
 
   @override
-  Widget build(BuildContext context) => Container(
+  Widget build(BuildContext context) => Stack(children: [
+        _card(context),
+        if (onBell != null)
+          Positioned(
+            top: MediaQuery.paddingOf(context).top + 2,
+            right: 8,
+            child: IconButton(
+              tooltip: 'Notifications',
+              onPressed: onBell,
+              icon: Badge(isLabelVisible: unread > 0, label: Text('$unread'), child: const Icon(Icons.notifications_outlined, color: Colors.white)),
+            ),
+          ),
+      ]);
+
+  Widget _card(BuildContext context) => Container(
         width: double.infinity,
         padding: EdgeInsets.fromLTRB(20, MediaQuery.paddingOf(context).top + 16, 20, 18),
         decoration: const BoxDecoration(gradient: Palette.gradient, borderRadius: BorderRadius.vertical(bottom: Radius.circular(28))),

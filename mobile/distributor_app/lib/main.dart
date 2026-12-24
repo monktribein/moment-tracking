@@ -1,16 +1,19 @@
 import 'package:flutter/material.dart';
 
 import 'data.dart';
+import 'demo/demo_server.dart';
 import 'screens/connect.dart';
 import 'screens/login.dart';
 import 'screens/home.dart';
 import 'screens/payments.dart';
 import 'screens/profile.dart';
+import 'screens/service.dart';
 import 'ui.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
-  final session = Session(Api());
+  // DEMO=true: sample records from an in-memory server, nothing from the live API.
+  final session = demoMode ? Session(Api(client: demoClient(), baseUrl: 'https://demo.local/api'), vault: DemoVault(), numbers: DemoBook()) : Session(Api());
   runApp(DistributorApp(session: session));
   session.restore();
 }
@@ -96,7 +99,8 @@ class _ShellState extends State<Shell> {
   Widget _tab(int i) => switch (i) {
         0 => HomeScreen(store: _store, name: widget.session.name, role: widget.session.roleLabel, onOpenPayments: () => _go(1)),
         1 => PaymentsScreen(store: _store),
-        2 => ConnectScreen(session: widget.session),
+        2 => ServiceScreen(api: widget.session.api),
+        3 => ConnectScreen(session: widget.session),
         _ => ProfileScreen(session: widget.session),
       };
 
@@ -108,13 +112,14 @@ class _ShellState extends State<Shell> {
         },
         child: Scaffold(
           // A tab is built the first time it is opened.
-          body: IndexedStack(index: _index, children: [for (var i = 0; i < 4; i++) _visited.contains(i) ? _tab(i) : const SizedBox.shrink()]),
+          body: IndexedStack(index: _index, children: [for (var i = 0; i < 5; i++) _visited.contains(i) ? _tab(i) : const SizedBox.shrink()]),
           bottomNavigationBar: NavigationBar(
             selectedIndex: _index,
             onDestinationSelected: _go,
             destinations: const [
               NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: 'Home'),
               NavigationDestination(icon: Icon(Icons.account_balance_wallet_outlined), selectedIcon: Icon(Icons.account_balance_wallet), label: 'Payments'),
+              NavigationDestination(icon: Icon(Icons.build_circle_outlined), selectedIcon: Icon(Icons.build_circle), label: 'Service'),
               NavigationDestination(icon: Icon(Icons.support_agent_outlined), selectedIcon: Icon(Icons.support_agent), label: 'Connect'),
               NavigationDestination(icon: Icon(Icons.person_outline), selectedIcon: Icon(Icons.person), label: 'Profile'),
             ],

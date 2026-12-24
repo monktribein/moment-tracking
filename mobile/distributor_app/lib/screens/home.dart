@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../data.dart';
 import '../ui.dart';
+import 'notifications.dart';
 import 'orders.dart';
 import 'products.dart';
 
@@ -21,6 +22,29 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   OrderTab _tab = OrderTab.all;
+  String _search = '';
+  int _unread = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadUnread();
+  }
+
+  Future<void> _loadUnread() async {
+    try {
+      final body = await store.api.get('/v1/notifications', {'limit': '1', 'unread': 'true'});
+      final n = body is Map ? body['unread'] : null;
+      if (mounted && n is num) setState(() => _unread = n.toInt());
+    } on Object {
+      // The bell simply shows no count.
+    }
+  }
+
+  Future<void> _openBell() async {
+    await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => NotificationsScreen(api: store.api)));
+    await _loadUnread();
+  }
 
   OrderStore get store => widget.store;
 
@@ -30,7 +54,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _ => 'No ${_tab.label.toLowerCase()} orders.',
       };
 
-  Future<void> _refresh() => Future.wait([store.load(), store.loadProducts()]);
+  Future<void> _refresh() => Future.wait([store.load(), store.loadProducts(), _loadUnread()]);
 
   Widget _stat(String label, IconData icon, Color color, int count, VoidCallback onTap) => Expanded(
         child: Material(
@@ -113,16 +137,24 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget build(BuildContext context) => ListenableBuilder(
         listenable: store,
         builder: (context, _) {
-          final rows = store.orders.where(_tab.holds).toList();
+          final q = _search.trim().toLowerCase();
+          final rows = store.orders.where(_tab.holds).where((o) => q.isEmpty || '${o['requestNo']}'.toLowerCase().contains(q)).toList();
           return Scaffold(
             body: RefreshIndicator(
               onRefresh: _refresh,
               edgeOffset: 120,
               child: ListView(padding: EdgeInsets.zero, children: [
-                Header(name: '${store.orders.isEmpty ? widget.name : store.orders.first['distributorName'] ?? widget.name}', store: store, role: widget.role),
+                Header(name: '${store.orders.isEmpty ? widget.name : store.orders.first['distributorName'] ?? widget.name}', store: store, role: widget.role, unread: _unread, onBell: _openBell),
                 _status(),
                 _products(),
                 const Padding(padding: EdgeInsets.fromLTRB(18, 10, 18, 0), child: Text('My Orders', style: TextStyle(color: Palette.ink, fontWeight: FontWeight.w800, fontSize: 16))),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                  child: TextField(
+                    onChanged: (v) => setState(() => _search = v),
+                    decoration: const InputDecoration(hintText: 'Search by order number', prefixIcon: Icon(Icons.search), contentPadding: EdgeInsets.symmetric(vertical: 12)),
+                  ),
+                ),
                 const SizedBox(height: 4),
                 ChipRow(
                   labels: [for (final t in OrderTab.values) t.label],
@@ -137,7 +169,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     else if (store.error != null)
                       Message(store.error!, icon: Icons.cloud_off, onRetry: store.load)
                     else if (rows.isEmpty)
-                      Message(_empty, icon: _tab == OrderTab.delivered ? Icons.local_shipping_outlined : Icons.inbox_outlined)
+                      Message(q.isNotEmpty ? 'No order matches "${_search.trim()}".' : _empty, icon: q.isNotEmpty ? Icons.search_off : _tab == OrderTab.delivered ? Icons.local_shipping_outlined : Icons.inbox_outlined)
                     else
                       for (final order in rows) OrderCard(order: order, store: store),
                   ]),

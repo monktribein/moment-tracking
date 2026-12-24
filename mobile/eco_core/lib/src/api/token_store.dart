@@ -4,22 +4,27 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 /// The sign-in token, kept in the platform's secure storage (Keystore / Keychain).
 class TokenStore {
-  TokenStore({String key = 'eco_token'}) : _key = key;
+  TokenStore({String key = 'eco_token', bool inMemory = false})
+      : _key = key,
+        _inMemory = inMemory;
 
   final String _key;
+
+  /// Demo mode: the sign-in lives only in memory.
+  final bool _inMemory;
   static const _storage = FlutterSecureStorage(aOptions: AndroidOptions(encryptedSharedPreferences: true));
   String? _cache;
 
-  Future<String?> read() async => _cache ??= await _storage.read(key: _key);
+  Future<String?> read() async => _cache ??= _inMemory ? null : await _storage.read(key: _key);
 
   Future<void> write(String token) async {
     _cache = token;
-    await _storage.write(key: _key, value: token);
+    if (!_inMemory) await _storage.write(key: _key, value: token);
   }
 
   Future<void> clear() async {
     _cache = null;
-    await _storage.delete(key: _key);
+    if (!_inMemory) await _storage.delete(key: _key);
   }
 
   /// When the token expires (from its `exp` claim), or null if it cannot be read.

@@ -445,3 +445,56 @@ Json _lift(Json full, String key) {
   out.remove(key);
   return out;
 }
+
+
+/// Shipments of approved orders: where each one is, and the logistics actions its stage allows.
+Resource shipmentsResource() => Resource(
+      title: 'Shipments',
+      path: '/v1/logistics/shipments',
+      icon: Icons.local_shipping_outlined,
+      color: AppColors.blue,
+      name: (r) => _s(r, 'shipmentNo'),
+      subtitle: (r) => _join([r['distributorName'], r['distributorCity'], r['requestNo'] == null ? null : 'Order ${r['requestNo']}', r['totalQuantity'] == null ? null : '${r['totalQuantity']} units']),
+      status: (r) => r['status'],
+      trailing: (r) => r['status'] == 'dispatched' && r['expectedDate'] != null ? 'Expected ${day(r['expectedDate'])}' : _s(r, 'assignedName'),
+      filters: [ListFilter('status', 'Statuses', choices(['pending', 'dispatched', 'delivered', 'rejected', 'cancelled']))],
+      emptyText: 'No shipments yet. Approved orders appear here.',
+      detail: (api, r) => api.getMap('/v1/logistics/shipments/${r['id']}'),
+      actions: [
+        RecordAction('Dispatch', Icons.local_shipping, (api, r, v) => api.post('/v1/logistics/shipments/${r['id']}/dispatch', body: v), when: (r) => r['status'] == 'pending', fields: _dispatchFields, row: (_) => {}),
+        RecordAction('Edit dispatch', Icons.edit_outlined, (api, r, v) => api.patch('/v1/logistics/shipments/${r['id']}/dispatch', v), when: (r) => r['status'] == 'dispatched', fields: _dispatchFields),
+        RecordAction('Mark delivered', Icons.verified_outlined, (api, r, v) => api.post('/v1/logistics/shipments/${r['id']}/deliver', body: v), when: (r) => r['status'] == 'dispatched', fields: const [Field('receivedBy', 'Received by', required: true), Field('note', 'Note', type: FieldType.multiline)], row: (_) => {}),
+        RecordAction('Reject', Icons.thumb_down_outlined, (api, r, v) => api.post('/v1/logistics/shipments/${r['id']}/reject', body: v), when: (r) => r['status'] == 'dispatched' || r['status'] == 'pending', danger: true, fields: const [Field('reason', 'Reason', type: FieldType.multiline, required: true)], row: (_) => {}),
+        RecordAction('Send again', Icons.replay, (api, r, v) => api.post('/v1/logistics/shipments/${r['id']}/redispatch', body: v), when: (r) => r['status'] == 'rejected', fields: _dispatchFields, row: (_) => {}),
+        RecordAction('Hand over to someone else', Icons.swap_horiz, (api, r, v) => api.post('/v1/logistics/shipments/${r['id']}/transfer', body: v), when: (r) => r['status'] == 'pending' || r['status'] == 'dispatched' || r['status'] == 'rejected', fields: [Field('employeeId', 'Hand over to', type: FieldType.pick, required: true, source: logisticsStaffPick), const Field('note', 'Note', type: FieldType.multiline)], row: (_) => {}),
+        RecordAction('Cancel shipment', Icons.cancel_outlined, (api, r, v) => api.post('/v1/logistics/shipments/${r['id']}/cancel', body: v), when: (r) => r['status'] == 'pending', danger: true, fields: const [Field('reason', 'Reason', required: true)], row: (_) => {}),
+      ],
+    );
+
+final logisticsStaffPick = PickSource('/v1/logistics/staff', label: (r) => _s(r, 'name'), subtitle: (r) => _join([r['roleName'], '${r['openShipments'] ?? 0} open']));
+
+/// Approved orders that have no shipment in progress (the last one was cancelled), so the admin can queue them again.
+Resource awaitingShipmentResource() => Resource(
+      title: 'Orders awaiting shipment',
+      path: '/v1/logistics/awaiting',
+      icon: Icons.inventory_2_outlined,
+      color: AppColors.amber,
+      paged: false,
+      name: (r) => 'Order ${_s(r, 'requestNo')}',
+      subtitle: (r) => _s(r, 'distributorName'),
+      trailing: (r) => r['approvedAt'] == null ? '' : 'Approved ${day(r['approvedAt'])}',
+      emptyText: 'Every approved order already has a shipment.',
+      actions: [
+        RecordAction('Send to logistics', Icons.send_outlined, (api, r, v) => api.post('/v1/logistics/shipments', body: {'requestId': r['id'], ...v}), fields: const [Field('note', 'Note', type: FieldType.multiline)], row: (_) => {}),
+      ],
+    );
+
+const _dispatchFields = [
+  Field('transporter', 'Transporter'),
+  Field('vehicleNo', 'Vehicle number'),
+  Field('driverName', 'Driver name'),
+  Field('driverPhone', 'Driver mobile', type: FieldType.phone),
+  Field('trackingNo', 'LR / AWB / docket number'),
+  Field('expectedDate', 'Expected delivery', type: FieldType.date),
+  Field('note', 'Note', type: FieldType.multiline),
+];

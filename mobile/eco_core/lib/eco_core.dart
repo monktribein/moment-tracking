@@ -5,6 +5,7 @@ export 'src/api/api_client.dart';
 export 'src/api/token_store.dart';
 export 'src/auth/session.dart';
 export 'src/config.dart';
+export 'src/demo/demo_server.dart';
 export 'src/screens/common_screens.dart';
 export 'src/theme/eco_theme.dart';
 export 'src/util/device.dart';

@@ -1,5 +1,7 @@
 import '../models/app_notification.dart';
 import '../models/lead.dart';
+import '../models/lead_review.dart';
+import '../models/lead_visit.dart';
 import '../models/tracking.dart';
 import '../models/route_day.dart';
 import 'api_client.dart';
@@ -210,7 +212,53 @@ class ApiService {
     return Lead.fromJson(res as Map<String, dynamic>);
   }
 
-  /// Finishes a lead; the server refuses it without a position and a photo.
+  /// Asks the server to send the customer (the lead's own phone) a link and an OTP to review the visit from
+  /// their own phone. Returns how many seconds to wait before asking again. (See config/lead_review.dart.)
+  Future<int> fieldSendLeadReviewRequest(String id) async {
+    final res = await client.post('/lead-collection/agent/leads/$id/review-request');
+    final wait = res is Map<String, dynamic> ? res['resendAfterSeconds'] : null;
+    return wait is num ? wait.toInt() : 30;
+  }
+
+  /// Sends the customer (the lead's own phone) an OTP for this visit. Returns the seconds to wait before
+  /// sending it again. (See config/lead_review.dart.)
+  Future<int> fieldSendCustomerOtp(String id) async {
+    final res = await client.post('/lead-collection/agent/leads/$id/send-otp');
+    final wait = res is Map<String, dynamic> ? res['resendAfterSeconds'] : null;
+    return wait is num ? wait.toInt() : 30;
+  }
+
+  /// Checks the OTP the customer read out. Throws with the server's plain message when it is wrong.
+  Future<void> fieldVerifyCustomerOtp(String id, String otp) async {
+    await client.post('/lead-collection/agent/leads/$id/verify-otp', body: {'otp': otp});
+  }
+
+  /// Checks the agent in at this lead's shop (their position is saved). See config/lead_visit.dart.
+  Future<LeadVisit> fieldLeadCheckIn(String id, {required double latitude, required double longitude, double? accuracy}) async {
+    final res = await client.post(
+      '/lead-collection/agent/leads/$id/check-in',
+      body: {'location': {'lat': latitude, 'lng': longitude, 'accuracy': ?accuracy}},
+    );
+    return LeadVisit.fromJson(res is Map<String, dynamic> ? res : <String, dynamic>{});
+  }
+
+  /// Checks the agent out of the shop again.
+  Future<LeadVisit> fieldLeadCheckOut(String id, {required double latitude, required double longitude, double? accuracy}) async {
+    final res = await client.post(
+      '/lead-collection/agent/leads/$id/check-out',
+      body: {'location': {'lat': latitude, 'lng': longitude, 'accuracy': ?accuracy}},
+    );
+    return LeadVisit.fromJson(res is Map<String, dynamic> ? res : <String, dynamic>{});
+  }
+
+  /// Whether the customer has given their review yet.
+  Future<LeadReviewStatus> fieldLeadReviewStatus(String id) async {
+    final res = await client.get('/lead-collection/agent/leads/$id/review-status');
+    return LeadReviewStatus.fromJson(res is Map<String, dynamic> ? res : <String, dynamic>{});
+  }
+
+  /// Finishes a lead; the server refuses it without a position and a photo (and, once the review is on,
+  /// until the customer has given theirs).
   Future<Lead> fieldCompleteLead(
     String id, {
     required double latitude,
