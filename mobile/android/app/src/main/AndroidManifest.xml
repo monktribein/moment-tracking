@@ -12,6 +12,9 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Voice notes: recording with live speech-to-text, kept on the phone. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Lead photos are taken with the in-app camera. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
 
     <application
         android:label="Moment Field Executive Management"

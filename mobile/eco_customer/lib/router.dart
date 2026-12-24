@@ -8,6 +8,7 @@ import 'screens/home_screen.dart';
 import 'screens/product_screens.dart';
 import 'screens/register_screen.dart';
 import 'screens/support_profile_screens.dart';
+import 'screens/visit_review_screens.dart';
 
 /// Bottom navigation like the design: Home · My Products · Requests · Profile.
 const _tabs = [
@@ -81,6 +82,8 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/complaints/:id/done', builder: (_, s) => ComplaintDoneScreen(id: s.pathParameters['id']!)),
       GoRoute(path: '/notifications', builder: (_, __) => const NotificationsScreen()),
       GoRoute(path: '/support', builder: (_, __) => const ContactSupportScreen()),
+      GoRoute(path: '/visit-reviews', builder: (_, __) => const VisitReviewsScreen()),
+      GoRoute(path: '/visit-reviews/:id', builder: (_, s) => VisitReviewScreen(id: s.pathParameters['id']!)),
     ],
   );
 });

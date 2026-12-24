@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 
 import 'api/api_client.dart';
 import 'api/api_service.dart';
+import 'demo/demo_server.dart';
 import 'screens/auth/login_screen.dart';
 import 'screens/field/field_notifications_screen.dart';
 import 'screens/field/field_shell.dart';
@@ -14,10 +15,13 @@ import 'theme/app_theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await Firebase.initializeApp();
-  await NotificationService.instance.init();
+  // Demo mode has no push (no Firebase) and no live API.
+  if (!demoMode) {
+    await Firebase.initializeApp();
+    await NotificationService.instance.init();
+  }
 
-  final apiClient = ApiClient();
+  final apiClient = demoMode ? ApiClient(baseUrl: 'https://demo.local/api', client: demoClient()) : ApiClient();
   final apiService = ApiService(apiClient);
   final authService = AuthService(apiService);
   final trackingService = TrackingService(apiService, authService);

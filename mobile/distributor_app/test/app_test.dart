@@ -1,0 +1,260 @@
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:vyapar_setu/data.dart';
+import 'package:vyapar_setu/main.dart';
+import 'package:vyapar_setu/ui.dart';
+
+class MemoryVault implements TokenVault {
+  String? token;
+  @override
+  Future<String?> read() async => token;
+  @override
+  Future<void> write(String t) async => token = t;
+  @override
+  Future<void> clear() async => token = null;
+}
+
+/// id: (order status, payment status of the order, payment record status or null)
+const orders = {
+  'o1': ('submitted', 'pending', 'pending'),
+  'o2': ('approved', 'verified', 'verified'),
+  'o3': ('processed', 'verified', 'verified'),
+  'o4': ('rejected', 'pending', null),
+  'o5': ('submitted', 'pending', null),
+};
+
+Json summary(String id) => {'id': id, 'requestNo': 'PR-$id', 'status': orders[id]!.$1, 'paymentStatus': orders[id]!.$2, 'createdAt': '2026-12-01T10:00:00Z', 'itemCount': 1, 'totalQuantity': 4};
+
+Json record(String id) => {
+      ...summary(id),
+      'items': [
+        {'productSnapshot': {'name': 'Inverter PS1100', 'model': 'PS1100'}, 'quantity': 4}
+      ],
+      'payment': orders[id]!.$3 == null ? null : {'status': orders[id]!.$3, 'amount': 1000, 'method': 'upi', 'utrRaw': 'UTR$id', 'paymentDate': '2026-12-02'},
+    };
+
+class MemoryBook implements NumberBook {
+  final saved = <String, String>{};
+  @override
+  Future<String?> read(String key) async => saved[key];
+  @override
+  Future<void> write(String key, String? number) async => number == null ? saved.remove(key) : saved[key] = number;
+}
+
+http.Response reply(Object body, [int code = 200]) => http.Response.bytes(utf8.encode(jsonEncode(body)), code, headers: {'content-type': 'application/json'});
+
+final raised = <Map>[];
+
+Future<(List<String>, Session)> start(WidgetTester tester, {String role = 'distributor', bool signedIn = true}) async {
+  tester.view.physicalSize = const Size(360, 720);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  final calls = <String>[];
+  final user = {'id': 'u1', 'name': 'Lake City Traders', 'role': role, 'distributorId': role == 'distributor' || role == 'dealer' ? 'd1' : null, 'company': {'name': 'Acme'}};
+  final api = Api(
+    baseUrl: 'https://api.test/api',
+    client: MockClient((req) async {
+      final path = req.url.path.replaceFirst('/api', '');
+      calls.add('${req.method} $path');
+      if (path == '/v1/auth/login') {
+        if ((jsonDecode(req.body) as Map)['password'] != 'right') return reply({'message': 'Invalid email, mobile number or password'}, 401);
+        return reply({'data': {'token': 't1', 'user': user}});
+      }
+      if (path == '/v1/auth/me') return reply({'data': user});
+      if (path == '/v1/complaints/for-customer') {
+        raised.add(jsonDecode(req.body) as Map);
+        return reply({'data': {'id': 'c9', 'complaintNo': 'C-0009'}});
+      }
+      if (path == '/v1/complaints') return reply({'data': [{'id': 'c1', 'complaintNo': 'C-0001', 'status': 'assigned', 'category': 'battery_not_charging', 'customerName': 'Mohan', 'model': 'T-1500', 'createdAt': '2026-12-10T10:00:00Z', 'engineerName': 'Ravi'}, {'id': 'c2', 'complaintNo': 'C-0002', 'status': 'closed', 'category': 'inverter_not_working', 'customerName': 'Sita', 'createdAt': '2026-12-01T10:00:00Z'}], 'meta': {'total': 2}});
+      if (path == '/v1/notifications') return reply({'data': [{'id': 'n1', 'event': 'purchase.approved', 'title': 'Order approved', 'body': 'PR-o1 is approved', 'isRead': false, 'createdAt': '2026-12-20T10:00:00Z'}, {'id': 'n2', 'event': 'x', 'title': 'Old note', 'body': '', 'isRead': true, 'createdAt': '2026-12-01T10:00:00Z'}], 'meta': {'total': 2}, 'unread': 1});
+      if (path.startsWith('/v1/notifications/')) return reply({'data': {'read': true}});
+      if (path == '/v1/products') return reply({'data': [{'id': 'p1', 'name': 'Solar Inverter X', 'model': 'X1', 'sku': 'SKU-1'}], 'meta': {'total': 1}});
+      if (path == '/v1/purchase-requests') return reply({'data': [for (final id in orders.keys) summary(id)], 'meta': {'total': orders.length}});
+      if (path.endsWith('/history')) return reply({'data': {'statusLog': [{'toStatus': 'submitted', 'at': '2026-12-01T10:00:00Z'}]}});
+      if (path.startsWith('/v1/purchase-requests/')) return reply({'data': record(path.split('/').last)});
+      if (path == '/v1/distributors/d1') return reply({'data': {'firmName': 'Lake City Traders', 'distributorCode': 'DST-1', 'executiveName': 'Neha Gupta', 'assignedExecutiveId': 'e1', 'mobile': '9000000000', 'gstin': '08ABCDE1234F1Z5'}});
+      return reply({'data': {}});
+    }),
+  );
+  final session = Session(api, vault: MemoryVault()..token = signedIn ? 't1' : null, numbers: MemoryBook());
+  await tester.pumpWidget(DistributorApp(session: session));
+  await session.restore();
+  await tester.pumpAndSettle();
+  return (calls, session);
+}
+
+Future<void> tab(WidgetTester tester, String label) async {
+  await tester.tap(find.descendant(of: find.byType(NavigationBar), matching: find.text(label)));
+  await tester.pumpAndSettle();
+}
+
+void main() {
+  homeTests();
+  dealerTests();
+  testWidgets('login: a wrong password is explained, the right one opens the orders', (tester) async {
+    await start(tester, signedIn: false);
+    await tester.enterText(find.byType(TextField).first, '9000000000');
+    await tester.enterText(find.byType(TextField).last, 'wrong');
+    await tester.tap(find.widgetWithText(FilledButton, 'Sign in'));
+    await tester.pumpAndSettle();
+    expect(find.text('Invalid email, mobile number or password'), findsOneWidget);
+    await tester.enterText(find.byType(TextField).last, 'right');
+    await tester.tap(find.widgetWithText(FilledButton, 'Sign in'));
+    await tester.pumpAndSettle();
+    await toOrders(tester);
+    expect(find.text('PR-o1'), findsOneWidget);
+  });
+
+  testWidgets('a staff account cannot use the app', (tester) async {
+    final (_, session) = await start(tester, role: 'admin', signedIn: false);
+    await tester.enterText(find.byType(TextField).first, 'a@b.test');
+    await tester.enterText(find.byType(TextField).last, 'right');
+    await tester.tap(find.widgetWithText(FilledButton, 'Sign in'));
+    await tester.pumpAndSettle();
+    expect(find.text('This app is only for distributor and dealer accounts.'), findsOneWidget);
+    expect(session.signedIn, isFalse);
+    expect(session.api.token, isNull);
+  });
+
+  testWidgets('order tabs are in the asked order and each shows its orders', (tester) async {
+    await start(tester);
+    await toOrders(tester, 'My Orders');
+    final chips = tester.widgetList<ChoiceChip>(find.byType(ChoiceChip)).map((c) => (c.label as Text).data).toList();
+    expect(chips, ['All', 'Pending', 'Rejected', 'Delivered', 'Approved', 'Dispatch']);
+    expect(OrderTab.values.map((t) => [for (final id in orders.keys) if (t.holds(summary(id))) id]).toList(), [
+      ['o1', 'o2', 'o3', 'o4', 'o5'],
+      ['o1', 'o5'],
+      ['o4'],
+      <String>[],
+      ['o2'],
+      ['o3'],
+    ]);
+    await tester.ensureVisible(find.widgetWithText(ChoiceChip, 'Delivered'));
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Delivered'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Delivery is not recorded'), findsOneWidget);
+  });
+
+  testWidgets('an order shows its products, payment and history', (tester) async {
+    await start(tester);
+    await toOrders(tester);
+    await tester.tap(find.text('PR-o1'));
+    await tester.pumpAndSettle();
+    expect(find.text('₹1,000'), findsOneWidget);
+    expect(find.text('UTRo1'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('History'), 200, scrollable: find.byType(Scrollable).last);
+    expect(find.text('Inverter PS1100'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('payments are split into paid, new and due', (tester) async {
+    await start(tester);
+    expect(Bill.of(record('o1'))!.state, PayState.fresh);
+    expect(Bill.of(record('o2'))!.state, PayState.paid);
+    expect(Bill.of(record('o4')), isNull);
+    expect(Bill.of(record('o5'))!.state, PayState.due);
+    await tab(tester, 'Payments');
+    expect(find.text('₹2,000'), findsOneWidget); // paid: o2 + o3
+    expect(find.text('2 orders'), findsOneWidget);
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Due'));
+    await tester.pumpAndSettle();
+    expect(find.text('PR-o5'), findsOneWidget);
+    expect(find.byType(Tile), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('connect: the executive comes from the server, a saved number can be called', (tester) async {
+    final (_, session) = await start(tester);
+    final labels = tester.widget<NavigationBar>(find.byType(NavigationBar)).destinations.map((d) => (d as NavigationDestination).label);
+    expect(labels, ['Home', 'Payments', 'Service', 'Connect', 'Profile']);
+    await tab(tester, 'Connect');
+    expect(find.text('Neha Gupta'), findsOneWidget);
+    expect(find.text('Call'), findsNothing);
+    await tester.tap(find.text('Add number').first);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '123');
+    await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+    await tester.pumpAndSettle();
+    expect(find.text('Enter a phone number of 10 digits or more.'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), '98765 43210');
+    await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+    await tester.pumpAndSettle();
+    expect(find.text('Call'), findsOneWidget);
+    expect((session.numbers as MemoryBook).saved, {'d1.executive_e1': '9876543210'});
+    await tester.scrollUntilVisible(find.text('MANAGER'), 200, scrollable: find.byType(Scrollable).last);
+    expect(find.text('HEAD OFFICE'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('profile shows the business and signs out', (tester) async {
+    final (calls, session) = await start(tester);
+    await tab(tester, 'Profile');
+    expect(find.text('08ABCDE1234F1Z5'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Sign out'), 200, scrollable: find.byType(Scrollable).last);
+    await tester.tap(find.text('Sign out'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(TextButton, 'Sign out'));
+    await tester.pumpAndSettle();
+    expect(calls, contains('POST /v1/auth/logout'));
+    expect(session.signedIn, isFalse);
+    expect(find.text('Distributor sign in'), findsOneWidget);
+  });
+
+  testWidgets('the app only reads: nothing but sign-in calls are sent', (tester) async {
+    final (calls, _) = await start(tester);
+    await tab(tester, 'Payments');
+    await tab(tester, 'Connect');
+    await tab(tester, 'Profile');
+    expect(calls.where((c) => !c.startsWith('GET ')), everyElement(startsWith('POST /v1/auth/')));
+  });
+}
+
+void homeTests() {
+  testWidgets('home shows payment, approved and done, the products and the orders', (tester) async {
+    await start(tester);
+    for (final label in ['Payment', 'Approved', 'Done']) {
+      expect(find.text(label), findsWidgets);
+    }
+    expect(find.text('Products'), findsOneWidget);
+    expect(find.text('Solar Inverter X'), findsOneWidget);
+    expect(find.text('My Orders'), findsOneWidget);
+    await toOrders(tester);
+    expect(find.text('PR-o1'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+}
+
+/// The orders sit below the products on the home page.
+Future<void> toOrders(WidgetTester tester, [String text = 'PR-o1']) async {
+  await tester.scrollUntilVisible(find.text(text), 200, scrollable: find.byType(Scrollable).first);
+  await tester.pumpAndSettle();
+}
+
+void dealerTests() {
+  testWidgets('a dealer signs in from the Dealer choice and sees the dealer label', (tester) async {
+    await start(tester, role: 'dealer', signedIn: false);
+    await tester.tap(find.text('Dealer'));
+    await tester.pumpAndSettle();
+    expect(find.text('Dealer sign in'), findsOneWidget);
+    await tester.enterText(find.byType(TextField).first, '9000000000');
+    await tester.enterText(find.byType(TextField).last, 'right');
+    await tester.tap(find.widgetWithText(FilledButton, 'Sign in'));
+    await tester.pumpAndSettle();
+    expect(find.text('Dealer'), findsWidgets);
+    expect(find.text('Products'), findsOneWidget);
+  });
+
+  testWidgets('choosing the wrong kind of account is explained', (tester) async {
+    final (_, session) = await start(tester, role: 'dealer', signedIn: false);
+    await tester.enterText(find.byType(TextField).first, '9000000000');
+    await tester.enterText(find.byType(TextField).last, 'right');
+    await tester.tap(find.widgetWithText(FilledButton, 'Sign in')); // Distributor is chosen
+    await tester.pumpAndSettle();
+    expect(find.textContaining('This is a dealer account. Choose Dealer'), findsOneWidget);
+    expect(session.signedIn, isFalse);
+  });
+}

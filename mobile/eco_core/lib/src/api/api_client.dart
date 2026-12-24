@@ -45,7 +45,7 @@ class Paged {
 /// The single HTTP client of an app. Adds the token, unwraps `{ success, data }`, turns
 /// failures into [ApiException], and reports a rejected token through [onUnauthorized].
 class ApiClient {
-  ApiClient(this._store) {
+  ApiClient(this._store, {HttpClientAdapter? adapter}) {
     _dio = Dio(BaseOptions(
       baseUrl: EcoConfig.apiUrl,
       connectTimeout: const Duration(seconds: 15),
@@ -53,6 +53,7 @@ class ApiClient {
       sendTimeout: const Duration(seconds: 60),
       headers: {'Accept': 'application/json'},
     ));
+    if (adapter != null) _dio.httpClientAdapter = adapter;
     _dio.interceptors.add(InterceptorsWrapper(
       onRequest: (options, handler) async {
         final token = await _store.read();

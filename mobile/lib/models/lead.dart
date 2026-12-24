@@ -1,3 +1,5 @@
+import 'lead_visit.dart';
+
 /// The field agent's proof of finishing a lead.
 class LeadCompletion {
   final DateTime? completedAt;
@@ -8,6 +10,11 @@ class LeadCompletion {
   final List<String> images;
   final String note;
 
+  /// The customer's review, once the server keeps it: stars, comment, and whether the OTP was verified.
+  final int? reviewRating;
+  final String reviewComment;
+  final bool otpVerified;
+
   LeadCompletion({
     required this.completedAt,
     required this.byId,
@@ -16,6 +23,9 @@ class LeadCompletion {
     required this.lng,
     required this.images,
     required this.note,
+    this.reviewRating,
+    this.reviewComment = '',
+    this.otpVerified = false,
   });
 
   factory LeadCompletion.fromJson(Map<String, dynamic> json) {
@@ -34,6 +44,9 @@ class LeadCompletion {
               .toList() ??
           [],
       note: json['note']?.toString() ?? '',
+      reviewRating: (json['review'] is Map ? (json['review'] as Map)['rating'] as num? : null)?.toInt(),
+      reviewComment: json['review'] is Map ? '${(json['review'] as Map)['comment'] ?? ''}' : '',
+      otpVerified: json['otpVerified'] == true,
     );
   }
 }
@@ -56,6 +69,9 @@ class Lead {
   /// The field agent who last updated the lead; empty before any update.
   final String updatedByAgentId;
   final LeadCompletion? completion;
+
+  /// The agent's last check-in and check-out at the shop, once the server keeps them.
+  final LeadVisit? visit;
   final DateTime capturedAt;
   final List<String> images;
 
@@ -75,6 +91,7 @@ class Lead {
     this.capturedById = '',
     this.updatedByAgentId = '',
     this.completion,
+    this.visit,
   });
 
   factory Lead.fromJson(Map<String, dynamic> json) {
@@ -101,6 +118,7 @@ class Lead {
       completion: json['completion'] is Map<String, dynamic>
           ? LeadCompletion.fromJson(json['completion'] as Map<String, dynamic>)
           : null,
+      visit: json['visit'] is Map<String, dynamic> ? LeadVisit.fromJson(json['visit'] as Map<String, dynamic>) : null,
       capturedByName: json['capturedByName']?.toString() ?? 'Field Agent',
       // The server sends UTC; the agent's dates and times are local (IST).
       capturedAt:

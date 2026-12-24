@@ -28,7 +28,13 @@ class ApiClient {
   /// so the app can sign the agent out instead of failing every request.
   void Function()? onUnauthorized;
 
-  ApiClient({this.baseUrl = defaultBaseUrl, this.token});
+  // ignore: prefer_initializing_formals
+  ApiClient({this.baseUrl = defaultBaseUrl, this.token, http.Client? client}) : _client = client;
+
+  /// Demo mode and tests pass their own client; otherwise the package's one-off calls are used.
+  final http.Client? _client;
+
+  _Calls get _h => _client == null ? const _Calls() : _Calls(_client);
 
   Map<String, String> _headers() {
     final headers = <String, String>{
@@ -113,19 +119,19 @@ class ApiClient {
 
   Future<dynamic> get(String path, {Map<String, dynamic>? query}) {
     final uri = _uri(path, query);
-    return _send(() => http.get(uri, headers: _headers()));
+    return _send(() => _h.get(uri, headers: _headers()));
   }
 
   /// Like [get], but returns the whole response body (not just its `data`).
   Future<dynamic> getEnvelope(String path, {Map<String, dynamic>? query}) {
     final uri = _uri(path, query);
-    return _send(() => http.get(uri, headers: _headers()), raw: true);
+    return _send(() => _h.get(uri, headers: _headers()), raw: true);
   }
 
   Future<dynamic> post(String path, {dynamic body}) {
     final uri = Uri.parse('$baseUrl$path');
     return _send(
-      () => http.post(
+      () => _h.post(
         uri,
         headers: _headers(),
         body: body != null ? jsonEncode(body) : null,
@@ -146,14 +152,14 @@ class ApiClient {
       request.headers.addAll(_headers()..remove('Content-Type'));
       request.fields.addAll(fields);
       request.files.add(await http.MultipartFile.fromPath('file', filePath));
-      return http.Response.fromStream(await request.send());
+      return http.Response.fromStream(await (_client?.send(request) ?? request.send()));
     });
   }
 
   Future<dynamic> put(String path, {dynamic body}) {
     final uri = Uri.parse('$baseUrl$path');
     return _send(
-      () => http.put(
+      () => _h.put(
         uri,
         headers: _headers(),
         body: body != null ? jsonEncode(body) : null,
@@ -164,11 +170,23 @@ class ApiClient {
   Future<dynamic> delete(String path, {dynamic body}) {
     final uri = Uri.parse('$baseUrl$path');
     return _send(
-      () => http.delete(
+      () => _h.delete(
         uri,
         headers: _headers(),
         body: body != null ? jsonEncode(body) : null,
       ),
     );
   }
+}
+
+/// The four calls the client makes, through [client] when there is one.
+class _Calls {
+  const _Calls([this.client]);
+
+  final http.Client? client;
+
+  Future<http.Response> get(Uri uri, {Map<String, String>? headers}) => client == null ? http.get(uri, headers: headers) : client!.get(uri, headers: headers);
+  Future<http.Response> post(Uri uri, {Map<String, String>? headers, Object? body}) => client == null ? http.post(uri, headers: headers, body: body) : client!.post(uri, headers: headers, body: body);
+  Future<http.Response> put(Uri uri, {Map<String, String>? headers, Object? body}) => client == null ? http.put(uri, headers: headers, body: body) : client!.put(uri, headers: headers, body: body);
+  Future<http.Response> delete(Uri uri, {Map<String, String>? headers, Object? body}) => client == null ? http.delete(uri, headers: headers, body: body) : client!.delete(uri, headers: headers, body: body);
 }

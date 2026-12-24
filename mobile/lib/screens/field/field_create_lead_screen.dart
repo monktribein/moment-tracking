@@ -31,7 +31,6 @@ class _FieldCreateLeadScreenState extends State<FieldCreateLeadScreen> {
   final _roomsController = TextEditingController();
   final _priceController = TextEditingController();
   final _notesController = TextEditingController();
-  final _reviewController = TextEditingController();
 
   /// The areas of the PIN typed, and the address text filled in from it.
   List<PincodePlace> _places = [];
@@ -49,20 +48,15 @@ class _FieldCreateLeadScreenState extends State<FieldCreateLeadScreen> {
   bool _detectingGps = false;
   bool _submitting = false;
 
-  /// The customer's review is mandatory: a star rating and a comment.
-  int _rating = 0;
-  static const _minReviewChars = 10;
-
   String _interest = 'Interested';
-  final List<String> _interests = [
-    'Interested',
-    'Follow-up Required',
-    'Not Interested',
-  ];
+  // A new lead is either interested or not. Follow-up and the customer's review come later, when the
+  // lead is updated and completed.
+  final List<String> _interests = ['Interested', 'Not Interested'];
 
   @override
   void initState() {
     super.initState();
+    _photos.addListener(_onPhotos);
     _handleAutoGps();
   }
 
@@ -79,9 +73,20 @@ class _FieldCreateLeadScreenState extends State<FieldCreateLeadScreen> {
     _roomsController.dispose();
     _priceController.dispose();
     _notesController.dispose();
+    _photos.removeListener(_onPhotos);
     _photos.dispose();
-    _reviewController.dispose();
     super.dispose();
+  }
+
+  /// The first photo also fixes the shop's live location.
+  void _onPhotos() {
+    final where = _photos.where;
+    if (where != null && mounted && (_lat != where.latitude || _lng != where.longitude)) {
+      setState(() {
+        _lat = where.latitude;
+        _lng = where.longitude;
+      });
+    }
   }
 
   Future<void> _handleAutoGps() async {
@@ -95,8 +100,9 @@ class _FieldCreateLeadScreenState extends State<FieldCreateLeadScreen> {
         _lng = loc.longitude;
       });
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text('Shop location saved.')));
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('Shop location saved.')));
       }
     } catch (e) {
       if (mounted) {
@@ -166,18 +172,6 @@ class _FieldCreateLeadScreenState extends State<FieldCreateLeadScreen> {
     return address.isEmpty ? pin : '$address - $pin';
   }
 
-  String get _review => _reviewController.text.trim();
-
-  /// A rating and a real comment: both are needed before the lead can be saved.
-  bool get _reviewDone => _rating > 0 && _review.length >= _minReviewChars;
-
-  /// The review travels in the lead's notes, ahead of the agent's own notes.
-  String _notesWithReview() {
-    final notes = _notesController.text.trim();
-    final review = 'Customer review: $_rating/5 - $_review';
-    return notes.isEmpty ? review : '$review\n\n$notes';
-  }
-
   Future<void> _handleSubmit() async {
     if (!_formKey.currentState!.validate()) return;
 
@@ -185,14 +179,6 @@ class _FieldCreateLeadScreenState extends State<FieldCreateLeadScreen> {
     if (phone.length != 10) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Please enter a 10-digit mobile number')),
-      );
-      return;
-    }
-    if (!_reviewDone) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Customer review is required before you can submit.'),
-        ),
       );
       return;
     }
@@ -229,7 +215,7 @@ class _FieldCreateLeadScreenState extends State<FieldCreateLeadScreen> {
         'roomPrice': double.tryParse(_priceController.text),
       },
       'interest': _interest,
-      'notes': _notesWithReview(),
+      'notes': _notesController.text.trim(),
     };
 
     try {
@@ -263,7 +249,9 @@ class _FieldCreateLeadScreenState extends State<FieldCreateLeadScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('Lead saved successfully!'),
+            content: Text(
+              'Lead saved. Next: open it, tap Update, then Complete.',
+            ),
             backgroundColor: AppColors.success,
           ),
         );
@@ -505,17 +493,8 @@ class _FieldCreateLeadScreenState extends State<FieldCreateLeadScreen> {
               VoiceNotesSection(pending: _voiceNotes),
               const SizedBox(height: 20),
 
-              _CustomerReviewCard(
-                rating: _rating,
-                controller: _reviewController,
-                minChars: _minReviewChars,
-                onRating: (v) => setState(() => _rating = v),
-                onChanged: () => setState(() {}),
-              ),
-              const SizedBox(height: 16),
-
               ElevatedButton(
-                onPressed: _submitting || !_reviewDone ? null : _handleSubmit,
+                onPressed: _submitting ? null : _handleSubmit,
                 child: _submitting
                     ? const SizedBox(
                         width: 20,
@@ -527,147 +506,9 @@ class _FieldCreateLeadScreenState extends State<FieldCreateLeadScreen> {
                       )
                     : const Text('Submit Lead'),
               ),
-              if (!_reviewDone)
-                const Padding(
-                  padding: EdgeInsets.only(top: 8),
-                  child: Text(
-                    'Add the customer review above to enable Submit.',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(fontSize: 12, color: AppColors.warning),
-                  ),
-                ),
               const SizedBox(height: 32),
             ],
           ),
-        ),
-      ),
-    );
-  }
-}
-
-/// The customer's own review of the visit: stars and a comment, both required.
-class _CustomerReviewCard extends StatelessWidget {
-  const _CustomerReviewCard({
-    required this.rating,
-    required this.controller,
-    required this.minChars,
-    required this.onRating,
-    required this.onChanged,
-  });
-
-  final int rating;
-  final TextEditingController controller;
-  final int minChars;
-  final ValueChanged<int> onRating;
-  final VoidCallback onChanged;
-
-  static const _labels = ['Poor', 'Fair', 'Good', 'Very good', 'Excellent'];
-
-  @override
-  Widget build(BuildContext context) {
-    final length = controller.text.trim().length;
-    final commentOk = length >= minChars;
-    final done = rating > 0 && commentOk;
-    return Card(
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: BorderSide(
-          color: done ? AppColors.success : AppColors.border,
-          width: done ? 1.5 : 1,
-        ),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                const Icon(Icons.rate_review_rounded, color: AppColors.primary),
-                const SizedBox(width: 8),
-                const Expanded(
-                  child: Text(
-                    'Customer Review *',
-                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
-                  ),
-                ),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 3,
-                  ),
-                  decoration: BoxDecoration(
-                    color: done
-                        ? AppColors.successLight
-                        : AppColors.warningLight,
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: Text(
-                    done ? 'DONE' : 'REQUIRED',
-                    style: TextStyle(
-                      fontSize: 10,
-                      fontWeight: FontWeight.w800,
-                      color: done ? AppColors.success : AppColors.warning,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 4),
-            const Text(
-              'Ask the customer for their review before submitting.',
-              style: TextStyle(fontSize: 12, color: AppColors.muted),
-            ),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                for (var i = 1; i <= 5; i++)
-                  IconButton(
-                    padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints(
-                      minWidth: 38,
-                      minHeight: 40,
-                    ),
-                    tooltip: '$i star${i == 1 ? '' : 's'}',
-                    onPressed: () => onRating(i),
-                    icon: Icon(
-                      i <= rating
-                          ? Icons.star_rounded
-                          : Icons.star_outline_rounded,
-                      size: 32,
-                      color: i <= rating ? AppColors.gold : AppColors.faint,
-                    ),
-                  ),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: Text(
-                    rating == 0 ? 'Tap to rate' : _labels[rating - 1],
-                    textAlign: TextAlign.right,
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
-                      color: rating == 0 ? AppColors.muted : AppColors.text,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            TextField(
-              controller: controller,
-              maxLines: 3,
-              maxLength: 500,
-              onChanged: (_) => onChanged(),
-              decoration: InputDecoration(
-                labelText: 'What did the customer say? *',
-                hintText: 'Their feedback in their own words',
-                helperText: commentOk
-                    ? null
-                    : 'Write at least $minChars characters ($length so far)',
-                helperMaxLines: 2,
-              ),
-            ),
-          ],
         ),
       ),
     );

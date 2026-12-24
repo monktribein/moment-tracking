@@ -99,18 +99,18 @@ class HomeScreen extends ConsumerWidget {
                     ]),
                     _TeamBoard(title: 'My sales team', rows: [
                       for (final m in (boss['team'] as List? ?? const []).whereType<Map>())
-                        (name: '${m['name'] ?? ''}', line: '${m['distributors'] ?? 0} distributors · ${m['visitsLast7Days'] ?? 0} visits this week', alert: (m['overdueFollowups'] as num? ?? 0) > 0 ? '${m['overdueFollowups']} overdue' : null),
+                        (name: '${m['name'] ?? ''}', line: '${m['distributors'] ?? 0} distributors · ${m['visitsLast7Days'] ?? 0} visits this week', alert: (m['overdueFollowups'] as num? ?? 0) > 0 ? '${m['overdueFollowups']} overdue' : null, onTap: null),
                     ]),
                   ],
                   if (supportBoss) ...[
                     GridView.count(crossAxisCount: 2, shrinkWrap: true, physics: const NeverScrollableScrollPhysics(), childAspectRatio: 1.8, mainAxisSpacing: 4, crossAxisSpacing: 8, children: [
-                      StatTile(label: 'Waiting for an engineer', value: '${boss['awaitingAssignment'] ?? 0}', icon: Icons.assignment_late_outlined, color: EcoColors.orange),
+                      StatTile(label: 'Waiting for an engineer', value: '${boss['awaitingAssignment'] ?? 0}', icon: Icons.assignment_late_outlined, color: EcoColors.orange, onTap: () => context.go('/tickets')),
                       StatTile(label: 'Reopened', value: '${boss['reopenedEver'] ?? 0}', icon: Icons.replay, color: EcoColors.red),
                       StatTile(label: 'Closed (7 days)', value: '${boss['closedLast7Days'] ?? 0}', icon: Icons.check_circle_outline, color: EcoColors.green),
                     ]),
                     _TeamBoard(title: 'My engineers', rows: [
                       for (final m in (boss['engineers'] as List? ?? const []).whereType<Map>())
-                        (name: '${m['name'] ?? ''}', line: '${m['activeJobs'] ?? 0} active jobs · ${m['reportsLast30Days'] ?? 0} reports in 30 days', alert: null),
+                        (name: '${m['name'] ?? ''}', line: '${m['activeJobs'] ?? 0} active jobs · ${m['reportsLast30Days'] ?? 0} reports in 30 days', alert: null, onTap: m['engineerId'] == null ? null : () => context.push('/engineer-jobs/${m['engineerId']}?name=${Uri.encodeQueryComponent('${m['name'] ?? ''}')}')),
                     ]),
                   ],
                   if (support)
@@ -168,7 +168,7 @@ class _TeamBoard extends StatelessWidget {
   const _TeamBoard({required this.title, required this.rows});
 
   final String title;
-  final List<({String name, String line, String? alert})> rows;
+  final List<({String name, String line, String? alert, VoidCallback? onTap})> rows;
 
   @override
   Widget build(BuildContext context) {
@@ -185,7 +185,8 @@ class _TeamBoard extends StatelessWidget {
               leading: CircleAvatar(child: Text(r.name.isEmpty ? '?' : r.name[0].toUpperCase())),
               title: Text(r.name, style: const TextStyle(fontWeight: FontWeight.w700)),
               subtitle: Text(r.line),
-              trailing: r.alert == null ? null : Text(r.alert!, style: const TextStyle(color: EcoColors.red, fontWeight: FontWeight.w700, fontSize: 12)),
+              onTap: r.onTap,
+              trailing: r.alert != null ? Text(r.alert!, style: const TextStyle(color: EcoColors.red, fontWeight: FontWeight.w700, fontSize: 12)) : (r.onTap != null ? const Icon(Icons.chevron_right) : null),
             ),
           ),
       ]),

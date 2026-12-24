@@ -18,6 +18,8 @@ dependencies:
   mobile_scanner: ^6.0.2
 
 dev_dependencies:
+  flutter_test:
+    sdk: flutter
   flutter_lints: ^5.0.0
   flutter_launcher_icons: ^0.14.2
   flutter_native_splash: ^2.4.4
@@ -33,7 +35,7 @@ flutter_launcher_icons:
   ios: true
   remove_alpha_ios: true
   image_path: assets/branding/icon.png
-  adaptive_icon_background: "#1E40AF"
+  adaptive_icon_background: "#FFFFFF"
   adaptive_icon_foreground: assets/branding/icon_foreground.png
 
 # Splash: dart run flutter_native_splash:create

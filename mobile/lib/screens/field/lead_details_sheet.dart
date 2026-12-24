@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../../config/lead_video.dart';
 
+import '../../config/lead_review.dart';
 import '../../models/lead.dart';
 import '../../services/auth_service.dart';
 import '../../theme/app_theme.dart';
@@ -75,12 +77,27 @@ class LeadPhotoStrip extends StatelessWidget {
       spacing: 8,
       runSpacing: 8,
       children: [
-        for (final url in urls.where((u) => u.startsWith('http')))
+        for (final url in urls.where((u) => u.startsWith('http') && isVideoUrl(u)))
           InkWell(
-            onTap: () => launchUrl(
-              Uri.parse(url),
-              mode: LaunchMode.externalApplication,
+            onTap: () => launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication),
+            child: Container(
+              width: 88,
+              height: 88,
+              decoration: BoxDecoration(color: Colors.black87, borderRadius: BorderRadius.circular(8)),
+              child: const Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(Icons.play_circle_fill, color: Colors.white, size: 34),
+                  SizedBox(height: 2),
+                  Text('Video', style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700)),
+                ],
+              ),
             ),
+          ),
+        for (final url in urls.where((u) => u.startsWith('http') && !isVideoUrl(u)))
+          InkWell(
+            onTap: () =>
+                launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication),
             child: ClipRRect(
               borderRadius: BorderRadius.circular(8),
               child: Image.network(
@@ -154,6 +171,22 @@ class _LeadDetailsSheetState extends State<_LeadDetailsSheet> {
                 const SizedBox(height: 6),
                 Text(done.note, style: const TextStyle(fontSize: 13)),
               ],
+              if (done.reviewRating != null) ...[
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    for (var i = 1; i <= 5; i++) Icon(i <= done.reviewRating! ? Icons.star_rounded : Icons.star_outline_rounded, size: 20, color: i <= done.reviewRating! ? AppColors.gold : AppColors.faint),
+                    const SizedBox(width: 8),
+                    if (done.otpVerified)
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(20)),
+                        child: const Text('OTP verified', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: AppColors.success)),
+                      ),
+                  ],
+                ),
+                if (done.reviewComment.isNotEmpty) Text('"${done.reviewComment}"', style: const TextStyle(fontSize: 13, fontStyle: FontStyle.italic)),
+              ],
               if (done.lat != null && done.lng != null)
                 TextButton.icon(
                   onPressed: () => launchUrl(
@@ -188,7 +221,7 @@ class _LeadDetailsSheetState extends State<_LeadDetailsSheet> {
       gap,
       Text(
         updated
-            ? 'Updated. Complete it with your location and a photo.'
+            ? (leadOtpReviewReady ? 'Updated. Now complete it: your visit proof, then the customer\'s review from their own phone.' : 'Updated. Now complete it with your location and a photo.')
             : 'Update this lead first. Then you can complete it.',
         style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
       ),
@@ -209,7 +242,7 @@ class _LeadDetailsSheetState extends State<_LeadDetailsSheet> {
                   ? () => _open(FieldCompleteLeadScreen(lead: lead))
                   : null,
               icon: const Icon(Icons.check_circle, size: 18),
-              label: const Text('Complete'),
+              label: Text(leadOtpReviewReady ? 'Complete & review' : 'Complete'),
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppColors.success,
                 foregroundColor: Colors.white,
@@ -377,10 +410,7 @@ class _LeadDetailsSheetState extends State<_LeadDetailsSheet> {
                 ),
                 child: Text(
                   lead.notes,
-                  style: const TextStyle(
-                    fontSize: 13,
-                    color: AppColors.muted,
-                  ),
+                  style: const TextStyle(fontSize: 13, color: AppColors.muted),
                 ),
               ),
             ],
@@ -395,6 +425,15 @@ class _LeadDetailsSheetState extends State<_LeadDetailsSheet> {
               const SizedBox(height: 12),
               LeadPhotoStrip(urls: lead.images),
             ],
+            if (lead.id.isNotEmpty) ...[const SizedBox(height: 16), LeadProgress(lead: lead)],
+            if (lead.visit?.finished ?? false) ...[
+              const SizedBox(height: 8),
+              Text(
+                'Visit: in ${DateFormat('h:mm a').format(lead.visit!.checkedInAt!)}, out ${DateFormat('h:mm a').format(lead.visit!.checkedOutAt!)} (${lead.visit!.minutes} min)',
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 12.5, color: AppColors.muted, fontWeight: FontWeight.w600),
+              ),
+            ],
             ..._work(lead),
             // Recordings and transcripts kept on this phone for the lead.
             if (lead.id.isNotEmpty) ...[
@@ -407,6 +446,88 @@ class _LeadDetailsSheetState extends State<_LeadDetailsSheet> {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Where a lead stands: Added, Updated and Completed are done by the field agent. The company reviews
+/// the visit afterwards (the customer's review and OTP are taken by the company, not typed by the agent)
+/// and only then is the lead closed, so the last step is never the agent's.
+class LeadProgress extends StatelessWidget {
+  const LeadProgress({super.key, required this.lead});
+
+  final Lead lead;
+
+  /// How many steps are done: 1 added, 2 updated, 3 completed, 4 reviewed by the company.
+  static int stepsDone(Lead lead) {
+    if (lead.status != 'pending') return 4;
+    if (lead.completion != null) return 3;
+    if (lead.updatedByAgentId.isNotEmpty) return 2;
+    return 1;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final done = stepsDone(lead);
+    final closedLabel = switch (lead.status) {
+      'approved' => 'Approved',
+      'converted' => 'Converted',
+      'rejected' => 'Rejected',
+      _ => 'Closed by company',
+    };
+    final labels = ['Added', 'Updated', 'Completed', closedLabel];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            for (var i = 0; i < 4; i++)
+              Expanded(
+                child: Column(
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(child: Container(height: 3, color: i == 0 ? Colors.transparent : (i < done ? AppColors.success : AppColors.border))),
+                        Container(
+                          width: 26,
+                          height: 26,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: i < done ? AppColors.success : Colors.white,
+                            border: Border.all(color: i < done ? AppColors.success : (i == done ? AppColors.primary : AppColors.border), width: 2),
+                          ),
+                          child: i < done
+                              ? const Icon(Icons.check, size: 15, color: Colors.white)
+                              : Center(child: Text('${i + 1}', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: i == done ? AppColors.primary : AppColors.faint))),
+                        ),
+                        Expanded(child: Container(height: 3, color: i == 3 ? Colors.transparent : (i + 1 < done ? AppColors.success : AppColors.border))),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      labels[i],
+                      textAlign: TextAlign.center,
+                      maxLines: 2,
+                      style: TextStyle(fontSize: 11, height: 1.2, fontWeight: i == done - 1 || i == done ? FontWeight.w700 : FontWeight.w500, color: i < done ? AppColors.text : AppColors.muted),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        ),
+        if (done == 3) ...[
+          const SizedBox(height: 10),
+          Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(color: AppColors.infoLight, borderRadius: BorderRadius.circular(8)),
+            child: const Text(
+              'Your part is done. The company will check the visit and close the lead.',
+              style: TextStyle(fontSize: 12.5, color: AppColors.info, fontWeight: FontWeight.w600),
+            ),
+          ),
+        ],
+      ],
     );
   }
 }
