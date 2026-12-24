@@ -2,13 +2,17 @@ import { withLocation, type LocationScope } from "../../../common/auth/location-
 import { LEAD_LOCATION_FIELDS } from "../domain/lead-collection.constants";
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
+  HttpException,
+  HttpStatus,
   Injectable,
   NotFoundException,
   Optional,
+  ServiceUnavailableException,
 } from "@nestjs/common";
 import { InjectModel } from "../../../database/orm-nest";
-import { WhatsAppService } from "../../notifications/application/whatsapp.service";
+import { tenDigits, WhatsAppService } from "../../notifications/application/whatsapp.service";
 import { Types, type Model } from "../../../database/orm";
 import { escapeRegex } from "../../../common/utils/escape-regex";
 import {
@@ -22,6 +26,7 @@ import type {
   LeadCompletion,
   LeadDocument,
   LeadRecord,
+  LeadReview,
   LeadUserDocument,
   LeadUserRecord,
 } from "../domain/lead-collection.types";
@@ -29,9 +34,20 @@ import type {
   CompleteLeadDto,
   LeadDecisionDto,
   LeadQueryDto,
+  LeadVisitDto,
   SaveLeadDto,
 } from "../presentation/dtos/lead.dto";
 import type { LeadAdminActor } from "./lead-users.service";
+import { endVisit, startVisit, visitIsOpen, visitIsRunning, visitMinutes } from "../domain/lead-visit";
+import { LEAD_OTP_VALID_HOURS, leadFeatures, type LeadFeatures, leadOtpRequired } from "./lead-features";
+import { LeadOtpService } from "./lead-otp.service";
+import {
+  LEAD_REVIEW_MAX_REQUESTS,
+  LEAD_REVIEW_RESEND_SECONDS,
+  leadIdOfReviewToken,
+  leadReviewRequired,
+  leadReviewUrl,
+} from "./lead-review";
 
 export interface LeadListResult {
   items: LeadRecord[];
@@ -82,7 +98,13 @@ export class LeadsService {
     @InjectModel(LEAD_USER_MODEL, LEAD_CONNECTION)
     private readonly leadUsers: Model<LeadUserDocument>,
     @Optional() private readonly notifications?: WhatsAppService,
+    @Optional() private readonly otps?: LeadOtpService,
   ) {}
+
+  /** The steps of a visit this server can do right now, for the field app. */
+  features(): LeadFeatures {
+    return leadFeatures(this.notifications?.delivers ?? false);
+  }
 
   /** Tells a field agent (in-app + push) that a lead is now theirs. Only on a real change of assignee. */
   private async notifyAssigned(companyId: string, lead: LeadRecord | null, previousAgentId: unknown, by?: string): Promise<void> {
@@ -540,6 +562,7 @@ export class LeadsService {
       );
     if (scope?.role === "field_agent" && existing.completion)
       throw new ForbiddenException("This lead is completed and can no longer be edited");
+    if (scope?.role === "field_agent" && leadOtpRequired()) await this.assertVisitOtp(existing, scope.capturedBy);
 
     const update = this.toDocument(
       dto,
@@ -624,6 +647,10 @@ export class LeadsService {
       throw new ForbiddenException("This lead has already been reviewed");
     if (String(existing.fieldVerifiedById ?? "") !== agent.id)
       throw new BadRequestException("Update the lead before completing it");
+    // The customer's own review comes first (when the company's apps have the review screens).
+    const review = existing.review?.rating ? existing.review : null;
+    if (leadReviewRequired() && !review)
+      throw new BadRequestException("The customer has not reviewed this visit yet. Send them the review request and complete the lead once they have reviewed.");
 
     const completion: LeadCompletion = {
       completedAt: new Date().toISOString(),
@@ -633,6 +660,7 @@ export class LeadsService {
       location: { lat: dto.location.lat, lng: dto.location.lng, accuracy: dto.location.accuracy ?? null },
       images: dto.images,
       note: dto.note?.trim() ?? "",
+      ...(review ? { review: { rating: Number(review.rating), comment: review.comment ?? "", reviewedAt: String(review.reviewedAt ?? "") }, otpVerified: Boolean(review.otpVerified) } : {}),
     };
     // Still open in the same statement, so a double tap cannot replace the first proof.
     const row = await this.leads
@@ -657,6 +685,232 @@ export class LeadsService {
         entityId: id,
       });
     return row;
+  }
+
+  // ------------------------------------------------------------------ visit check-in / check-out
+  /** An agent's own (or assigned) lead that is still open to work on. */
+  private async openLeadOfAgent(companyId: string, id: string, scope: AgentLeadScope, agent: AuthenticatedLeadUser): Promise<LeadRecord> {
+    if (agent.role !== "field_agent") throw new ForbiddenException("Only field agents can visit a lead");
+    const existing = await this.findOne(companyId, id, scope);
+    const mine = [existing.capturedBy, existing.assignedAgentId].some((x) => String(x ?? "") === agent.id);
+    if (!mine) throw new ForbiddenException("This lead is not assigned to you");
+    if (existing.completion) throw new BadRequestException("This lead is completed. It can no longer be visited.");
+    if (existing.status !== "pending") throw new ForbiddenException("This lead has already been reviewed");
+    return existing;
+  }
+
+  /** The agent arrives at the shop: a visit starts, with where they are. A colleague's visit, or one never checked out, does not stand in the way. */
+  async visitCheckIn(companyId: string, id: string, dto: LeadVisitDto, scope: AgentLeadScope, agent: AuthenticatedLeadUser): Promise<{ checkedInAt: string; distanceFromShopM: number | null }> {
+    const lead = await this.openLeadOfAgent(companyId, id, scope, agent);
+    if (visitIsRunning(lead.visit, agent.id)) throw new ConflictException("You are already checked in at this lead. Check out first.");
+    const visit = startVisit({ id: agent.id, name: agent.name }, dto.location, lead.location?.coordinates, new Date());
+    // Only while there is still no open visit, so two taps cannot start two.
+    const row = await this.leads
+      .findOneAndUpdate({ ...this.one(companyId, id), completion: null, "visit.checkedInAt": lead.visit?.checkedInAt ?? null }, { $set: { visit } }, { new: true })
+      .lean<LeadRecord>();
+    if (!row) throw new ConflictException("The lead changed while you were checking in. Open it again and retry.");
+    return { checkedInAt: visit.checkedInAt, distanceFromShopM: visit.distanceFromShopM };
+  }
+
+  /** The agent leaves the shop: the open visit ends, with where they are. */
+  async visitCheckOut(companyId: string, id: string, dto: LeadVisitDto, scope: AgentLeadScope, agent: AuthenticatedLeadUser): Promise<{ checkedInAt: string; checkedOutAt: string }> {
+    const lead = await this.openLeadOfAgent(companyId, id, scope, agent);
+    const open = lead.visit;
+    if (!open || !visitIsOpen(open)) throw new BadRequestException("You are not checked in at this lead. Check in first.");
+    if (open.agentId !== agent.id) throw new ForbiddenException("Another agent checked in at this lead");
+    const ended = endVisit(open, dto.location, new Date());
+    // Only the same open visit can be ended, and only once.
+    const row = await this.leads
+      .findOneAndUpdate({ ...this.one(companyId, id), completion: null, "visit.checkedInAt": open.checkedInAt, "visit.checkedOutAt": null }, { $set: { visit: ended } }, { new: true })
+      .lean<LeadRecord>();
+    if (!row) throw new ConflictException("This visit was already ended. Open the lead again.");
+    return { checkedInAt: ended.checkedInAt, checkedOutAt: ended.checkedOutAt as string };
+  }
+
+  // ------------------------------------------------------------------ customer OTP
+  private codes(): LeadOtpService {
+    if (!this.otps) throw new ServiceUnavailableException("OTPs are not available right now.");
+    return this.otps;
+  }
+
+  /** The phone saved on the lead, where the customer gets the OTP and the review link. */
+  private customerPhone(lead: LeadRecord, what: string): string {
+    const phone = tenDigits(lead.contact?.phone);
+    if (!phone) throw new BadRequestException(`This lead has no valid 10-digit phone number to send ${what} to. Update the phone number first.`);
+    return phone;
+  }
+
+  /** Sends an OTP to the customer. They tell it to the agent, who types it in: proof that the two met. */
+  async sendVisitOtp(companyId: string, id: string, scope: AgentLeadScope, agent: AuthenticatedLeadUser): Promise<{ sent: true; resendAfterSeconds: number }> {
+    const lead = await this.openLeadOfAgent(companyId, id, scope, agent);
+    return this.codes().send({ companyId, leadId: id, purpose: "visit", mobile: this.customerPhone(lead, "the OTP"), userId: agent.id });
+  }
+
+  async verifyVisitOtp(companyId: string, id: string, otp: string, scope: AgentLeadScope, agent: AuthenticatedLeadUser): Promise<{ verified: true }> {
+    const lead = await this.openLeadOfAgent(companyId, id, scope, agent);
+    await this.codes().verify(id, "visit", agent.id, otp);
+    // Kept with the open visit too: the company sees it, and the app does not ask again when the screen is reopened.
+    const visit = lead.visit;
+    if (visit && visitIsRunning(visit, agent.id))
+      await this.leads
+        .findOneAndUpdate(
+          { ...this.one(companyId, id), "visit.checkedInAt": visit.checkedInAt, "visit.checkedOutAt": null },
+          { $set: { visit: { ...visit, otpVerifiedAt: new Date().toISOString() } } },
+          { new: true },
+        )
+        .lean<LeadRecord>();
+    return { verified: true };
+  }
+
+  /**
+   * With LEAD_OTP_REQUIRED=true: the customer's OTP for this visit comes before the agent's update. A lead
+   * without a usable phone number cannot get one, so its update (which adds the number) goes through.
+   */
+  private async assertVisitOtp(lead: LeadRecord, agentId: string): Promise<void> {
+    if (!tenDigits(lead.contact?.phone)) return;
+    const since = lead.visit && visitIsRunning(lead.visit, agentId) ? new Date(lead.visit.checkedInAt) : new Date(Date.now() - LEAD_OTP_VALID_HOURS * 3_600_000);
+    if (await this.codes().verifiedSince(String(lead._id), "visit", agentId, since)) return;
+    throw new BadRequestException("Verify the customer's OTP before saving the update. If the phone number on this lead is wrong, ask your supervisor to correct it.");
+  }
+
+  // ------------------------------------------------------------------ customer review
+  /** An agent's own (or assigned) lead, for the review calls. */
+  private async mineForReview(companyId: string, id: string, scope: AgentLeadScope, agent: AuthenticatedLeadUser): Promise<LeadRecord> {
+    if (agent.role !== "field_agent") throw new ForbiddenException("Only field agents can ask for a review");
+    const existing = await this.findOne(companyId, id, scope);
+    const mine = [existing.capturedBy, existing.assignedAgentId].some((x) => String(x ?? "") === agent.id);
+    if (!mine) throw new ForbiddenException("This lead is not assigned to you");
+    return existing;
+  }
+
+  /**
+   * Sends the customer (the phone on the lead) a WhatsApp link to review the agent's visit. The review is
+   * given on that page by the customer; the agent never writes it. Sending again is allowed after a short wait.
+   */
+  async requestReview(companyId: string, id: string, scope: AgentLeadScope, agent: AuthenticatedLeadUser): Promise<{ sent: boolean; resendAfterSeconds: number }> {
+    const lead = await this.mineForReview(companyId, id, scope, agent);
+    if (lead.completion) throw new BadRequestException("This lead is already completed");
+    if (lead.status !== "pending") throw new ForbiddenException("This lead has already been reviewed");
+    const phone = this.customerPhone(lead, "the review link");
+    const current = lead.review ?? null;
+    if (current?.rating) throw new BadRequestException("The customer has already reviewed this visit.");
+    const now = Date.now();
+    if (current) {
+      const wait = LEAD_REVIEW_RESEND_SECONDS - Math.floor((now - new Date(current.requestedAt).getTime()) / 1000);
+      if (wait > 0) throw new HttpException(`The link was just sent. You can send it again in ${wait} seconds.`, HttpStatus.TOO_MANY_REQUESTS);
+      if (current.requests >= LEAD_REVIEW_MAX_REQUESTS) throw new HttpException("The review link was already sent many times. Ask the customer to check their WhatsApp.", HttpStatus.TOO_MANY_REQUESTS);
+    }
+    const url = leadReviewUrl(id);
+    if (!url) throw new HttpException("The review page address is not set up on the server (DASHBOARD_URL).", HttpStatus.SERVICE_UNAVAILABLE);
+    if (!this.notifications?.delivers) throw new HttpException("WhatsApp messages are not set up on the server yet, so the review link cannot be sent.", HttpStatus.SERVICE_UNAVAILABLE);
+
+    // The review is about this agent's visit; later visits must not change what the customer is asked about.
+    const visit = lead.visit?.agentId === agent.id ? lead.visit : null;
+    const review: LeadReview = {
+      requestedAt: new Date(now).toISOString(),
+      requestedById: agent.id,
+      requestedByName: agent.name,
+      phone,
+      visitedAt: visit?.checkedInAt ?? current?.visitedAt ?? new Date(now).toISOString(),
+      minutes: visitMinutes(visit),
+      requests: (current?.requests ?? 0) + 1,
+      rating: null,
+      comment: "",
+      reviewedAt: null,
+    };
+    // Only while it is still unreviewed: a review the customer gives at this very moment must not be wiped.
+    const row = await this.leads
+      .findOneAndUpdate({ ...this.one(companyId, id), completion: null, "review.rating": null }, { $set: { review } }, { new: true })
+      .lean<LeadRecord>();
+    if (!row) throw new ConflictException("The lead just changed. Open it again to see whether the customer has already reviewed.");
+    const sent = await this.notifications.notify({
+      companyId,
+      event: "lead_review_request",
+      mobile: phone,
+      title: "Review the visit",
+      body: `${agent.name} visited ${lead.name}`,
+      params: [lead.contact?.ownerName || lead.name, agent.name, url],
+      entity: "lead",
+      entityId: id,
+    });
+    if (sent.status !== "sent") throw new HttpException("The review link could not be delivered to the customer's WhatsApp. Try again.", HttpStatus.BAD_GATEWAY);
+    return { sent: true, resendAfterSeconds: LEAD_REVIEW_RESEND_SECONDS };
+  }
+
+  /** Whether the customer has reviewed yet (the agent's screen asks every few seconds). */
+  async reviewStatus(companyId: string, id: string, scope: AgentLeadScope, agent: AuthenticatedLeadUser) {
+    const lead = await this.mineForReview(companyId, id, scope, agent);
+    const review = lead.review ?? null;
+    if (review?.rating) return { status: "done", rating: review.rating, comment: review.comment ?? "", reviewedAt: review.reviewedAt, otpVerified: Boolean(review.otpVerified) };
+    return { status: "waiting", requested: Boolean(review) };
+  }
+
+  private async leadOfReviewToken(token: string): Promise<LeadRecord> {
+    const id = leadIdOfReviewToken(token);
+    const invalid = new NotFoundException("This review link is not valid any more. Ask the field agent for a new one.");
+    if (!id || !Types.ObjectId.isValid(id)) throw invalid;
+    const lead = await this.leads.findOne({ _id: new Types.ObjectId(id) }).lean<LeadRecord>();
+    if (!lead || !lead.review) throw invalid;
+    return lead;
+  }
+
+  /** Public: what the review page shows the customer. The signed link is the only key. */
+  async publicReviewView(token: string) {
+    const lead = await this.leadOfReviewToken(token);
+    const review = lead.review as LeadReview;
+    return {
+      shopName: lead.name,
+      agentName: review.requestedByName,
+      visitedAt: review.visitedAt ?? review.requestedAt,
+      done: Boolean(review.rating),
+      rating: review.rating ?? null,
+      comment: review.comment ?? "",
+    };
+  }
+
+  /** Public: the customer saves their review. It can be given once. */
+  async submitPublicReview(token: string, rating: number, comment?: string) {
+    const lead = await this.leadOfReviewToken(token);
+    const review = await this.saveReview(lead, rating, comment, false);
+    return { shopName: lead.name, agentName: review.requestedByName, done: true, rating, comment: review.comment };
+  }
+
+  /** The lead whose visit this customer (by the phone they signed in with) was asked to review. Anyone else gets "not found". */
+  async leadToReview(companyId: string, id: string, phone: string | null): Promise<LeadRecord & { review: LeadReview }> {
+    const lead = await this.leads.findOne(this.one(companyId, id)).lean<LeadRecord>();
+    if (!lead?.review || !phone || lead.review.phone !== phone) throw new NotFoundException("Visit not found");
+    return lead as LeadRecord & { review: LeadReview };
+  }
+
+  assertNotReviewed(lead: LeadRecord): void {
+    if (lead.review?.rating) throw new BadRequestException("You have already reviewed this visit. Thank you.");
+  }
+
+  /**
+   * Saves the customer's review, once, and tells the agent. It is also accepted after the agent completed the
+   * lead: where the review is optional the customer may well answer later.
+   */
+  async saveReview(lead: LeadRecord, rating: number, comment: string | undefined, otpVerified: boolean): Promise<LeadReview> {
+    this.assertNotReviewed(lead);
+    const current = lead.review as LeadReview;
+    const review: LeadReview = { ...current, rating, comment: comment?.trim() ?? "", reviewedAt: new Date().toISOString(), otpVerified };
+    // Only while it is still unreviewed, so two taps cannot overwrite each other.
+    const row = await this.leads
+      .findOneAndUpdate({ _id: lead._id, "review.rating": null }, { $set: { review } }, { new: true })
+      .lean<LeadRecord>();
+    if (!row) throw new BadRequestException("You have already reviewed this visit. Thank you.");
+    // The agent hears about it at once.
+    if (this.notifications && current.requestedById)
+      await this.notifications.notify({
+        companyId: lead.companyId,
+        userId: current.requestedById,
+        event: "lead_reviewed",
+        title: "Customer reviewed your visit",
+        body: `${lead.name} · ${rating} star${rating === 1 ? "" : "s"}.${row.completion ? "" : " You can complete the lead now."}`,
+        entity: "lead",
+        entityId: String(lead._id),
+      });
+    return review;
   }
 
   async decide(

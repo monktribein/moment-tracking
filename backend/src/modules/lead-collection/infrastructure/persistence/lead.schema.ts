@@ -98,6 +98,10 @@ export const LeadSchema = new Schema(
     lastUpdatedByRole: { type: String, default: "" },
     // The field agent's proof that the work is done (LeadCompletion): who, when, where, photos. Null until then.
     completion: { type: SchemaTypes.Mixed, default: null },
+    // The customer's review of the visit (LeadReview): asked for by the agent, given by the customer on a link. Null until asked.
+    review: { type: SchemaTypes.Mixed, default: null },
+    // The agent's latest visit to the shop (LeadVisit): when they checked in and out, and where. Null until the first check-in.
+    visit: { type: SchemaTypes.Mixed, default: null },
 
     // Document Checklist & Verification
     documentChecklist: { type: SchemaTypes.Mixed, default: null },

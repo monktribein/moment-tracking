@@ -7,7 +7,7 @@ import { AuditService } from "../../audit/application/audit.service";
 import { ECO_TOKEN_SCOPE, type EcoTokenPayload, type Principal } from "../domain/principal";
 import { inactiveReason, RbacService, type UserRow } from "./rbac.service";
 import { MobileOtpService } from "./mobile-otp.service";
-import { tenDigits } from "../../notifications/application/whatsapp.service";
+import { tenDigits, WhatsAppService } from "../../notifications/application/whatsapp.service";
 import { industryOf, type Industry } from "../../platform/domain/company-modules";
 import { domainProblem, normalizeDomain } from "../../platform/domain/company-domain";
 import { activeAdminCompanyId } from "../../super-admin/domain/super-admin.constants";
@@ -37,6 +37,7 @@ export class EcoAuthService {
     private readonly config: ConfigService,
     private readonly audit: AuditService,
     private readonly otp: MobileOtpService,
+    private readonly whatsapp: WhatsAppService,
   ) {}
 
   private get rounds(): number {
@@ -46,6 +47,12 @@ export class EcoAuthService {
   /** Session lifetime: ECO_JWT_EXPIRES_IN (default 8h). After it the token is refused and the user signs in again. */
   get expiresIn(): string {
     return process.env.ECO_JWT_EXPIRES_IN || "8h";
+  }
+
+  /** Extra parts of an app this server can do for this person right now. An app hides what is not listed. */
+  private features(p: Principal): string[] {
+    // The customer confirms the review of a field agent's visit with an OTP, so WhatsApp has to deliver.
+    return p.role === "customer" && p.modules.includes("field_tracking") && this.whatsapp.delivers ? ["visit_reviews"] : [];
   }
 
   profile(p: Principal, company?: EcoCompany | null) {
@@ -59,11 +66,13 @@ export class EcoAuthService {
       roleName: p.roleName ?? p.role,
       permissions: p.permissions,
       modules: p.modules,
+      features: this.features(p),
       industry: p.industry,
       companyId: p.companyId,
       company: company ?? null,
       employeeId: p.employeeId,
       distributorId: p.distributorId,
+      partnerType: p.partnerType ?? null,
       customerId: p.customerId,
     };
   }

@@ -122,6 +122,13 @@ export class ComplaintsController {
     return ok(await this.customers.saveFeedback(actor, id, dto));
   }
 
+  /** Who a complaint can be assigned to (support staff, and distributors and dealers for their own customers). Before ":id", or it is taken for one. */
+  @Get("engineers")
+  @Permissions("complaints.assign")
+  async engineers(@Actor() actor: Principal) {
+    return ok(await this.customers.engineers(actor));
+  }
+
   /** The complaint with its full timeline. */
   @Get(":id")
   @Permissions("complaints.view")

@@ -14,6 +14,11 @@ export const WHATSAPP_EVENTS = [
   "complaint_closed",
   // Variables: customer name, complaint number, rating link.
   "complaint_rating_request",
+  // Variables: shop owner's name, field agent's name, review link.
+  "lead_review_request",
+  // One-time codes for a field agent's visit: the customer tells it to the agent / types it in the customer app.
+  "lead_visit_otp",
+  "lead_review_otp",
   "engineer_assigned",
   "service_otp",
   "registration_otp",
@@ -38,6 +43,8 @@ export const IN_APP_EVENTS = [
   "lead_assigned",
   "lead_reassigned",
   "lead_completed",
+  // The customer reviewed the field agent's visit.
+  "lead_reviewed",
   "leave_approved",
   "leave_rejected",
   "admin_announcement",

@@ -157,6 +157,8 @@ export const leadsLeads = leadsSchema.table("leads", {
   "version": doublePrecision("version"), // model: __v
   "companyId": text("company_id"), // model: companyId
   "completion": jsonb("completion"), // model: completion
+  "review": jsonb("review"), // model: review
+  "visit": jsonb("visit"), // model: visit
   _nulls: text("_nulls").array(),
   _extra: jsonb("_extra"),
 });
@@ -268,6 +270,7 @@ export const leadsComplaintAssignments = leadsSchema.table("complaint_assignment
   "reason": text("reason"), // model: reason
   "createdAt": timestamp("created_at", { withTimezone: true, mode: "date" }), // model: createdAt
   "updatedAt": timestamp("updated_at", { withTimezone: true, mode: "date" }), // model: updatedAt
+  "note": text("note"), // model: note
   _nulls: text("_nulls").array(),
   _extra: jsonb("_extra"),
 });
@@ -1185,6 +1188,27 @@ export const leadsShipments = leadsSchema.table("shipments", {
   "cancelledBy": text("cancelled_by"), // model: cancelledBy
   "cancelReason": text("cancel_reason"), // model: cancelReason
   "createdBy": text("created_by"), // model: createdBy
+  "createdAt": timestamp("created_at", { withTimezone: true, mode: "date" }), // model: createdAt
+  "updatedAt": timestamp("updated_at", { withTimezone: true, mode: "date" }), // model: updatedAt
+  _nulls: text("_nulls").array(),
+  _extra: jsonb("_extra"),
+});
+
+/** leads.lead_otps */
+export const leadsLeadOtps = leadsSchema.table("lead_otps", {
+  id: text("id").primaryKey(), // model: _id
+  "companyId": text("company_id"), // model: companyId
+  "leadId": text("lead_id"), // model: leadId
+  "purpose": text("purpose"), // model: purpose
+  "mobile": text("mobile"), // model: mobile
+  "requestedBy": text("requested_by"), // model: requestedBy
+  "otpHash": text("otp_hash"), // model: otpHash
+  "expiresAt": timestamp("expires_at", { withTimezone: true, mode: "date" }), // model: expiresAt
+  "attempts": doublePrecision("attempts"), // model: attempts
+  "maxAttempts": doublePrecision("max_attempts"), // model: maxAttempts
+  "verifiedAt": timestamp("verified_at", { withTimezone: true, mode: "date" }), // model: verifiedAt
+  "invalidatedAt": timestamp("invalidated_at", { withTimezone: true, mode: "date" }), // model: invalidatedAt
+  "deliveryStatus": text("delivery_status"), // model: deliveryStatus
   "createdAt": timestamp("created_at", { withTimezone: true, mode: "date" }), // model: createdAt
   "updatedAt": timestamp("updated_at", { withTimezone: true, mode: "date" }), // model: updatedAt
   _nulls: text("_nulls").array(),

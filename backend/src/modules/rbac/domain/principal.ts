@@ -20,6 +20,8 @@ export interface Principal {
   industry: Industry;
   employeeId: string | null;
   distributorId: string | null;
+  /** What the distributor login is: "distributor" or "dealer" (both have the role distributor). Null for everyone else. */
+  partnerType?: string | null;
   customerId: string | null;
   ip?: string;
 }

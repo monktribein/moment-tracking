@@ -18,7 +18,7 @@ import { LeadsService } from "../application/leads.service";
 import { LeadUsersService } from "../application/lead-users.service";
 import type { AuthenticatedLeadUser } from "../domain/lead-collection.types";
 import { CurrentLeadAgent } from "./decorators/current-lead-agent.decorator";
-import { AssignLeadDto, CompleteLeadDto, LeadQueryDto, SaveLeadDto } from "./dtos/lead.dto";
+import { AssignLeadDto, CompleteLeadDto, LeadOtpDto, LeadQueryDto, LeadVisitDto, SaveLeadDto } from "./dtos/lead.dto";
 import { LeadAgentGuard } from "./guards/lead-agent.guard";
 
 @ApiTags("Lead Collection")
@@ -138,6 +138,47 @@ export class LeadAgentController {
         { scope: this.scope(agent), district: agent.district },
       ),
     };
+  }
+
+  /** Field agents: send the customer (the phone on the lead) the link to review the visit. */
+  @Post(":id/review-request")
+  @HttpCode(200)
+  async requestReview(@CurrentLeadAgent() agent: AuthenticatedLeadUser, @Param("id") id: string) {
+    return { success: true, data: await this.leads.requestReview(agent.companyId, id, this.scope(agent), agent) };
+  }
+
+  /** Field agents: arrive at the shop. Starts a visit (the agent's position is saved). */
+  @Post(":id/check-in")
+  @HttpCode(200)
+  async visitCheckIn(@CurrentLeadAgent() agent: AuthenticatedLeadUser, @Param("id") id: string, @Body() dto: LeadVisitDto) {
+    return { success: true, data: await this.leads.visitCheckIn(agent.companyId, id, dto, this.scope(agent), agent) };
+  }
+
+  /** Field agents: leave the shop again. Ends the open visit. */
+  @Post(":id/check-out")
+  @HttpCode(200)
+  async visitCheckOut(@CurrentLeadAgent() agent: AuthenticatedLeadUser, @Param("id") id: string, @Body() dto: LeadVisitDto) {
+    return { success: true, data: await this.leads.visitCheckOut(agent.companyId, id, dto, this.scope(agent), agent) };
+  }
+
+  /** Field agents: send the customer (the phone on the lead) an OTP, which they tell the agent. It is never in the response. */
+  @Post(":id/send-otp")
+  @HttpCode(200)
+  async sendOtp(@CurrentLeadAgent() agent: AuthenticatedLeadUser, @Param("id") id: string) {
+    return { success: true, data: await this.leads.sendVisitOtp(agent.companyId, id, this.scope(agent), agent) };
+  }
+
+  /** Field agents: the OTP the customer told them. A wrong one is a 400; five wrong ones lock the code. */
+  @Post(":id/verify-otp")
+  @HttpCode(200)
+  async verifyOtp(@CurrentLeadAgent() agent: AuthenticatedLeadUser, @Param("id") id: string, @Body() dto: LeadOtpDto) {
+    return { success: true, data: await this.leads.verifyVisitOtp(agent.companyId, id, dto.otp, this.scope(agent), agent) };
+  }
+
+  /** Field agents: has the customer reviewed yet? */
+  @Get(":id/review-status")
+  async reviewStatus(@CurrentLeadAgent() agent: AuthenticatedLeadUser, @Param("id") id: string) {
+    return { success: true, data: await this.leads.reviewStatus(agent.companyId, id, this.scope(agent), agent) };
   }
 
   /** Field agents: finish an own or assigned lead with a GPS position and photos, after updating it. */

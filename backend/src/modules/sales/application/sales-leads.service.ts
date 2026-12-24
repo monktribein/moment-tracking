@@ -5,6 +5,7 @@ import { AuditService } from "../../audit/application/audit.service";
 import { WhatsAppService } from "../../notifications/application/whatsapp.service";
 import { enabledModules, moduleDisabled } from "../../platform/domain/company-modules";
 import { can, type Principal } from "../../rbac/domain/principal";
+import { NON_STAFF_ROLES } from "../../rbac/domain/rbac.constants";
 import { AccountService, NEW_ID } from "../../users-employees/application/account.service";
 import type { AssignSalesLeadDto, CreateSalesLeadDto, LeadServiceRequestDto, SalesLeadQueryDto, UpdateSalesLeadStatusDto } from "../presentation/sales.dto";
 
@@ -259,6 +260,8 @@ export class SalesLeadsService {
 
   /** Raises an open Service complaint from a lead so the Support Manager can assign a Field Service Engineer. */
   async raiseServiceComplaint(actor: Principal, id: string, dto: LeadServiceRequestDto) {
+    // Distributors and dealers may assign engineers, but the company's sales leads are not theirs to open.
+    if (NON_STAFF_ROLES.includes(actor.role)) throw new ForbiddenException("Not allowed");
     const company = await this.sql.one<{ disabledModules: string[] | null; industry: string | null }>(`SELECT disabled_modules, industry FROM leads.companies WHERE id = $1`, [actor.companyId]);
     if (!enabledModules(company?.disabledModules, company?.industry).includes("service")) throw moduleDisabled("service");
 

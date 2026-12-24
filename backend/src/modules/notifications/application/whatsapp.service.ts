@@ -52,6 +52,11 @@ export class WhatsAppService {
     return this.provider.name;
   }
 
+  /** Whether messages reach people. The "log" provider sends nothing; it counts only where a developer reads the codes from the log. */
+  get delivers(): boolean {
+    return this.provider.name !== "log" || (process.env.WHATSAPP_LOG_OTP === "true" && process.env.NODE_ENV !== "production");
+  }
+
   private templateFor(event: string): string {
     return process.env[`WHATSAPP_TEMPLATE_${event.toUpperCase()}`] || event;
   }

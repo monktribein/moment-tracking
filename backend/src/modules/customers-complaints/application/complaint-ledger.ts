@@ -65,7 +65,7 @@ export async function complaintDetail(db: Db, companyId: string, id: string) {
             c.category, c.description, c.photos, c.warranty_proof_key, c.service_address, c.contact, c.status, c.reopen_count, c.resolved_at, c.closed_at, c.feedback_rating, c.feedback_comment, c.feedback_at, c.created_at, c.updated_at,
             c.distributor_id, d.firm_name AS distributor_name, coalesce(d.partner_type, 'distributor') AS distributor_type,
             (SELECT o.expires_at FROM leads.otp_verifications o WHERE o.complaint_id = c.id AND o.verified_at IS NULL AND o.invalidated_at IS NULL AND o.delivery_status IN ('sent', 'delivered') AND o.expires_at > now() AND o.attempts < o.max_attempts) AS otp_expires_at,
-            a.engineer_id, en.name AS engineer_name, en.mobile AS engineer_mobile
+            a.engineer_id, en.name AS engineer_name, en.mobile AS engineer_mobile, a.scheduled_date, a.note AS assignment_note
        FROM leads.complaints c JOIN leads.customers cu ON cu.id = c.customer_id JOIN leads.customer_products cp ON cp.id = c.customer_product_id
        LEFT JOIN leads.distributors d ON d.id = c.distributor_id
        LEFT JOIN leads.complaint_assignments a ON a.complaint_id = c.id AND a.is_current LEFT JOIN leads.employees en ON en.id = a.engineer_id
@@ -75,7 +75,7 @@ export async function complaintDetail(db: Db, companyId: string, id: string) {
   if (!header) throw new NotFoundException("Complaint not found");
   const [statusLogs, assignments, visits, reports] = await Promise.all([
     db.all<any>(`SELECT l.id, l.from_status, l.to_status, l.reason, l.at, l.actor_id, u.name AS actor_name FROM leads.complaint_status_logs l LEFT JOIN leads.lead_users u ON u.id = l.actor_id WHERE l.complaint_id = $1`, [id]),
-    db.all<any>(`SELECT a.id, a.assigned_at, a.unassigned_at, a.is_current, a.reason, a.scheduled_date, e.name AS engineer_name FROM leads.complaint_assignments a JOIN leads.employees e ON e.id = a.engineer_id WHERE a.complaint_id = $1`, [id]),
+    db.all<any>(`SELECT a.id, a.assigned_at, a.unassigned_at, a.is_current, a.reason, a.note, a.scheduled_date, e.name AS engineer_name FROM leads.complaint_assignments a JOIN leads.employees e ON e.id = a.engineer_id WHERE a.complaint_id = $1`, [id]),
     db.all<any>(`SELECT v.id, v.status, v.scheduled_date, v.checkin_at, v.checkin_lat, v.checkin_lng, v.checkin_accuracy, e.name AS engineer_name FROM leads.service_visits v JOIN leads.employees e ON e.id = v.engineer_id WHERE v.complaint_id = $1`, [id]),
     db.all<any>(`SELECT r.id, r.diagnosis, r.action_taken, r.notes, r.photos, r.further_action, r.submitted_at, e.name AS engineer_name FROM leads.service_reports r JOIN leads.employees e ON e.id = r.engineer_id WHERE r.complaint_id = $1`, [id]),
   ]);
