@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:vyapar_setu/data.dart';
 import 'package:vyapar_setu/main.dart';
+import 'package:vyapar_setu/screens/orders.dart';
 import 'package:vyapar_setu/ui.dart';
 
 class MemoryVault implements TokenVault {
@@ -25,12 +26,18 @@ const orders = {
   'o3': ('processed', 'verified', 'verified'),
   'o4': ('rejected', 'pending', null),
   'o5': ('submitted', 'pending', null),
+  'o6': ('processed', 'verified', 'verified'),
+  'o7': ('approved', 'verified', 'verified'),
 };
+
+/// The shipment in an order's full record. The list never has it.
+const shipments = {'o3': 'dispatched', 'o6': 'delivered', 'o7': 'dispatched'};
 
 Json summary(String id) => {'id': id, 'requestNo': 'PR-$id', 'status': orders[id]!.$1, 'paymentStatus': orders[id]!.$2, 'createdAt': '2026-12-01T10:00:00Z', 'itemCount': 1, 'totalQuantity': 4};
 
 Json record(String id) => {
       ...summary(id),
+      'shipment': shipments[id] == null ? null : {'status': shipments[id], 'shipmentNo': 'SH-$id'},
       'items': [
         {'productSnapshot': {'name': 'Inverter PS1100', 'model': 'PS1100'}, 'quantity': 4}
       ],
@@ -69,6 +76,13 @@ Future<(List<String>, Session)> start(WidgetTester tester, {String role = 'distr
         return reply({'data': {'token': 't1', 'user': user}});
       }
       if (path == '/v1/auth/me') return reply({'data': user});
+      if (path == '/v1/auth/forgot-password') return reply({'data': {'message': 'sent'}});
+      if (path == '/v1/auth/reset-password') {
+        final body = jsonDecode(req.body) as Map;
+        if (body['otp'] != '123456') return reply({'message': 'The code is incorrect.'}, 400);
+        passwords.add('${body['identifier']}:${body['newPassword']}');
+        return reply({'data': {'message': 'done'}});
+      }
       if (path == '/v1/auth/change-password') {
         passwords.add('${(jsonDecode(req.body) as Map)['newPassword']}');
         return reply({'data': {'token': 't2', 'expiresIn': '8h'}});
@@ -128,23 +142,64 @@ void main() {
     expect(session.api.token, isNull);
   });
 
+  testWidgets('forgot password: a code changes the password, then the new one signs in', (tester) async {
+    passwords.clear();
+    final (calls, _) = await start(tester, signedIn: false);
+    await tester.enterText(find.byType(TextField).first, '9000000000');
+    await tester.ensureVisible(find.text('Forgot password?'));
+    await tester.tap(find.text('Forgot password?'));
+    await tester.pumpAndSettle();
+    expect(find.text('9000000000'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'Send code'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(calls, contains('POST /v1/auth/forgot-password'));
+    expect(find.text('Enter the code'), findsOneWidget);
+    Future<void> submit(String code, String password, String again) async {
+      await tester.enterText(find.widgetWithText(TextFormField, '6-digit code'), code);
+      await tester.enterText(find.widgetWithText(TextFormField, 'New password (4 to 6 characters)'), password);
+      await tester.enterText(find.widgetWithText(TextFormField, 'New password again'), again);
+      await tester.ensureVisible(find.widgetWithText(FilledButton, 'Change password'));
+      await tester.tap(find.widgetWithText(FilledButton, 'Change password'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    await submit('12', 'abc', 'abd');
+    expect(find.text('Enter the 6-digit code'), findsOneWidget);
+    expect(find.text('Use 4 to 6 characters'), findsOneWidget);
+    expect(find.text('The two passwords are not the same'), findsOneWidget);
+    await submit('000000', 'abcd', 'abcd');
+    expect(find.text('The code is incorrect.'), findsOneWidget);
+    await submit('123456', 'abcd', 'abcd');
+    await tester.pumpAndSettle();
+    expect(passwords, ['9000000000:abcd']);
+    expect(find.text('Password changed. Sign in with the new password.'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('order tabs are in the asked order and each shows its orders', (tester) async {
-    await start(tester);
+    final (calls, _) = await start(tester);
     await toOrders(tester, 'My Orders');
     final chips = tester.widgetList<ChoiceChip>(find.byType(ChoiceChip)).map((c) => (c.label as Text).data).toList();
     expect(chips, ['All', 'Pending', 'Rejected', 'Delivered', 'Approved', 'Dispatch']);
-    expect(OrderTab.values.map((t) => [for (final id in orders.keys) if (t.holds(summary(id))) id]).toList(), [
-      ['o1', 'o2', 'o3', 'o4', 'o5'],
+    expect(OrderTab.values.map((t) => [for (final id in orders.keys) if (t.holds(record(id))) id]).toList(), [
+      ['o1', 'o2', 'o3', 'o4', 'o5', 'o6', 'o7'],
       ['o1', 'o5'],
       ['o4'],
-      <String>[],
+      ['o6'],
       ['o2'],
-      ['o3'],
+      ['o3', 'o7'],
     ]);
     await tester.ensureVisible(find.widgetWithText(ChoiceChip, 'Delivered'));
     await tester.tap(find.widgetWithText(ChoiceChip, 'Delivered'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('Delivery is not recorded'), findsOneWidget);
+    expect(find.byType(OrderCard), findsOneWidget);
+    expect(find.descendant(of: find.byType(OrderCard), matching: find.text('PR-o6')), findsOneWidget);
+    expect(find.descendant(of: find.byType(OrderCard), matching: find.text('Delivered')), findsOneWidget);
+    // Only orders that may have been sent are read in full, each once.
+    expect(calls.where((c) => c.startsWith('GET /v1/purchase-requests/')).toSet(), {for (final id in ['o2', 'o3', 'o6', 'o7']) 'GET /v1/purchase-requests/$id'});
+    expect(calls.where((c) => c.startsWith('GET /v1/purchase-requests/')).length, 4);
   });
 
   testWidgets('an order shows its products, payment and history', (tester) async {
@@ -166,8 +221,8 @@ void main() {
     expect(Bill.of(record('o4')), isNull);
     expect(Bill.of(record('o5'))!.state, PayState.due);
     await tab(tester, 'Payments');
-    expect(find.text('₹2,000'), findsOneWidget); // paid: o2 + o3
-    expect(find.text('2 orders'), findsOneWidget);
+    expect(find.text('₹4,000'), findsOneWidget); // paid: o2 + o3 + o6 + o7
+    expect(find.text('4 orders'), findsOneWidget);
     await tester.tap(find.widgetWithText(ChoiceChip, 'Due'));
     await tester.pumpAndSettle();
     expect(find.text('PR-o5'), findsOneWidget);
@@ -222,9 +277,9 @@ void main() {
 }
 
 void homeTests() {
-  testWidgets('home shows payment, approved and done, the products and the orders', (tester) async {
+  testWidgets('home shows payment, approved and delivered, the products and the orders', (tester) async {
     await start(tester);
-    for (final label in ['Payment', 'Approved', 'Done']) {
+    for (final label in ['Payment', 'Approved', 'Delivered']) {
       expect(find.text(label), findsWidgets);
     }
     expect(find.text('Products'), findsOneWidget);

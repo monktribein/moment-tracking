@@ -69,6 +69,10 @@ class Lead {
 
   /// The field agent who last updated the lead; empty before any update.
   final String updatedByAgentId;
+
+  /// The field agent the lead was given to; empty when it is with nobody.
+  final String assignedAgentId;
+  final String assignedAgentName;
   final LeadCompletion? completion;
 
   /// The last check-in and check-out at the shop, by whichever agent.
@@ -94,6 +98,8 @@ class Lead {
     this.agentNotes = '',
     this.capturedById = '',
     this.updatedByAgentId = '',
+    this.assignedAgentId = '',
+    this.assignedAgentName = '',
     this.completion,
     this.visit,
     this.review,
@@ -120,6 +126,8 @@ class Lead {
       updatedByAgentId: json['fieldVerified'] == true
           ? json['fieldVerifiedById']?.toString() ?? ''
           : '',
+      assignedAgentId: json['assignedAgentId']?.toString() ?? '',
+      assignedAgentName: json['assignedAgentName']?.toString() ?? '',
       completion: json['completion'] is Map<String, dynamic>
           ? LeadCompletion.fromJson(json['completion'] as Map<String, dynamic>)
           : null,

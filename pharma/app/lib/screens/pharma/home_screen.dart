@@ -53,16 +53,32 @@ class PharmaHomeScreen extends ConsumerWidget {
     // The platform owner sells each module separately; the server refuses the rest anyway.
     bool on(String module) => user.hasModule(module);
     final hr = on(PharmaModule.hr);
+    final desk = deskFor(user).where((p) => p.key != 'payroll-rules').toList();
+    final doctors = on(PharmaModule.doctors) && user.can('doctors.view');
     final anyPharma = [PharmaModule.doctors, PharmaModule.trade, PharmaModule.products, PharmaModule.visits, PharmaModule.dcr, PharmaModule.tourPlans].any(on);
     final canRecord = on(PharmaModule.visits) && user.can('pharma_visits.record') && user.employeeId != null;
     final approver = (on(PharmaModule.dcr) && user.can('dcr.approve')) || (on(PharmaModule.tourPlans) && user.can('tour_plans.approve'));
 
     Future<Map<String, dynamic>> load() async {
       final out = <String, dynamic>{};
-      if (hr) out['today'] = await api.get('/v1/attendance/today');
-      if (anyPharma) out['dash'] = await pharma.dashboard();
-      final notes = await api.page('/v1/notifications', query: {'limit': 1});
-      out['unread'] = notes.extra['unread'] ?? 0;
+      Object? failed;
+      // One part the server refuses must not hide the rest.
+      Future<void> part(String key, Future<dynamic> Function() get) async {
+        try {
+          out[key] = await get();
+        } catch (e) {
+          if (e is ApiException && e.offline) rethrow;
+          failed = e;
+        }
+      }
+
+      await Future.wait([
+        if (hr) part('today', () => api.get('/v1/attendance/today')),
+        if (anyPharma) part('dash', pharma.dashboard),
+        if (hr && user.role == 'hr') part('hr', () => api.get('/v1/dashboard/hr')),
+        part('unread', () async => (await api.page('/v1/notifications', query: {'limit': 1})).extra['unread'] ?? 0),
+      ]);
+      if (out.isEmpty && failed != null) throw failed!;
       return out;
     }
 
@@ -94,17 +110,38 @@ class PharmaHomeScreen extends ConsumerWidget {
                 padding: const EdgeInsets.all(14),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                   if (hr) _TodayCard(today: today, tracker: ref.read(routeTrackerProvider), onTap: () => context.push('/attendance-page')),
-                  if (on(PharmaModule.visits))
-                    GridView.count(crossAxisCount: 2, shrinkWrap: true, physics: const NeverScrollableScrollPhysics(), childAspectRatio: 1.8, mainAxisSpacing: 4, crossAxisSpacing: 8, children: [
+                  if (on(PharmaModule.visits) && user.can('pharma_visits.view'))
+                    DeskStats([
                       StatTile(label: 'Doctor calls today', value: '${visits['doctor'] ?? 0}', icon: Icons.medical_services_outlined, color: EcoColors.blue, onTap: () => context.go('/visits')),
                       StatTile(label: 'Chemist calls today', value: '${visits['chemist'] ?? 0}', icon: Icons.local_pharmacy_outlined, color: EcoColors.green, onTap: () => context.go('/visits')),
-                      if (on(PharmaModule.doctors)) StatTile(label: 'Doctor coverage', value: coverage['percent'] != null ? '${coverage['percent']}%' : '—', icon: Icons.pie_chart_outline, color: EcoColors.violet),
+                      if (doctors) StatTile(label: 'Doctor coverage', value: coverage['percent'] != null ? '${coverage['percent']}%' : '—', icon: Icons.pie_chart_outline, color: EcoColors.violet),
                       if (approver) StatTile(label: 'To approve', value: '$pending', icon: Icons.task_alt, color: EcoColors.orange, onTap: () => context.push('/approvals')),
                     ]),
-                  const SizedBox(height: 6),
+                  if (desk.isNotEmpty) ...[
+                    SectionTitle('Work', action: desk.length > 6 ? TextButton(onPressed: () => context.go('/work'), child: const Text('View all')) : null),
+                    GridView.count(
+                      crossAxisCount: 3,
+                      shrinkWrap: true,
+                      padding: EdgeInsets.zero,
+                      physics: const NeverScrollableScrollPhysics(),
+                      mainAxisSpacing: 10,
+                      crossAxisSpacing: 10,
+                      childAspectRatio: 0.95,
+                      children: [for (final p in desk.take(6)) IconTile(icon: p.icon, label: p.label, color: p.color, onTap: () => context.push('/desk/${p.key}').then((_) => reload()))],
+                    ),
+                    const SizedBox(height: 12),
+                  ],
+                  if (dash['trend'] is List && user.can('pharma_visits.view'))
+                    DeskPanel(
+                      title: approver ? 'Team visits, last 14 days' : 'My visits, last 14 days',
+                      child: DeskBars(rows: [for (final r in dash['trend'] as List) r as Map], series: const [(key: 'visits', label: 'Visits', color: EcoColors.blueBright)]),
+                    ),
+                  if (d['hr'] is Map) HrBoard(Map<String, dynamic>.from(d['hr'] as Map)),
+                  SectionTitle(desk.isEmpty ? 'Quick actions' : 'My own'),
                   GridView.count(
                     crossAxisCount: 3,
                     shrinkWrap: true,
+                    padding: EdgeInsets.zero,
                     physics: const NeverScrollableScrollPhysics(),
                     mainAxisSpacing: 10,
                     crossAxisSpacing: 10,
@@ -120,12 +157,12 @@ class PharmaHomeScreen extends ConsumerWidget {
                             reload();
                           },
                         ),
-                      if (on(PharmaModule.doctors)) IconTile(icon: Icons.medical_services_rounded, label: 'Doctors', color: EcoColors.blue, onTap: () => context.go('/doctors')),
+                      if (doctors) IconTile(icon: Icons.medical_services_rounded, label: 'Doctors', color: EcoColors.blue, onTap: () => context.push('/doctors-page')),
                       if (on(PharmaModule.trade)) ...[
-                        IconTile(icon: Icons.local_pharmacy_rounded, label: 'Chemists', color: EcoColors.teal, onTap: () => context.push('/chemists')),
-                        IconTile(icon: Icons.warehouse_rounded, label: 'Stockists', color: EcoColors.violet, onTap: () => context.push('/stockists')),
+                        if (user.can('chemists.view')) IconTile(icon: Icons.local_pharmacy_rounded, label: 'Chemists', color: EcoColors.teal, onTap: () => context.push('/chemists')),
+                        if (user.can('stockists.view')) IconTile(icon: Icons.warehouse_rounded, label: 'Stockists', color: EcoColors.violet, onTap: () => context.push('/stockists')),
                       ],
-                      if (on(PharmaModule.visits)) IconTile(icon: Icons.location_on_rounded, label: 'My Visits', color: EcoColors.blueBright, onTap: () => context.go('/visits')),
+                      if (on(PharmaModule.visits) && user.can('pharma_visits.view')) IconTile(icon: Icons.location_on_rounded, label: 'My Visits', color: EcoColors.blueBright, onTap: () => context.go('/visits')),
                       if (on(PharmaModule.dcr) && user.can('dcr.submit') && user.employeeId != null) IconTile(icon: Icons.fact_check_rounded, label: 'Daily Report', color: EcoColors.orange, onTap: () => context.go('/dcr')),
                       if (on(PharmaModule.tourPlans) && user.can('tour_plans.submit') && user.employeeId != null)
                         IconTile(icon: Icons.calendar_month_rounded, label: 'Tour Plan', color: EcoColors.violet, onTap: () => context.push('/tour-plan')),
@@ -134,6 +171,7 @@ class PharmaHomeScreen extends ConsumerWidget {
                         IconTile(icon: Icons.event_available_rounded, label: 'Attendance', color: EcoColors.blue, onTap: () => context.push('/attendance-page')),
                         IconTile(icon: Icons.account_balance_wallet_rounded, label: 'Expenses', color: EcoColors.violet, onTap: () => context.push('/expenses')),
                         IconTile(icon: Icons.beach_access_rounded, label: 'Leave', color: EcoColors.orange, onTap: () => context.push('/leaves')),
+                        IconTile(icon: Icons.receipt_long_rounded, label: 'Payslips', color: EcoColors.teal, onTap: () => context.push('/payslips')),
                       ],
                       IconTile(icon: Icons.notifications_rounded, label: 'Notifications', color: EcoColors.red, badge: unread, onTap: () => context.push('/alerts')),
                     ],

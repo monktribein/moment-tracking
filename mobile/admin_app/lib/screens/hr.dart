@@ -16,7 +16,7 @@ String _join(List<Object?> parts) => parts.where((p) => p != null && '$p'.isNotE
 
 List<String> employeeRoles(bool pharma) => pharma
     ? ['admin', 'nsm', 'zsm', 'rsm', 'asm', 'mr', 'hr']
-    : ['admin', 'sales_manager', 'tele_sales', 'field_sales', 'support_manager', 'field_support', 'hr'];
+    : ['admin', 'sales_manager', 'tele_sales', 'field_sales', 'support_manager', 'field_support', 'logistics', 'hr'];
 
 const _weekdays = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
 
@@ -34,7 +34,8 @@ List<Field> _employeeFields(bool pharma) => [
       const Field('address', 'Address', type: FieldType.multiline),
     ];
 
-Resource employeesResource({bool pharma = false}) => Resource(
+/// [canAdd]: the menu's list has the add button; the Team tab is a plain list.
+Resource employeesResource({bool pharma = false, bool canAdd = false}) => Resource(
       title: 'Employees',
       path: '/v1/employees',
       icon: Icons.badge_outlined,
@@ -42,6 +43,13 @@ Resource employeesResource({bool pharma = false}) => Resource(
       subtitle: (r) => _join([words(r['role']), r['mobile'], r['employeeCode']]),
       status: (r) => r['isActive'] == false ? 'inactive' : 'active',
       trailing: (r) => _s(r, 'department'),
+      createLabel: 'Add employee',
+      createFields: [
+        ..._employeeFields(pharma),
+        const Field('employeeCode', 'Employee code'),
+        const Field('password', 'Password', type: FieldType.password, help: '4 to 6 characters. Leave empty for a temporary password'),
+      ],
+      create: canAdd ? (api, v) => api.post('/v1/employees', body: v) : null,
       detail: (api, r) => api.getMap('/v1/employees/${r['id']}'),
       actions: [
         RecordAction('Edit', Icons.edit_outlined, (api, r, v) => api.patch('/v1/employees/${r['id']}', v), fields: _employeeFields(pharma), row: (r) => {...r, 'roleCode': r['role']}),

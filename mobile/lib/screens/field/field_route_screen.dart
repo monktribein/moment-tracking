@@ -10,7 +10,14 @@ import '../../theme/app_theme.dart';
 
 /// The agent's own route for a day: the path on a map, where they stopped, and the day's numbers.
 class FieldRouteScreen extends StatefulWidget {
-  const FieldRouteScreen({super.key, this.today});
+  const FieldRouteScreen({super.key, this.today, this.day, this.load, this.title = 'My route'});
+
+  /// The day to show first; today when left out.
+  final DateTime? day;
+
+  /// Another person's route, for supervisors; the signed-in agent's own when left out.
+  final Future<RouteDay> Function(String date)? load;
+  final String title;
 
   /// The day to open first. Tests set it; the app uses the phone's date.
   final DateTime? today;
@@ -21,7 +28,7 @@ class FieldRouteScreen extends StatefulWidget {
 
 class _FieldRouteScreenState extends State<FieldRouteScreen> {
   late final DateTime _today = DateUtils.dateOnly(widget.today ?? DateTime.now());
-  late DateTime _day = _today;
+  late DateTime _day = widget.day == null ? _today : DateUtils.dateOnly(widget.day!);
   RouteDay? _data;
   String? _error;
   bool _loading = true;
@@ -43,7 +50,7 @@ class _FieldRouteScreenState extends State<FieldRouteScreen> {
       _error = null;
     });
     try {
-      final data = await context.read<ApiService>().fieldRouteDay(_dayText);
+      final data = await (widget.load ?? context.read<ApiService>().fieldRouteDay)(_dayText);
       if (!mounted || mine != _request) return;
       setState(() => _data = data);
     } catch (e) {
@@ -84,7 +91,7 @@ class _FieldRouteScreenState extends State<FieldRouteScreen> {
   Widget build(BuildContext context) {
     final data = _data;
     return Scaffold(
-      appBar: AppBar(title: const Text('My route')),
+      appBar: AppBar(title: Text(widget.title)),
       body: Column(children: [
         Container(
           color: Colors.white,
@@ -116,7 +123,7 @@ class _FieldRouteScreenState extends State<FieldRouteScreen> {
               : _error != null
                   ? _Notice(icon: Icons.cloud_off, text: _error!, action: TextButton(onPressed: _load, child: const Text('Try again')))
                   : data == null || data.isEmpty
-                      ? _Notice(icon: Icons.route_outlined, text: _day == _today ? 'No route recorded yet today.\nCheck in to start recording your route.' : 'No route was recorded on this day.')
+                      ? _Notice(icon: Icons.route_outlined, text: _day == _today && widget.load == null ? 'No route recorded yet today.\nCheck in to start recording your route.' : 'No route was recorded on this day.')
                       : _body(data),
         ),
       ]),

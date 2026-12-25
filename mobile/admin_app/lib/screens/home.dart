@@ -80,7 +80,7 @@ class HomeScreen extends StatelessWidget {
                 child: Row(mainAxisSize: MainAxisSize.min, children: [
                   Icon(i.$1, size: 15, color: i.$4),
                   const SizedBox(width: 5),
-                  Text('${i.$3} ${i.$2}${i.$3 == 1 ? '' : 's'}', style: TextStyle(color: i.$4, fontWeight: FontWeight.w700, fontSize: 12.5)),
+                  Text('${i.$3} ${i.$3 == 1 ? i.$2 : i.$2.replaceFirstMapped(RegExp(r'^\w+'), (m) => '${m[0]}s')}', style: TextStyle(color: i.$4, fontWeight: FontWeight.w700, fontSize: 12.5)),
                 ]),
               ),
           ]),

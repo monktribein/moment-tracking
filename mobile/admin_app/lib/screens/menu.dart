@@ -7,11 +7,14 @@ import '../ui/resource.dart';
 import '../ui/widgets.dart';
 import 'business.dart';
 import 'field.dart';
+import 'field_reports.dart';
 import 'hr.dart';
 import 'maps.dart';
+import 'orders_summary.dart';
 import 'performance.dart';
 import 'pharma.dart';
 import 'platform.dart';
+import 'roles.dart';
 import 'structure.dart';
 import 'system.dart';
 
@@ -52,8 +55,12 @@ List<MenuGroup> adminMenu(Session s) {
   return [
     if (s.has('field_tracking'))
       MenuGroup('Field tracking', [
+        _res(() => leadsResource(canAdd: true)),
         _res(fieldStaffResource),
+        const MenuItem('Attendance', Icons.event_available_outlined, AppColors.green, FieldAttendanceScreen.new),
         const MenuItem('Live map', Icons.location_on_outlined, AppColors.red, fieldLiveScreen),
+        const MenuItem('Field reports', Icons.insert_chart_outlined, AppColors.violet, FieldReportsScreen.new),
+        const MenuItem('Regions', Icons.map_outlined, AppColors.blue, RegionsScreen.new),
       ]),
     if (pharma && (s.has('pharma_visits') || s.has('pharma_dcr') || s.has('pharma_tour_plans')))
       MenuGroup('Field work', [
@@ -79,6 +86,7 @@ List<MenuGroup> adminMenu(Session s) {
       ]),
     if (s.has('orders'))
       MenuGroup('Orders & payments', [
+        const MenuItem('Orders summary', Icons.pie_chart_outline, AppColors.blue, OrdersSummaryScreen.new),
         _res(purchasesResource, 'Orders'),
         _res(shipmentsResource),
         _res(awaitingShipmentResource, 'Awaiting shipment'),
@@ -90,12 +98,16 @@ List<MenuGroup> adminMenu(Session s) {
       MenuGroup('Service', [
         _res(complaintsResource),
         _res(customersResource),
+        _res(warrantyResource),
       ]),
     MenuGroup('Team', [
-      _res(() => employeesResource(pharma: pharma)),
+      _res(() => employeesResource(pharma: pharma, canAdd: true)),
       if (s.has('hr')) ...[
+        _res(hrAttendanceResource),
         const MenuItem('Live staff', Icons.my_location, AppColors.red, _hrLive),
         const MenuItem('Weekly performance', Icons.trending_up, AppColors.green, PerformanceScreen.new),
+        _res(leavesResource),
+        _res(holidaysResource),
         _res(expensesResource),
         _res(payrollResource),
         const MenuItem('Payroll rules', Icons.tune, AppColors.violet, PayrollSettingsScreen.new),

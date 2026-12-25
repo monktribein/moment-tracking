@@ -41,6 +41,14 @@ class EcoUser {
 
   bool can(String permission) => permissions.contains('*') || permissions.contains(permission);
 
+  /// A role the Super Admin added: what the person may do is decided by its permissions, not its name.
+  bool get isCustomRole => !_builtInRoles.contains(role);
+
+  static const _builtInRoles = {
+    'admin', 'sales_manager', 'tele_sales', 'field_sales', 'support_manager', 'field_support', 'hr', 'logistics', 'distributor', 'customer', //
+    'nsm', 'zsm', 'rsm', 'asm', 'mr', 'super_admin', 'platform_owner', '',
+  };
+
   bool hasModule(String module) => modules.contains(module);
 
   bool hasFeature(String feature) => features.contains(feature);
@@ -66,9 +74,12 @@ class SignedIn extends AuthState {
 
 /// Which roles may use this app, and what to tell everyone else. Each app overrides it.
 class AuthConfig {
-  const AuthConfig({required this.allowedRoles, required this.wrongAppMessage, this.tokenKey = 'eco_token', this.app = 'employee', this.allowedIndustries});
+  const AuthConfig({required this.allowedRoles, required this.wrongAppMessage, this.tokenKey = 'eco_token', this.app = 'employee', this.allowedIndustries, this.customRoles = false});
 
   final Set<String> allowedRoles;
+
+  /// Roles the Super Admin added may sign in too: the app shows what their permissions allow.
+  final bool customRoles;
   final String wrongAppMessage;
   final String tokenKey;
 
@@ -78,6 +89,8 @@ class AuthConfig {
 
   /// Which app this is when the phone registers for push: 'employee' or 'customer'.
   final String app;
+
+  bool admits(EcoUser user) => (allowedRoles.contains(user.role) || (customRoles && user.isCustomRole)) && (allowedIndustries?.contains(user.industry) ?? true);
 }
 
 final authConfigProvider = Provider<AuthConfig>((ref) => throw UnimplementedError('Override authConfigProvider in main()'));
@@ -125,7 +138,7 @@ class AuthController extends StateNotifier<AuthState> {
 
   Future<void> _loadMe(String token) async {
     final me = EcoUser(((await _api.get('/v1/auth/me')) as Map).cast<String, dynamic>());
-    if (!_config.allowedRoles.contains(me.role) || !(_config.allowedIndustries?.contains(me.industry) ?? true)) {
+    if (!_config.admits(me)) {
       await _api.tokens.clear();
       throw ApiException(_config.wrongAppMessage);
     }
@@ -139,9 +152,7 @@ class AuthController extends StateNotifier<AuthState> {
   Future<void> login(String identifier, String password) async {
     final res = (await _api.post('/v1/auth/login', body: {'identifier': identifier.trim(), 'password': password}, auth: false)) as Map;
     final token = res['token'] as String;
-    final role = ((res['user'] as Map?)?['role'] as String?) ?? '';
-    final industry = EcoUser(((res['user'] as Map?) ?? {}).cast<String, dynamic>()).industry;
-    if (!_config.allowedRoles.contains(role) || !(_config.allowedIndustries?.contains(industry) ?? true)) throw ApiException(_config.wrongAppMessage);
+    if (!_config.admits(EcoUser(((res['user'] as Map?) ?? {}).cast<String, dynamic>()))) throw ApiException(_config.wrongAppMessage);
     await _api.tokens.write(token);
     await _loadMe(token);
   }

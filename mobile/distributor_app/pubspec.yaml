@@ -35,6 +35,9 @@ dependencies:
   # Use with the CupertinoIcons class for iOS style icons.
   cupertino_icons: ^1.0.8
   http: ^1.6.0
+  http_parser: ^4.1.2
+  # The photo of a payment receipt.
+  image_picker: ^1.2.4
   flutter_secure_storage: 11.2.0
   intl: ^0.20.3
   url_launcher: ^6.3.3
@@ -43,6 +46,7 @@ dependencies:
   firebase_messaging: ^16.0.0
 
 dev_dependencies:
+  image_picker_platform_interface: any
   flutter_test:
     sdk: flutter
 

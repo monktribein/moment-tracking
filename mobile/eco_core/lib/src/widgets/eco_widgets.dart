@@ -319,6 +319,10 @@ class StatusChip extends StatelessWidget {
       case 'eligible':
       case 'checked_out':
       case 'present':
+      case 'active':
+      case 'finalized':
+      case 'converted':
+      case 'delivered':
         return EcoColors.green;
       case 'pending':
       case 'under_review':
@@ -333,10 +337,13 @@ class StatusChip extends StatelessWidget {
       case 'reopened':
       case 'absent':
       case 'cancelled':
+      case 'overdue':
+      case 'duplicate':
         return EcoColors.red;
       case 'closed':
       case 'draft':
       case 'rescheduled':
+      case 'inactive':
         return EcoColors.muted;
       default:
         return EcoColors

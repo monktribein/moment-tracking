@@ -10,7 +10,7 @@ import '../ui/form.dart';
 import '../ui/resource.dart';
 import '../ui/widgets.dart';
 
-/// Company administration: announcements, roles, reports, audit log,
+/// Company administration: announcements, reports, audit log,
 /// payroll rules, notifications and the admin's own account.
 
 String _s(Json r, String key) => '${r[key] ?? ''}';
@@ -46,90 +46,6 @@ Resource auditResource() => Resource(
       ].where((p) => p.isNotEmpty).join(' · '),
       trailing: (r) => dateTime(r['at']),
     );
-
-// ------------------------------------------------------------------ roles & permissions
-
-class RolesScreen extends StatelessWidget {
-  const RolesScreen({super.key});
-
-  @override
-  Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('Roles & permissions')),
-        body: Loader<Json>(
-          load: () => context.api.getMap('/v1/roles'),
-          builder: (context, data, reload) {
-            final roles = [for (final r in (data['roles'] as List? ?? const []).whereType<Map>()) Json.from(r)];
-            final catalogue = data['catalogue'] is Map ? Json.from(data['catalogue'] as Map) : <String, dynamic>{};
-            return ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 24), children: [
-              for (final r in roles)
-                AppCard(
-                  onTap: r['code'] == 'admin'
-                      ? () => toast(context, 'The admin role always has every permission')
-                      : () async {
-                          await push(context, _PermissionsScreen(role: r, catalogue: catalogue));
-                          await reload();
-                        },
-                  child: Row(children: [
-                    Avatar(_s(r, 'name'), color: AppColors.violet),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Text(_s(r, 'name'), style: const TextStyle(fontWeight: FontWeight.w800)),
-                        Text(r['code'] == 'admin' ? 'Full access' : count((r['permissions'] as List?)?.length ?? 0, 'permission'), style: const TextStyle(color: AppColors.muted, fontSize: 13)),
-                      ]),
-                    ),
-                    const Icon(Icons.chevron_right, color: AppColors.muted),
-                  ]),
-                ),
-            ]);
-          },
-        ),
-      );
-}
-
-class _PermissionsScreen extends StatefulWidget {
-  const _PermissionsScreen({required this.role, required this.catalogue});
-
-  final Json role;
-  final Json catalogue;
-
-  @override
-  State<_PermissionsScreen> createState() => _PermissionsScreenState();
-}
-
-class _PermissionsScreenState extends State<_PermissionsScreen> {
-  late final Set<String> _on = {for (final p in (widget.role['permissions'] as List? ?? const [])) '$p'};
-  bool _busy = false;
-
-  Future<void> _save() async {
-    setState(() => _busy = true);
-    try {
-      await context.api.put('/v1/roles/${widget.role['id']}/permissions', {'permissions': _on.toList()});
-      if (!mounted) return;
-      toast(context, 'Permissions saved');
-      Navigator.pop(context);
-    } catch (e) {
-      if (!mounted) return;
-      toast(context, '$e', error: true);
-      setState(() => _busy = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: Text(_s(widget.role, 'name'))),
-        body: ListView(children: [
-          for (final e in widget.catalogue.entries)
-            SwitchListTile(
-              title: Text('${e.value}'),
-              subtitle: Text(e.key),
-              value: _on.contains(e.key),
-              onChanged: (v) => setState(() => v ? _on.add(e.key) : _on.remove(e.key)),
-            ),
-        ]),
-        bottomNavigationBar: SafeArea(child: Padding(padding: const EdgeInsets.all(12), child: FilledButton(onPressed: _busy ? null : _save, child: const Text('Save permissions')))),
-      );
-}
 
 // ------------------------------------------------------------------ reports
 
@@ -299,6 +215,11 @@ class AccountScreen extends StatelessWidget {
             ),
           ]),
         ),
+        if (session.companies.length > 1) ...[
+          const SectionHeader('Your companies'),
+          for (final c in session.companies) _CompanyTile(c),
+          const SizedBox(height: 8),
+        ],
         AppCard(
           onTap: () => push(
             context,
@@ -307,7 +228,7 @@ class AccountScreen extends StatelessWidget {
               submitLabel: 'Change password',
               fields: const [
                 Field('currentPassword', 'Current password', type: FieldType.password, required: true),
-                Field('newPassword', 'New password', type: FieldType.password, required: true),
+                Field('newPassword', 'New password', type: FieldType.password, required: true, help: 'At least 6 characters'),
               ],
               submit: (v) => session.changePassword('${v['currentPassword']}', '${v['newPassword']}'),
             ),
@@ -325,6 +246,61 @@ class AccountScreen extends StatelessWidget {
           icon: const Icon(Icons.logout, color: AppColors.red),
           label: const Text('Sign out', style: TextStyle(color: AppColors.red)),
         ),
+      ]),
+    );
+  }
+}
+
+/// One of the companies this Super Admin looks after; a tap moves the whole app to it.
+class _CompanyTile extends StatefulWidget {
+  const _CompanyTile(this.company);
+
+  final Json company;
+
+  @override
+  State<_CompanyTile> createState() => _CompanyTileState();
+}
+
+class _CompanyTileState extends State<_CompanyTile> {
+  bool _busy = false;
+
+  Future<void> _switch() async {
+    final session = context.session;
+    final navigator = Navigator.of(context);
+    final name = _s(widget.company, 'name');
+    if (!await confirm(context, 'Switch company', 'Open $name? Every screen will show the records of $name.', ok: 'Switch') || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      await session.switchCompany(_s(widget.company, 'id'));
+      navigator.popUntil((r) => r.isFirst);
+    } catch (e) {
+      if (!mounted) return;
+      toast(context, '$e', error: true);
+      setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final current = context.session.company?['id'] == widget.company['id'];
+    final active = _s(widget.company, 'status').isEmpty || widget.company['status'] == 'active';
+    return AppCard(
+      onTap: current || _busy || !active ? null : _switch,
+      child: Row(children: [
+        Avatar(_s(widget.company, 'name'), color: current ? AppColors.green : AppColors.primary, size: 40),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(_s(widget.company, 'name'), style: const TextStyle(fontWeight: FontWeight.w800)),
+            Text(current ? 'You are here' : (active ? 'Tap to open' : 'Suspended'), style: const TextStyle(color: AppColors.muted, fontSize: 12.5)),
+          ]),
+        ),
+        if (_busy)
+          const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2.5))
+        else if (current)
+          const Icon(Icons.check_circle, color: AppColors.green)
+        else if (active)
+          const Icon(Icons.swap_horiz, color: AppColors.muted),
       ]),
     );
   }

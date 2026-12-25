@@ -12,8 +12,13 @@ Everything in this folder is Flutter (Dart). There is no Expo or React Native ap
 | `distributor_app/` | **ES Distributor App** (Android), see its `README.md` | Distributors and dealers |
 | `admin_app/` | **Moment Admin** (Android), see its `README.md` | Company Super Admins and the platform owner |
 
-Supervisors, lead executives, managers and HR work on the web dashboard (`admin-dashboard/`).
-Super Admins, the platform owner and distributors can use it too.
+Staff, managers, Super Admins, the platform owner and distributors can also use the web dashboard (`admin-dashboard/`).
+
+**Try an app with sample records:** `flutter run --dart-define=DEMO=true` in the Field, Employee, Customer, Admin,
+Distributor or Pharma app. Nothing is read from or written to the live server, and any password works. Field app: a number ending in
+`02` signs in as a supervisor, any other as a field agent. Employee app: `9000000001` field sales, `02` tele sales, `03` sales
+manager, `04` field support, `05` support manager, `06` HR, `07` logistics, `08` a custom role (accounts). Customer app:
+`9000000010`. Pharma app: `9000000001` MR, `02` ASM, `03` RSM, `04` ZSM, `05` NSM, `06` HR.
 
 ---
 
@@ -37,7 +42,8 @@ platform owner switched the company's **Field tracking** module off.
 | **Shift** | **Check In & Start Shift** (records the agent's route-tracking consent and a GPS fix) and **End Shift & Check Out**. Shows today's distance and the upload status of the route. **Capture Customer / Lead** |
 | **My Leads** | Search their leads and filter them by day and status. Add a lead with the property, location, owner contact, rooms, interest and voice notes (recorded on the phone with live Hinglish speech-to-text) |
 | A lead | **Check in at the shop** (GPS), update the lead, confirm the visit with the **OTP** the customer gets on WhatsApp, ask the customer for a **review**, complete the lead, **check out**. The server says which of these steps are on and which are compulsory (`LEAD_*` settings, "A field agent's visit" in `backend/README.md`); on an older server they are hidden |
-| **Profile** | Assigned state and district, mobile, employee code, today's check-in, check-out and distance, the server it uses, **Sign Out from Device** |
+| **Team** (supervisors) | The district's agents with today's attendance, a live map, each agent's routes and leads; add an agent, edit, reset the password; assign a lead to an agent |
+| **Profile** | **My attendance** (past shifts and routes), assigned state and district, mobile, employee code, today's check-in, check-out and distance, the server it uses, **Sign Out from Device** |
 
 ## Route recording on duty
 

@@ -53,6 +53,9 @@ String monthName(Object? v) {
 /// "1 row", "2 rows".
 String count(Object? n, String noun) => '$n $noun${'$n' == '1' ? '' : 's'}';
 
+/// A distance with at most one decimal: 14.600000000000001 is shown as 14.6.
+String km(Object? v) => (num.tryParse('$v') ?? 0).toStringAsFixed(1).replaceFirst(RegExp(r'\.0$'), '');
+
 String minutes(Object? v) {
   final n = v is num ? v.round() : int.tryParse('$v');
   if (n == null) return '—';

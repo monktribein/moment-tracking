@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/date_symbol_data_local.dart';
 
+import 'demo/demo_server.dart';
 import 'roles.dart';
 import 'router.dart';
 import 'tracking/route_tracker.dart';
@@ -11,9 +12,10 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await initializeDateFormatting('en_IN');
   // Push works only once the Firebase files are added (see mobile/README.md).
-  await PushSetup.init();
+  if (!ecoDemo) await PushSetup.init();
   runApp(ProviderScope(
     overrides: [
+      if (ecoDemo) apiClientProvider.overrideWith((ref) => ApiClient(ref.watch(tokenStoreProvider), adapter: PharmaDemoAdapter())),
       authConfigProvider.overrideWithValue(const AuthConfig(
         allowedRoles: pharmaRoles,
         allowedIndustries: {'pharma'},
@@ -21,6 +23,8 @@ Future<void> main() async {
         tokenKey: 'eco_pharma_token',
         // The server knows two kinds of app for push: this one is a staff app.
         app: 'employee',
+        // Roles the company's Super Admin added get the screens their permissions open.
+        customRoles: true,
       )),
     ],
     child: const EcoPharmaApp(),

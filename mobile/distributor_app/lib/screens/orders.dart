@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../data.dart';
 import '../ui.dart';
+import 'place_order.dart';
 
 class Header extends StatelessWidget {
   const Header({super.key, required this.name, required this.store, this.role = 'Distributor', this.unread = 0, this.onBell});
@@ -86,7 +87,7 @@ class OrderCard extends StatelessWidget {
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
           Expanded(child: Text('${order['requestNo']}', style: const TextStyle(color: Palette.ink, fontWeight: FontWeight.w800, fontSize: 15.5))),
-          Pill(orderStatus(order['status'])),
+          Pill(orderStatus(orderStage(order))),
         ]),
         const SizedBox(height: 8),
         Text('${day(order['createdAt'])}  ·  $items ${items == 1 ? 'product' : 'products'}  ·  ${order['totalQuantity'] ?? 0} ${order['totalQuantity'] == 1 ? 'unit' : 'units'}', style: const TextStyle(color: Palette.muted, fontSize: 13)),
@@ -187,11 +188,12 @@ class _OrderScreenState extends State<OrderScreen> {
     final bill = Bill.of(r);
     final items = listOf(r['items']);
     return [
+      if (widget.store.mayOrder) OrderActions(store: widget.store, order: r, onChanged: _load),
       Tile(
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
             Expanded(child: Text('Ordered on ${day(r['createdAt'])}', style: const TextStyle(color: Palette.muted, fontSize: 13))),
-            Pill(orderStatus(r['status'])),
+            Pill(orderStatus(orderStage(r))),
           ]),
           const SizedBox(height: 14),
           _Progress(r),
@@ -200,6 +202,7 @@ class _OrderScreenState extends State<OrderScreen> {
           Info('Remarks', r['remarks']),
         ]),
       ),
+      if (r['shipment'] is Map) ...[const Heading('Delivery'), _Shipment(Json.from(r['shipment'] as Map))],
       const Heading('Payment'),
       Tile(
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -212,7 +215,9 @@ class _OrderScreenState extends State<OrderScreen> {
             Text(bill.rejected ? 'The company rejected the payment' : bill.state.hint, style: TextStyle(color: bill.rejected ? Palette.red : Palette.muted, fontSize: 12.5)),
           ] else
             Text(
-              payment == null ? 'No payment is due for this order.' : 'This order is closed. Ask the company about your payment of ${money((payment['amount'] as num?) ?? 0)}.',
+              r['status'] == 'draft'
+                  ? (payment == null ? 'Not paid yet.' : 'Payment of ${money((payment['amount'] as num?) ?? 0)} is saved, but the order is not sent yet.')
+                  : payment == null ? 'No payment is due for this order.' : 'This order is closed. Ask the company about your payment of ${money((payment['amount'] as num?) ?? 0)}.',
               style: const TextStyle(color: Palette.muted),
             ),
           if (payment != null) ...[
@@ -242,6 +247,44 @@ class _OrderScreenState extends State<OrderScreen> {
   }
 }
 
+/// Where the goods are: the transport, when they are expected and who received them.
+class _Shipment extends StatelessWidget {
+  const _Shipment(this.shipment);
+
+  final Json shipment;
+
+  @override
+  Widget build(BuildContext context) {
+    final (icon, text, color) = switch (shipment['status']) {
+      'delivered' => (Icons.task_alt, 'Delivered', Palette.green),
+      'dispatched' => (Icons.local_shipping_outlined, 'On the way', Palette.blue),
+      'rejected' => (Icons.assignment_return_outlined, 'Delivery failed', Palette.red),
+      'cancelled' => (Icons.block, 'Shipment cancelled', Palette.muted),
+      _ => (Icons.inventory_2_outlined, 'Being packed', Palette.amber),
+    };
+    final reason = '${shipment['rejectionReason'] ?? shipment['cancelReason'] ?? ''}';
+    return Tile(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Icon(icon, color: color),
+          const SizedBox(width: 10),
+          Expanded(child: Text(text, style: TextStyle(color: color, fontSize: 16, fontWeight: FontWeight.w800))),
+          Text('${shipment['shipmentNo'] ?? ''}', style: const TextStyle(color: Palette.muted, fontSize: 12.5, fontWeight: FontWeight.w600)),
+        ]),
+        const SizedBox(height: 6),
+        if (shipment['status'] != 'delivered') Info('Expected', day(shipment['expectedDate'])),
+        Info('Sent on', dateTime(shipment['dispatchedAt'])),
+        Info('Delivered on', dateTime(shipment['deliveredAt'])),
+        Info('Received by', shipment['receivedBy']),
+        Info('Transporter', shipment['transporter']),
+        Info('Vehicle', shipment['vehicleNo']),
+        Info('Tracking no.', shipment['trackingNo']),
+        if (reason.isNotEmpty) _Note(reason),
+      ]),
+    );
+  }
+}
+
 class _Item extends StatelessWidget {
   const _Item(this.item);
 
@@ -263,7 +306,7 @@ class _Item extends StatelessWidget {
   }
 }
 
-/// Placed → payment verified → approved → dispatched.
+/// Placed → payment verified → approved → sent → delivered.
 class _Progress extends StatelessWidget {
   const _Progress(this.order);
 
@@ -272,12 +315,14 @@ class _Progress extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final status = order['status'];
+    final shipped = order['shipment'] is Map ? (order['shipment'] as Map)['status'] : null;
     final stopped = status == 'rejected' || status == 'cancelled';
     final steps = [
       ('Placed', status != 'draft'),
       ('Payment', order['paymentStatus'] == 'verified'),
       ('Approved', status == 'approved' || status == 'processed'),
-      ('Done', status == 'processed' || status == 'delivered'),
+      ('Sent', status == 'processed' || status == 'delivered' || shipped == 'dispatched' || shipped == 'delivered'),
+      ('Delivered', status == 'delivered' || shipped == 'delivered'),
     ];
     return Row(children: [
       for (final (label, done) in steps)

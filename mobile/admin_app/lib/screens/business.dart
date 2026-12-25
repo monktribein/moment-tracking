@@ -281,7 +281,8 @@ Resource callsResource() => Resource(
 
 bool _awaiting(Json r) => const ['submitted', 'under_review'].contains(r['status']);
 
-Resource purchasesResource() => Resource(
+/// [status]: opens with this filter chosen.
+Resource purchasesResource({String? status}) => Resource(
       title: 'Purchase requests',
       path: '/v1/purchase-requests',
       icon: Icons.shopping_bag_outlined,
@@ -290,7 +291,7 @@ Resource purchasesResource() => Resource(
       subtitle: (r) => _join([r['distributorName'], r['totalQuantity'] == null ? null : '${r['totalQuantity']} units', day(r['createdAt']), r['creatorName']]),
       status: (r) => r['status'],
       trailing: (r) => r['paymentStatus'] == null ? day(r['createdAt']) : 'Payment ${words(r['paymentStatus']).toLowerCase()}',
-      filters: [ListFilter('status', 'Statuses', choices(['draft', 'submitted', 'under_review', 'correction_required', 'approved', 'rejected', 'processed', 'cancelled']))],
+      filters: [ListFilter('status', 'Statuses', choices(['draft', 'submitted', 'under_review', 'correction_required', 'approved', 'rejected', 'processed', 'cancelled']), initial: status)],
       createLabel: 'New request',
       createFields: [
         Field('distributorId', 'Distributor', type: FieldType.pick, required: true, source: distributorPick),

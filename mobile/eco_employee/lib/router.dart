@@ -9,12 +9,13 @@ import 'screens/home_screen.dart';
 import 'screens/leave_screen.dart';
 import 'screens/profile_screen.dart';
 import 'screens/sales/distributors_screen.dart';
-import 'screens/sales/followups_screen.dart';
 import 'screens/logistics/shipments_screen.dart';
-import 'screens/payslips_screen.dart';
 import 'screens/sales/purchase_screens.dart';
 import 'screens/sales/visits_screens.dart';
 import 'screens/support/ticket_screens.dart';
+
+/// Desk places a role already has its own screen for: field staff have My orders and Shipments.
+Set<String> deskHidden(EcoUser me) => const {'field_sales', 'tele_sales'}.contains(me.role) ? const {'orders'} : const {};
 
 /// Bottom navigation per role, like the design (Home · Visits · Orders · Profile for sales;
 /// Home · Tickets · Attendance · Profile for engineers). A tab of a module the platform owner
@@ -23,6 +24,7 @@ List<({String path, String label, IconData icon})> navFor(String role, List<Stri
   const home = (path: '/', label: 'Home', icon: Icons.home_rounded);
   const profile = (path: '/profile', label: 'Profile', icon: Icons.person_outline);
   const attendance = (path: '/attendance', label: 'Attendance', icon: Icons.event_available_outlined);
+  const work = (path: '/work', label: 'Work', icon: Icons.work_outline_rounded);
   final hr = modules.contains('hr');
   switch (role) {
     case 'field_sales':
@@ -31,16 +33,18 @@ List<({String path, String label, IconData icon})> navFor(String role, List<Stri
         home,
         if (modules.contains('sales')) (path: '/visits', label: 'Visits', icon: Icons.location_on_outlined),
         if (modules.contains('orders')) (path: '/requests', label: 'Orders', icon: Icons.shopping_cart_outlined),
+        if (modules.contains('sales')) work,
         profile,
       ];
     case 'logistics':
       return [home, if (modules.contains('orders')) (path: '/shipments', label: 'Shipments', icon: Icons.local_shipping_outlined), if (hr) attendance, profile];
     case 'support_manager':
-      return [home, if (modules.contains('service')) (path: '/tickets', label: 'Complaints', icon: Icons.confirmation_number_outlined), if (hr) attendance, profile];
+      return [home, if (modules.contains('service')) (path: '/tickets', label: 'Complaints', icon: Icons.confirmation_number_outlined), work, if (hr) attendance, profile];
     case 'field_support':
       return [home, if (modules.contains('service')) (path: '/tickets', label: 'Tickets', icon: Icons.confirmation_number_outlined), if (hr) attendance, profile];
     default:
-      return [home, if (hr) attendance, (path: '/notifications', label: 'Alerts', icon: Icons.notifications_none), profile];
+      // Sales Manager, HR and the roles the Super Admin added.
+      return [home, work, if (hr) attendance, profile];
   }
 }
 
@@ -86,8 +90,10 @@ final routerProvider = Provider<GoRouter>((ref) {
           }),
           GoRoute(path: '/shipments', builder: (_, __) => const ShipmentsScreen()),
           GoRoute(path: '/notifications', builder: (_, __) => const NotificationsScreen()),
+          GoRoute(path: '/work', builder: (context, __) => DeskScreen(me: context.ecoUser, open: (key) => context.push('/desk/$key'), except: deskHidden(context.ecoUser))),
         ],
       ),
+      GoRoute(path: '/desk/:key', builder: (context, s) => deskScreen(s.pathParameters['key']!, context.ecoUser)),
       GoRoute(path: '/expenses', builder: (_, __) => const ExpensesScreen()),
       GoRoute(path: '/expenses/new', builder: (_, __) => const NewExpenseScreen()),
       GoRoute(path: '/payslips', builder: (_, __) => const PayslipsScreen()),
@@ -96,7 +102,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/alerts', builder: (_, __) => const NotificationsScreen()),
       GoRoute(path: '/distributors', builder: (_, __) => const DistributorsScreen()),
       GoRoute(path: '/visits/:id', builder: (_, s) => VisitDetailScreen(id: s.pathParameters['id']!)),
-      GoRoute(path: '/followups', builder: (_, __) => const FollowupsScreen()),
+      GoRoute(path: '/followups', builder: (context, __) => deskScreen('followups', context.ecoUser)),
       GoRoute(path: '/requests/new', builder: (_, s) => NewRequestScreen(distributorId: s.uri.queryParameters['distributor'])),
       GoRoute(path: '/requests/:id', builder: (_, s) => RequestDetailScreen(id: s.pathParameters['id']!)),
       GoRoute(path: '/requests/:id/correct', builder: (_, s) => NewRequestScreen(correctId: s.pathParameters['id'])),

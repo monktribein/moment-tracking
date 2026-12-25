@@ -5,7 +5,8 @@ import 'package:http/testing.dart';
 
 /// Demo mode: `flutter run --dart-define=DEMO=true`. The app talks to this in-memory server instead of the
 /// live API, so every screen shows sample records and nothing is read from or written to the real data.
-/// Live builds leave DEMO off and never use this file. Any phone number and password sign in.
+/// Live builds leave DEMO off and never use this file. Any phone number and password sign in; a number
+/// ending in 02 signs in as a supervisor.
 const demoMode = bool.fromEnvironment('DEMO');
 
 const _shops = [
@@ -31,6 +32,36 @@ Map<String, dynamic> _lead(int i) {
   };
 }
 
+const _team = [('Ravi Kumar', 'field_agent'), ('Imran Khan', 'field_agent'), ('Pooja Singh', 'lead_executive'), ('Vikas Jain', 'field_agent'), ('Neha Gupta', 'document_verifier')];
+
+Map<String, dynamic> _member(int i, Set<String> suspended) => {
+      '_id': 't${i + 1}', 'name': _team[i].$1, 'role': _team[i].$2, 'phone': '98110${(20450 + i * 73)}', 'employeeCode': 'EMP${101 + i}', 'email': 'team${i + 1}@example.test', 'district': 'Mathura', 'state': 'Uttar Pradesh', //
+      'status': suspended.contains('t${i + 1}') ? 'suspended' : 'active', 'leadCount': 18 - i * 3,
+    };
+
+Map<String, dynamic> _history({required bool distances}) => {
+      'records': [
+        for (var i = 0; i < 8; i++)
+          {'_id': 'h$i', 'date': '2026-12-${(21 - i).toString().padLeft(2, '0')}', 'checkedIn': true, 'checkInTime': _iso(21 - i, 4, 10 + i), 'checkedOut': true, 'checkOutTime': _iso(21 - i, i == 3 ? 8 : 12, 30), 'totalWorkingMinutes': i == 3 ? 230 : 495 - i, 'status': i == 3 ? 'half_day' : 'present', if (distances) 'distanceKm': 9.4 + i * 1.7},
+      ],
+      'summary': {'totalDaysPresent': 8, 'totalWorkingHours': 61.5, if (distances) 'totalDistanceKm': 122.8},
+    };
+
+Object? _supervisor(String path, String id, Set<String> suspended, Set<String> gone, Map<String, String> q) {
+  if (path.endsWith('/supervisor/dashboard')) return {'supervisor': {'name': 'Anita Rao', 'district': 'Mathura'}, 'totalAgents': 5 - gone.length, 'total': 84, 'pending': 21, 'approved': 30, 'rejected': 9, 'converted': 24};
+  if (path.endsWith('/supervisor/agents')) return {'items': [for (var i = 0; i < 5; i++) if (!gone.contains('t${i + 1}')) _member(i, suspended)], 'total': 5 - gone.length};
+  if (path.endsWith('/attendance/summary')) return {'summaryMap': {}, 'todayMap': {for (final i in [1, 2, 3]) 't$i': {'date': '2026-12-22', 'checkInTime': _iso(22, 4, 10 * i), if (i == 3) 'checkOutTime': _iso(22, 9)}}};
+  if (path.endsWith('/tracking/live')) return [for (var i = 0; i < 2; i++) {'agentId': 't${i + 1}', 'agentName': _team[i].$1, 'lat': 27.4924 + i * 0.03, 'lng': 77.6737 + i * 0.04, 'minutesAgo': i * 22 + 1}];
+  if (path.endsWith('/reset-password')) return {'id': id, 'temporaryPassword': '482913'};
+  if (path.endsWith('/leads')) return {'items': [for (var i = 0; i < 5; i++) {..._lead(i), if (i == 2) ...{'assignedAgentId': 't2', 'assignedAgentName': 'Imran Khan'}}], 'total': 5};
+  if (path.endsWith('/attendance')) return _history(distances: true);
+  if (path.endsWith('/tracking')) {
+    return {'day': {'date': q['date'], 'totalKm': 9.4, 'movingMinutes': 62, 'idleMinutes': 140, 'fixes': 80, 'startedAt': _iso(22, 4, 10), 'endedAt': _iso(22, 9), 'route': [for (var i = 0; i < 10; i++) {'lat': 27.4924 + i * 0.004, 'lng': 77.6737 + i * 0.005}], 'timeline': [{'kind': 'move', 'startedAt': _iso(22, 4, 10), 'endedAt': _iso(22, 5), 'minutes': 50, 'km': 9.4}], 'visited': <Object>[]}};
+  }
+  final i = (int.tryParse(id.replaceFirst('t', '')) ?? 1) - 1;
+  return {..._member(i.clamp(0, 4), suspended), 'stats': {'total': 18, 'pending': 5, 'converted': 6}};
+}
+
 /// The in-memory server. Reads return sample records; writes are accepted and not kept.
 http.Client demoClient() {
   final read = <String>{};
@@ -38,6 +69,11 @@ http.Client demoClient() {
   final reviewChecks = <String, int>{};
   // The agent's open visit per lead (demo only): [checked in, checked out].
   final visits = <String, List<String?>>{};
+  var supervisor = false;
+  final gone = <String>{};
+  // Leads a supervisor changed, by id: the new values are shown until the app closes.
+  final edited = <String, Map<String, dynamic>>{};
+  final suspended = <String>{'t4'};
   return MockClient((req) async {
     http.Response reply(Object? body, [int code = 200]) => http.Response.bytes(utf8.encode(jsonEncode(body)), code, headers: {'content-type': 'application/json'});
     final path = req.url.path.replaceFirst(RegExp(r'^/api'), '');
@@ -45,7 +81,30 @@ http.Client demoClient() {
     Object? ok(Object? data) => {'success': true, 'data': data};
 
     if (path == '/lead-collection/auth/login') {
+      supervisor = '${(jsonDecode(req.body) as Map)['phone']}'.endsWith('02');
+      if (supervisor) return reply(ok({'token': 'demo-token', 'user': {'id': 's1', 'name': 'Anita Rao', 'phone': '9000000002', 'district': 'Mathura', 'state': 'Uttar Pradesh', 'role': 'field_supervisor', 'employeeCode': 'EMP100', 'email': 'anita@example.test'}}));
       return reply(ok({'token': 'demo-token', 'user': {'id': 'u1', 'name': 'Ravi Kumar', 'phone': '9000000001', 'district': 'Mathura', 'state': 'Uttar Pradesh', 'role': 'field_agent', 'employeeCode': 'EMP101', 'email': 'ravi@example.test'}}));
+    }
+    if (path.startsWith('/lead-collection/supervisor')) {
+      final parts = path.split('/');
+      final id = parts.length > 4 ? parts[4] : '';
+      if (req.method == 'DELETE') gone.add(id);
+      if (req.method == 'PUT') {
+        final status = (jsonDecode(req.body) as Map)['status'];
+        if (status == 'suspended') suspended.add(id);
+        if (status == 'active') suspended.remove(id);
+      }
+      final data = _supervisor(path, id, suspended, gone, q);
+      if (path.endsWith('/leads')) return reply(ok({'items': [for (final l in (data as Map)['items'] as List) edited[(l as Map)['_id']] ?? l], 'total': data['total']}));
+      return reply(ok(data));
+    }
+    if (path.endsWith('/leads/field-agents')) return reply(ok([for (final i in [0, 1, 3]) _member(i, suspended)]));
+    if (path.endsWith('/agent/attendance/history')) return reply(ok(_history(distances: false)));
+    if (path.endsWith('/agent/tracking/history')) return reply(ok([for (var i = 0; i < 8; i++) {'date': '2026-12-${(21 - i).toString().padLeft(2, '0')}', 'totalKm': 9.4 + i * 1.7, 'fixes': 90}]));
+    if (path.endsWith('/assign')) {
+      final agent = (jsonDecode(req.body) as Map)['agentId'];
+      final i = int.tryParse('$agent'.replaceFirst('t', ''));
+      return reply(ok({..._lead(2), 'assignedAgentId': agent, 'assignedAgentName': i == null ? null : _team[i - 1].$1}));
     }
     if (req.method != 'GET') {
       if (path.endsWith('/uploads')) return reply(ok({'url': 'https://demo.local/photo.jpg'}));
@@ -87,6 +146,13 @@ http.Client demoClient() {
         return reply(ok(lead));
       }
       if (path.endsWith('/agent/leads')) return reply(ok(_lead(0)));
+      final lead = RegExp(r'/agent/leads/(L\d+)$').firstMatch(path)?.group(1);
+      if (supervisor && lead != null && req.method == 'PUT') {
+        final body = Map<String, dynamic>.from(jsonDecode(req.body) as Map);
+        final base = {..._lead(int.parse(lead.substring(1)) - 1), if (lead == 'L3') ...{'assignedAgentId': 't2', 'assignedAgentName': 'Imran Khan'}, ...?edited[lead]};
+        edited[lead] = {...base, ...body, for (final k in ['contact', 'location']) k: {...base[k] as Map, ...?(body[k] as Map?)}};
+        return reply(ok(edited[lead]));
+      }
       return reply(ok(_lead(0)));
     }
 
@@ -129,7 +195,7 @@ http.Client demoClient() {
       return reply({'success': true, 'data': shown, 'pagination': {'page': 1, 'limit': 20, 'total': shown.length}, 'unread': unread});
     }
     if (path.endsWith('/agent/leads')) {
-      var leads = [for (var i = 0; i < 8; i++) _lead(i)];
+      var leads = [for (var i = 0; i < 8; i++) edited['L${i + 1}'] ?? _lead(i)];
       final status = q['status'];
       if (status != null) leads = leads.where((l) => l['status'] == status).toList();
       final search = (q['search'] ?? '').toLowerCase();

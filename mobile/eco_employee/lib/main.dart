@@ -19,6 +19,7 @@ Future<void> main() async {
     overrides: [
       authConfigProvider.overrideWithValue(const AuthConfig(
         allowedRoles: employeeRoles,
+        customRoles: true,
         wrongAppMessage: 'This app is for Eco Sor staff. Pharma field staff use the Eco Sor Pharma app; distributors use the web portal; customers use the Eco Sor customer app.',
         allowedIndustries: {'marketing'},
         tokenKey: 'eco_employee_token',

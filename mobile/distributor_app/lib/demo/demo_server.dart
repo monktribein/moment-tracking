@@ -37,7 +37,7 @@ const _products = [
 // (status, order payment status, payment record status or null, units)
 const _orders = [
   ('submitted', 'pending', 'pending', 12), ('approved', 'verified', 'verified', 8), ('processed', 'verified', 'verified', 20), ('under_review', 'pending', null, 6),
-  ('rejected', 'pending', null, 4), ('approved', 'pending', 'rejected', 10), ('processed', 'verified', 'verified', 16), ('submitted', 'pending', null, 5),
+  ('rejected', 'pending', null, 4), ('correction_required', 'rejected', 'rejected', 10), ('processed', 'verified', 'verified', 16), ('submitted', 'pending', null, 5),
 ];
 
 Map<String, dynamic> _summary(int i) {
@@ -56,28 +56,45 @@ Map<String, dynamic> _record(int i) {
   final b = _products[(i + 3) % 8];
   return {
     ..._summary(i),
+    if (o.$1 == 'processed' || o.$1 == 'approved')
+      'shipment': {'shipmentNo': 'SH-${(30 + i).toString().padLeft(4, '0')}', 'status': i == 1 ? 'pending' : (i == 2 ? 'dispatched' : 'delivered'), 'expectedDate': '2026-12-24', if (o.$1 == 'processed') ...{'transporter': 'VRL Logistics', 'vehicleNo': 'UP85 AT 4410', 'trackingNo': 'VRL88210$i', 'dispatchedAt': '2026-12-17T09:30:00Z'}, if (i > 2) ...{'deliveredAt': '2026-12-19T11:15:00Z', 'receivedBy': 'Suresh Jain'}},
     'remarks': i.isEven ? 'Deliver before Friday please.' : null,
     'items': [
-      {'productSnapshot': {'name': a.$1, 'model': a.$2}, 'quantity': o.$4 - 2},
-      {'productSnapshot': {'name': b.$1, 'model': b.$2}, 'quantity': 2},
+      {'productId': 'p${i % 8 + 1}', 'productSnapshot': {'name': a.$1, 'model': a.$2}, 'quantity': o.$4 - 2},
+      {'productId': 'p${(i + 3) % 8 + 1}', 'productSnapshot': {'name': b.$1, 'model': b.$2}, 'quantity': 2},
     ],
     'payment': o.$3 == null
         ? null
-        : {'status': o.$3, 'amount': 18000 + i * 6500, 'method': i.isEven ? 'upi' : 'bank_transfer', 'utrRaw': 'UTR${640000 + i * 17}', 'paymentDate': '2026-12-${(21 - i * 2).clamp(1, 28).toString().padLeft(2, '0')}', if (o.$3 == 'rejected') 'reason': 'UTR does not match the bank statement'},
+        : {'status': o.$3, 'amount': 18000 + i * 6500, 'method': i.isEven ? 'upi' : 'bank_transfer', 'utrRaw': 'UTR${640000 + i * 17}', 'paymentDate': '2026-12-${(21 - i * 2).clamp(1, 28).toString().padLeft(2, '0')}', if (o.$3 == 'rejected') 'rejectionReason': 'UTR does not match the bank statement'},
   };
 }
 
 const _complaintStatus = ['open', 'assigned', 'in_progress', 'resolved', 'closed', 'closed'];
 const _customers = ['Mohan Lal', 'Sita Devi', 'Rakesh Gupta', 'Anjali Verma', 'Dinesh Kumar', 'Meena Sharma'];
 
-/// The in-memory server. Reads return sample records; writes are accepted and not kept.
+/// The in-memory server. The code of "Forgot password" is 123456. Reads return sample records; orders and read notifications are kept until the app closes.
 http.Client demoClient() {
   final read = <String>{};
+  final orders = [for (var i = 0; i < _orders.length; i++) _record(i)];
+
+  /// The lines of an order as the server keeps them.
+  Map<String, dynamic> lines(Object? items) {
+    final rows = [for (final x in items as List? ?? const []) Map<String, dynamic>.from(x as Map)];
+    return {
+      'itemCount': rows.length,
+      'totalQuantity': rows.fold<int>(0, (n, r) => n + (r['quantity'] as num).toInt()),
+      'items': [
+        for (final r in rows) {...r, 'productSnapshot': {'name': _products[int.parse('${r['productId']}'.substring(1)) - 1].$1, 'model': _products[int.parse('${r['productId']}'.substring(1)) - 1].$2}},
+      ],
+    };
+  }
+
   return MockClient((req) async {
     http.Response reply(Object body, [int code = 200]) => http.Response.bytes(utf8.encode(jsonEncode(body)), code, headers: {'content-type': 'application/json'});
     final path = req.url.path.replaceFirst(RegExp(r'^/api'), '');
-    final user = {'id': 'u1', 'name': 'Lake City Traders', 'role': 'distributor', 'partnerType': 'distributor', 'permissions': ['complaints.assign'], 'distributorId': 'd1', 'company': {'name': 'Eco Sor (demo)'}};
+    final user = {'id': 'u1', 'name': 'Lake City Traders', 'role': 'distributor', 'partnerType': 'distributor', 'permissions': ['complaints.assign', 'purchases.create'], 'distributorId': 'd1', 'company': {'name': 'Eco Sor (demo)'}};
     if (path == '/v1/auth/login') return reply({'data': {'token': 'demo-token', 'user': user}});
+    if (path == '/v1/auth/reset-password' && (jsonDecode(req.body) as Map)['otp'] != '123456') return reply({'message': 'The code is incorrect.'}, 400);
     if (path == '/v1/auth/me') return reply({'data': user});
     if (path == '/v1/auth/refresh') return reply({'data': {'token': 'demo-token'}});
     if (req.method != 'GET' && path.startsWith('/v1/notifications/') && path != '/v1/notifications/read-all') read.add(path.split('/')[3]);
@@ -88,6 +105,36 @@ http.Client demoClient() {
         {'engineerId': 'en2', 'name': 'Imran Khan', 'mobile': '9811100033', 'activeJobs': 0},
         {'engineerId': 'en3', 'name': 'Deepak Yadav', 'mobile': '9811100044', 'activeJobs': 4},
       ]});
+    }
+    if (req.method != 'GET' && path.startsWith('/v1/purchase-requests')) {
+      final parts = path.split('/');
+      final json = '${req.headers['content-type'] ?? req.headers['Content-Type']}'.contains('json') && req.body.isNotEmpty ? Map<String, dynamic>.from(jsonDecode(req.body) as Map) : <String, dynamic>{};
+      if (parts.length == 3) {
+        final n = orders.length;
+        final order = {'id': 'o${n + 1}', 'requestNo': 'PR-${1040 + n}', 'status': 'draft', 'paymentStatus': 'pending', 'createdAt': DateTime.now().toUtc().toIso8601String(), 'remarks': json['remarks'], 'payment': null, ...lines(json['items'])};
+        orders.insert(0, order);
+        return reply({'data': {'request': order, 'replayed': false}});
+      }
+      final order = orders.firstWhere((o) => o['id'] == parts[3]);
+      switch (parts[4]) {
+        case 'draft':
+          order.addAll({...lines(json['items']), 'remarks': json['remarks']});
+        case 'payment-proof':
+          final text = latin1.decode(req.bodyBytes);
+          String field(String name) => RegExp('name="$name"\r\n(?:.+\r\n)*\r\n(.*)\r\n').firstMatch(text)?.group(1) ?? '';
+          order['paymentStatus'] = 'pending';
+          order['payment'] = {'status': 'pending', 'amount': num.tryParse(field('amount')) ?? 0, 'method': field('method'), 'utrRaw': field('utr'), 'paymentDate': field('paymentDate')};
+        case 'submit':
+          order['status'] = 'submitted';
+        case 'resubmit':
+          order['status'] = 'under_review';
+        case 'cancel':
+          order['status'] = 'cancelled';
+      }
+      return reply({'data': order});
+    }
+    if (path == '/v1/dashboard/distributor') {
+      return reply({'data': {'totalRequests': orders.length, 'paymentsAwaitingVerification': orders.where((o) => const ['submitted', 'under_review'].contains(o['status']) && (o['payment'] as Map?)?['status'] == 'pending').length}});
     }
     if (req.method != 'GET') return reply({'data': {'id': 'c99', 'complaintNo': 'C-0099'}});
 
@@ -109,15 +156,14 @@ http.Client demoClient() {
     if (path == '/v1/products') {
       return reply({'data': [for (var i = 0; i < _products.length; i++) {'id': 'p${i + 1}', 'name': _products[i].$1, 'model': _products[i].$2, 'sku': 'SKU-${100 + i}', 'category': _products[i].$3}], 'meta': {'total': _products.length}});
     }
-    if (path == '/v1/purchase-requests') return reply({'data': [for (var i = 0; i < _orders.length; i++) _summary(i)], 'meta': {'total': _orders.length}});
+    if (path == '/v1/purchase-requests') return reply({'data': [for (final o in orders) {...o}..removeWhere((k, _) => const {'shipment', 'payment', 'items'}.contains(k))], 'meta': {'total': orders.length}});
     if (path.endsWith('/history')) {
       return reply({'data': {'statusLog': [
         {'toStatus': 'submitted', 'at': '2026-12-12T10:00:00Z'}, {'toStatus': 'under_review', 'at': '2026-12-12T14:20:00Z'}, {'toStatus': 'approved', 'at': '2026-12-13T09:45:00Z'},
       ]}});
     }
     if (path.startsWith('/v1/purchase-requests/')) {
-      final n = int.tryParse(path.split('/').last.replaceFirst('o', '')) ?? 1;
-      return reply({'data': _record((n - 1).clamp(0, _orders.length - 1))});
+      return reply({'data': orders.firstWhere((o) => o['id'] == path.split('/').last)});
     }
     if (path == '/v1/complaints') {
       return reply({'data': [

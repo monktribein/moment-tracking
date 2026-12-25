@@ -16,13 +16,17 @@ import 'screens/pharma/visit_screens.dart';
 import 'screens/profile_screen.dart';
 
 /// Bottom navigation: Home, then the field-work tabs the company bought, then Profile.
-List<({String path, String label, IconData icon})> navFor(List<String> modules) {
+/// A manager's or office role's approvals and team screens are in Work.
+List<({String path, String label, IconData icon})> navFor(EcoUser me) {
+  final modules = me.modules;
+  final field = modules.contains(PharmaModule.dcr) && me.can('dcr.submit');
   return [
     (path: '/', label: 'Home', icon: Icons.home_rounded),
-    if (modules.contains(PharmaModule.visits)) (path: '/visits', label: 'Visits', icon: Icons.location_on_outlined),
-    if (modules.contains(PharmaModule.doctors)) (path: '/doctors', label: 'Doctors', icon: Icons.medical_services_outlined),
-    if (modules.contains(PharmaModule.dcr)) (path: '/dcr', label: 'DCR', icon: Icons.fact_check_outlined),
-    if (!modules.contains(PharmaModule.dcr) && modules.contains(PharmaModule.hr)) (path: '/attendance', label: 'Attendance', icon: Icons.event_available_outlined),
+    if (modules.contains(PharmaModule.visits) && me.can('pharma_visits.view')) (path: '/visits', label: 'Visits', icon: Icons.location_on_outlined),
+    if (modules.contains(PharmaModule.doctors) && me.can('doctors.view') && deskFor(me).isEmpty) (path: '/doctors', label: 'Doctors', icon: Icons.medical_services_outlined),
+    if (field) (path: '/dcr', label: 'DCR', icon: Icons.fact_check_outlined),
+    if (deskFor(me).isNotEmpty) (path: '/work', label: 'Work', icon: Icons.work_outline_rounded),
+    if (!field && modules.contains(PharmaModule.hr)) (path: '/attendance', label: 'Attendance', icon: Icons.event_available_outlined),
     (path: '/profile', label: 'Profile', icon: Icons.person_outline),
   ];
 }
@@ -62,9 +66,13 @@ final routerProvider = Provider<GoRouter>((ref) {
           GoRoute(path: '/doctors', builder: (_, __) => const PartiesScreen(kind: PartyKind.doctor)),
           GoRoute(path: '/dcr', builder: (_, __) => const DcrDayScreen()),
           GoRoute(path: '/attendance', builder: (_, __) => const AttendanceScreen()),
+          GoRoute(path: '/work', builder: (context, __) => DeskScreen(me: context.ecoUser, open: (key) => context.push('/desk/$key'))),
           GoRoute(path: '/profile', builder: (_, __) => const ProfileScreen()),
         ],
       ),
+      GoRoute(path: '/desk/:key', builder: (context, s) => deskScreen(s.pathParameters['key']!, context.ecoUser)),
+      GoRoute(path: '/payslips', builder: (_, __) => const PayslipsScreen()),
+      GoRoute(path: '/doctors-page', builder: (_, __) => const PartiesScreen(kind: PartyKind.doctor)),
       GoRoute(path: '/attendance-page', builder: (_, __) => const AttendanceScreen()),
       GoRoute(path: '/chemists', builder: (_, __) => const PartiesScreen(kind: PartyKind.chemist)),
       GoRoute(path: '/stockists', builder: (_, __) => const PartiesScreen(kind: PartyKind.stockist)),
@@ -100,7 +108,8 @@ class _Shell extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final auth = ref.watch(authControllerProvider);
-    final items = navFor(auth is SignedIn ? auth.user.modules : const []);
+    if (auth is! SignedIn) return Scaffold(body: child);
+    final items = navFor(auth.user);
     var index = items.indexWhere((i) => i.path == location);
     if (index < 0) index = 0;
     return Scaffold(

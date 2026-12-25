@@ -81,7 +81,7 @@ class _ApprovalsScreenState extends ConsumerState<ApprovalsScreen> {
     return DefaultTabController(
       length: tabs.length,
       child: Scaffold(
-        appBar: AppBar(title: const Text('Approvals'), bottom: tabs.length > 1 ? TabBar(tabs: tabs) : null),
+        appBar: AppBar(title: const Text('Approvals'), bottom: tabs.length > 1 ? TabBar(labelColor: Colors.white, unselectedLabelColor: Colors.white70, indicatorColor: EcoColors.orange, tabs: tabs) : null),
         body: tabs.length > 1 ? TabBarView(children: views) : views.first,
       ),
     );

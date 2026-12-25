@@ -78,7 +78,7 @@ class _RequestsScreenState extends ConsumerState<RequestsScreen> {
                                 ),
                               ),
                               Text(
-                                '${inDateTime(r['createdAt'])} · ${r['totalQuantity'] ?? 0} unit(s)',
+                                '${inDateTime(r['createdAt'])} · ${r['totalQuantity'] ?? 0} units',
                                 style: const TextStyle(
                                   color: EcoColors.muted,
                                   fontSize: 12,
@@ -464,7 +464,7 @@ class _NewRequestScreenState extends ConsumerState<NewRequestScreen> {
             ),
             Step(
               title: const Text('Products'),
-              subtitle: Text('${_lines.length} product(s) · $_units unit(s)'),
+              subtitle: Text('${_lines.length} products · $_units units'),
               isActive: _step >= 1,
               state: _lines.isNotEmpty ? StepState.complete : StepState.indexed,
               content: Column(
@@ -829,8 +829,9 @@ class RequestDetailScreen extends ConsumerWidget {
               ),
               const SectionTitle('Items'),
               for (final i in (r['items'] as List? ?? []))
-                ListTile(
-                  tileColor: Colors.white,
+                EcoCard(
+                  padding: EdgeInsets.zero,
+                  child: ListTile(
                   title: Text('${(i['productSnapshot'] as Map?)?['name']}'),
                   subtitle: Text(
                     [
@@ -841,6 +842,7 @@ class RequestDetailScreen extends ConsumerWidget {
                   trailing: Text(
                     '× ${i['quantity']}',
                     style: const TextStyle(fontWeight: FontWeight.w800),
+                  ),
                   ),
                 ),
               const SectionTitle('Payment'),

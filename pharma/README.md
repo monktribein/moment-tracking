@@ -29,6 +29,9 @@ The app uses the shared package `mobile/eco_core` (sign-in, API client, push not
 customer apps. Release signing is the same as for the other apps: `android/key.properties` (see the example file) and,
 for push notifications, `android/app/google-services.json`.
 
+To look around without the server, run `flutter run --dart-define=DEMO=true`: sample records only. The login numbers for
+each role are in `mobile/README.md`.
+
 ## What stays in the shared code
 
 These parts serve both editions, so they stay where they are:

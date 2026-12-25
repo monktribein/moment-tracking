@@ -209,10 +209,10 @@ class _VisitDetailScreenState extends ConsumerState<VisitDetailScreen> {
                   Text('${report['notes']}'),
                   const SizedBox(height: 6),
                   InfoRow('Next follow-up', inDate(report['nextFollowupDate'])),
-                  InfoRow('Photos', '${(report['photos'] as List?)?.length ?? 0}'),
                   for (final n in (report['productRequirements'] as List? ?? [])) Text('• ${n['productName'] ?? 'Product'} × ${n['quantity'] ?? ''}'),
                 ]),
               ),
+              for (final (i, key) in (report['photos'] as List? ?? []).indexed) Padding(padding: const EdgeInsets.only(bottom: 10), child: PrivatePhoto.file('$key', label: 'Photo ${i + 1}')),
             ],
             if (status == 'checked_in')
               Form(

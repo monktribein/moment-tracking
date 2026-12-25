@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
+import '../../services/auth_service.dart';
 import '../../services/notification_service.dart';
 import '../../theme/app_theme.dart';
+import '../supervisor/team_screen.dart';
 import 'field_notifications_screen.dart';
 import 'field_shift_screen.dart';
 import 'field_leads_screen.dart';
@@ -15,7 +18,10 @@ class FieldShell extends StatefulWidget {
 }
 
 class _FieldShellState extends State<FieldShell> {
-  int _currentIndex = 0;
+  /// Supervisors get their team as a fifth tab, shown first.
+  late final bool _supervisor = context.read<AuthService?>()?.session?.isSupervisor ?? false;
+  late int _currentIndex = _supervisor ? _teamTab : 0;
+  static const _teamTab = 4;
 
   /// Bumped to rebuild a tab with fresh data (tabs stay alive in the stack).
   int _leadsVersion = 0;
@@ -74,33 +80,42 @@ class _FieldShellState extends State<FieldShell> {
       FieldNotificationsScreen(
         key: ValueKey('notifications-$_notificationsVersion'),
       ),
+      if (_supervisor) TeamScreen(onOpenLeads: () => _goToTab(1)),
     ];
+    // The bar shows the team first; the other tabs keep their numbers for notifications.
+    final order = [if (_supervisor) _teamTab, 0, 1, 2, 3];
 
     return Scaffold(
       body: IndexedStack(index: _currentIndex, children: screens),
       bottomNavigationBar: NavigationBar(
-        selectedIndex: _currentIndex,
-        onDestinationSelected: _goToTab,
+        selectedIndex: order.indexOf(_currentIndex),
+        onDestinationSelected: (i) => _goToTab(order[i]),
         backgroundColor: Colors.white,
         elevation: 4,
         indicatorColor: AppColors.primaryLight,
-        destinations: const [
-          NavigationDestination(
+        destinations: [
+          if (_supervisor)
+            const NavigationDestination(
+              icon: Icon(Icons.groups_outlined),
+              selectedIcon: Icon(Icons.groups, color: AppColors.primary),
+              label: 'Team',
+            ),
+          const NavigationDestination(
             icon: Icon(Icons.speed_outlined),
             selectedIcon: Icon(Icons.speed, color: AppColors.primary),
             label: 'Shift',
           ),
           NavigationDestination(
-            icon: Icon(Icons.assignment_outlined),
-            selectedIcon: Icon(Icons.assignment, color: AppColors.primary),
-            label: 'My Leads',
+            icon: const Icon(Icons.assignment_outlined),
+            selectedIcon: const Icon(Icons.assignment, color: AppColors.primary),
+            label: _supervisor ? 'Leads' : 'My Leads',
           ),
-          NavigationDestination(
+          const NavigationDestination(
             icon: Icon(Icons.person_outline),
             selectedIcon: Icon(Icons.person, color: AppColors.primary),
             label: 'Profile',
           ),
-          NavigationDestination(
+          const NavigationDestination(
             icon: _UnreadBadge(child: Icon(Icons.notifications_outlined)),
             selectedIcon: _UnreadBadge(
               child: Icon(Icons.notifications, color: AppColors.primary),

@@ -11,6 +11,7 @@ import 'screens/login.dart';
 import 'screens/home.dart';
 import 'screens/notifications.dart';
 import 'screens/payments.dart';
+import 'screens/place_order.dart';
 import 'screens/profile.dart';
 import 'screens/service.dart';
 import 'ui.dart';
@@ -149,6 +150,7 @@ class Shell extends StatefulWidget {
 
 class _ShellState extends State<Shell> {
   late final _store = OrderStore(widget.session.api)
+    ..mayOrder = mayPlaceOrders(widget.session.user)
     ..load()
     ..loadProducts();
   int _index = 0;

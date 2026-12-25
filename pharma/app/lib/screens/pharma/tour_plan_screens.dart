@@ -425,7 +425,7 @@ class TourPlanReviewScreen extends ConsumerWidget {
                 Text('${p['employeeName']} · ${_monthLabel(p['month'] as String)}', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
                 const SizedBox(height: 6),
                 StatusChip(p['status'] as String?),
-                if (adherence != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text('${adherence['met']} of ${adherence['planned']} planned calls made, ${adherence['unplanned']} unplanned')),
+                if (adherence != null && (adherence['planned'] ?? 0) != 0) Padding(padding: const EdgeInsets.only(top: 8), child: Text('${adherence['met']} of ${adherence['planned']} planned calls made, ${adherence['unplanned']} unplanned')),
                 if (p['reviewNote'] != null) Text('Note: “${p['reviewNote']}”', style: const TextStyle(color: EcoColors.muted)),
               ]),
             ),

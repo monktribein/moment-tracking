@@ -11,6 +11,7 @@ import '../../theme/app_theme.dart';
 import 'escalation_notice.dart';
 import 'field_complete_lead_screen.dart';
 import 'field_update_lead_screen.dart';
+import 'lead_manage.dart';
 import 'voice_notes_section.dart';
 
 String formatLeadDate(DateTime dt) {
@@ -264,6 +265,27 @@ class _LeadDetailsSheetState extends State<_LeadDetailsSheet> {
     ];
   }
 
+  /// Assign, edit and delete, for the people who may.
+  List<Widget> _manage(Lead lead) {
+    final me = context.read<AuthService?>()?.session;
+    if (me == null || !(LeadManage.canAssign(lead, me) || LeadManage.canDelete(lead, me))) return const [];
+    return [
+      const SizedBox(height: 14),
+      LeadManage(
+        lead: lead,
+        session: me,
+        onSaved: (saved) {
+          widget.onChanged?.call();
+          if (mounted) setState(() => _lead = saved);
+        },
+        onDeleted: () {
+          widget.onChanged?.call();
+          if (mounted) Navigator.pop(context);
+        },
+      ),
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
     final lead = _lead;
@@ -409,6 +431,17 @@ class _LeadDetailsSheetState extends State<_LeadDetailsSheet> {
                 ],
               ),
             ),
+            if (lead.assignedAgentName.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Row(
+                  children: [
+                    const Icon(Icons.assignment_ind_outlined, size: 18, color: AppColors.muted),
+                    const SizedBox(width: 8),
+                    Expanded(child: Text('Assigned to ${lead.assignedAgentName}', style: const TextStyle(fontSize: 12, color: AppColors.muted))),
+                  ],
+                ),
+              ),
             if (lead.notes.isNotEmpty) ...[
               const SizedBox(height: 8),
               Container(
@@ -445,6 +478,7 @@ class _LeadDetailsSheetState extends State<_LeadDetailsSheet> {
               ),
             ],
             ..._work(lead),
+            ..._manage(lead),
             // Recordings and transcripts kept on this phone for the lead.
             if (lead.id.isNotEmpty) ...[
               const SizedBox(height: 18),

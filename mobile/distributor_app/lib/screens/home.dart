@@ -4,9 +4,10 @@ import '../data.dart';
 import '../ui.dart';
 import 'notifications.dart';
 import 'orders.dart';
+import 'place_order.dart';
 import 'products.dart';
 
-/// The home page: payment / approved / done at a glance, the products, and
+/// The home page: payment / approved / delivered at a glance, the products, and
 /// the orders with their tracking.
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key, required this.store, required this.name, required this.role, required this.onOpenPayments, required this.arrived});
@@ -28,10 +29,14 @@ class _HomeScreenState extends State<HomeScreen> {
   String _search = '';
   int _unread = 0;
 
+  /// Payments the company is still checking, counted by the server over every order.
+  int _checking = 0;
+
   @override
   void initState() {
     super.initState();
     _loadUnread();
+    _loadChecking();
     widget.arrived.addListener(_loadUnread);
   }
 
@@ -51,6 +56,20 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  Future<void> _loadChecking() async {
+    try {
+      final n = dataOf(await store.api.get('/v1/dashboard/distributor'))['paymentsAwaitingVerification'];
+      if (mounted && n is num) setState(() => _checking = n.toInt());
+    } on Object {
+      // The card about it is simply not shown.
+    }
+  }
+
+  Future<void> _newOrder() async {
+    await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => PlaceOrderScreen(store: store)));
+    if (mounted) await _loadChecking();
+  }
+
   Future<void> _openBell() async {
     await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => NotificationsScreen(api: store.api)));
     await _loadUnread();
@@ -60,13 +79,13 @@ class _HomeScreenState extends State<HomeScreen> {
 
   String get _empty => switch (_tab) {
         OrderTab.all => 'You have no orders yet.',
-        OrderTab.delivered => 'Delivery is not recorded in the system yet.\nOrders that have been sent are under Dispatch.',
+        OrderTab.delivered => 'No order is delivered yet.\nOrders on the way are under Dispatch.',
         _ => 'No ${_tab.label.toLowerCase()} orders.',
       };
 
-  Future<void> _refresh() => Future.wait([store.load(), store.loadProducts(), _loadUnread()]);
+  Future<void> _refresh() => Future.wait([store.load(), store.loadProducts(), _loadUnread(), _loadChecking()]);
 
-  Widget _stat(String label, IconData icon, Color color, int count, VoidCallback onTap) => Expanded(
+  Widget _stat(String label, IconData icon, Color color, int? count, VoidCallback onTap) => Expanded(
         child: Material(
           color: Colors.white,
           borderRadius: BorderRadius.circular(18),
@@ -84,7 +103,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   child: Icon(icon, size: 19, color: color),
                 ),
                 const SizedBox(height: 10),
-                Text(store.loaded ? '$count' : '–', style: const TextStyle(color: Palette.ink, fontSize: 24, fontWeight: FontWeight.w900)),
+                Text(store.loaded && count != null ? '$count' : '–', style: const TextStyle(color: Palette.ink, fontSize: 24, fontWeight: FontWeight.w900)),
                 Text(label, style: TextStyle(color: color, fontSize: 12.5, fontWeight: FontWeight.w800)),
               ]),
             ),
@@ -96,7 +115,7 @@ class _HomeScreenState extends State<HomeScreen> {
     final tracks = [for (final o in store.orders) Track.of(o)];
     final payment = tracks.where((t) => t.payment && !t.closed).length;
     final approved = tracks.where((t) => t.approved).length;
-    final done = tracks.where((t) => t.done).length;
+    final delivered = store.orders.where(OrderTab.delivered.holds).length;
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
       child: Row(children: [
@@ -104,7 +123,37 @@ class _HomeScreenState extends State<HomeScreen> {
         const SizedBox(width: 10),
         _stat('Approved', Icons.thumb_up_alt_rounded, Palette.blue, approved, () => setState(() => _tab = OrderTab.approved)),
         const SizedBox(width: 10),
-        _stat('Done', Icons.task_alt_rounded, Palette.green, done, () => setState(() => _tab = OrderTab.dispatch)),
+        _stat('Delivered', Icons.task_alt_rounded, Palette.green, store.deliveriesLoaded || delivered > 0 ? delivered : null, () => setState(() => _tab = OrderTab.delivered)),
+      ]),
+    );
+  }
+
+  /// What waits for the distributor, and what waits at the company.
+  Widget _attention() {
+    final back = store.orders.where((o) => o['status'] == 'correction_required').toList();
+    final drafts = store.orders.where((o) => o['status'] == 'draft').toList();
+    Widget line(IconData icon, Color color, String text, VoidCallback onTap) => Tile(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          onTap: onTap,
+          child: Row(children: [
+            Icon(icon, color: color, size: 22),
+            const SizedBox(width: 12),
+            Expanded(child: Text(text, style: const TextStyle(color: Palette.ink, fontWeight: FontWeight.w700, fontSize: 13.5))),
+            const Icon(Icons.chevron_right, color: Palette.muted),
+          ]),
+        );
+    // One order opens straight away; several are listed under Pending.
+    void show(List<Json> orders) => orders.length == 1
+        ? Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => OrderScreen(store: store, order: orders.first)))
+        : setState(() => _tab = OrderTab.pending);
+    if (back.isEmpty && drafts.isEmpty && _checking == 0) return const SizedBox.shrink();
+    String orders(int n) => n == 1 ? '1 order' : '$n orders';
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+      child: Column(children: [
+        if (back.isNotEmpty) line(Icons.error_outline, Palette.red, '${orders(back.length)} sent back: correct the payment', () => show(back)),
+        if (drafts.isNotEmpty) line(Icons.edit_note, Palette.amber, '${orders(drafts.length)} saved but not sent', () => show(drafts)),
+        if (_checking > 0) line(Icons.hourglass_top, Palette.blue, '${_checking == 1 ? '1 payment is' : '$_checking payments are'} being checked by the company', widget.onOpenPayments),
       ]),
     );
   }
@@ -150,12 +199,14 @@ class _HomeScreenState extends State<HomeScreen> {
           final q = _search.trim().toLowerCase();
           final rows = store.orders.where(_tab.holds).where((o) => q.isEmpty || '${o['requestNo']}'.toLowerCase().contains(q)).toList();
           return Scaffold(
+            floatingActionButton: store.mayOrder ? FloatingActionButton.extended(onPressed: _newOrder, backgroundColor: Palette.brand, foregroundColor: Colors.white, icon: const Icon(Icons.add_shopping_cart), label: const Text('New order', style: TextStyle(fontWeight: FontWeight.w800))) : null,
             body: RefreshIndicator(
               onRefresh: _refresh,
               edgeOffset: 120,
               child: ListView(padding: EdgeInsets.zero, children: [
                 Header(name: '${store.orders.isEmpty ? widget.name : store.orders.first['distributorName'] ?? widget.name}', store: store, role: widget.role, unread: _unread, onBell: _openBell),
                 _status(),
+                _attention(),
                 _products(),
                 const Padding(padding: EdgeInsets.fromLTRB(18, 10, 18, 0), child: Text('My Orders', style: TextStyle(color: Palette.ink, fontWeight: FontWeight.w800, fontSize: 16))),
                 Padding(
@@ -172,16 +223,22 @@ class _HomeScreenState extends State<HomeScreen> {
                   onSelected: (i) => setState(() => _tab = OrderTab.values[i]),
                 ),
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 6, 16, 24),
+                  padding: EdgeInsets.fromLTRB(16, 6, 16, store.mayOrder ? 92 : 24),
                   child: Column(children: [
                     if (store.loading && !store.loaded)
                       const Padding(padding: EdgeInsets.only(top: 60), child: Center(child: CircularProgressIndicator()))
                     else if (store.error != null)
                       Message(store.error!, icon: Icons.cloud_off, onRetry: store.load)
+                    else if (rows.isEmpty && q.isEmpty && _tab == OrderTab.delivered && store.deliveriesLoading)
+                      const Padding(padding: EdgeInsets.only(top: 40), child: Column(children: [CircularProgressIndicator(), SizedBox(height: 14), Text('Checking your deliveries…', style: TextStyle(color: Palette.muted))]))
+                    else if (rows.isEmpty && q.isEmpty && _tab == OrderTab.delivered && store.deliveriesError != null)
+                      Message(store.deliveriesError!, icon: Icons.cloud_off, onRetry: store.loadDeliveries)
                     else if (rows.isEmpty)
                       Message(q.isNotEmpty ? 'No order matches "${_search.trim()}".' : _empty, icon: q.isNotEmpty ? Icons.search_off : _tab == OrderTab.delivered ? Icons.local_shipping_outlined : Icons.inbox_outlined)
                     else
                       for (final order in rows) OrderCard(order: order, store: store),
+                    if (_tab == OrderTab.delivered && store.deliveriesPartial && !store.deliveriesLoading)
+                      const Padding(padding: EdgeInsets.only(top: 6), child: Text('Delivery is checked for your newest ${OrderStore.billLimit} open orders. Open an older order to see its delivery.', textAlign: TextAlign.center, style: TextStyle(color: Palette.muted, fontSize: 12.5))),
                   ]),
                 ),
               ]),

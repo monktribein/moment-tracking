@@ -4,12 +4,14 @@ import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
 import '../../api/api_service.dart';
+import '../../api/team_api.dart';
 import '../../models/lead.dart';
 import '../../models/tracking.dart';
 import '../../services/auth_service.dart';
 import '../../services/tracking_service.dart';
 import '../../theme/app_theme.dart';
 import 'lead_details_sheet.dart';
+import 'work_history_screen.dart';
 
 class FieldProfileScreen extends StatefulWidget {
   const FieldProfileScreen({
@@ -463,6 +465,25 @@ class _FieldProfileScreenState extends State<FieldProfileScreen> {
                               ],
                             ),
                           ],
+                        ),
+                      ),
+                    ),
+
+                    const SizedBox(height: 16),
+
+                    Card(
+                      clipBehavior: Clip.antiAlias,
+                      child: ListTile(
+                        leading: const CircleAvatar(
+                          backgroundColor: AppColors.primaryLight,
+                          child: Icon(Icons.calendar_month_outlined, color: AppColors.primary),
+                        ),
+                        title: const Text('My attendance', style: TextStyle(fontWeight: FontWeight.w700)),
+                        subtitle: const Text('Days, hours and distance by month'),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: () => Navigator.push<void>(
+                          context,
+                          MaterialPageRoute(builder: (_) => WorkHistoryScreen(load: context.read<ApiService>().myHistory)),
                         ),
                       ),
                     ),

@@ -6,6 +6,7 @@ import '../core/theme.dart';
 import '../ui/form.dart';
 import '../ui/resource.dart';
 import '../ui/widgets.dart';
+import 'lead_visit.dart';
 import 'maps.dart';
 
 /// Field tracking: leads, field staff, their attendance and routes, regions.
@@ -43,7 +44,8 @@ RecordAction _decision(String label, IconData icon, String path, List<String> fr
       row: (_) => {},
     );
 
-Resource leadsResource({String? status}) => Resource(
+/// [canAdd]: the menu's list has the add button; the Leads tab is a plain list.
+Resource leadsResource({String? status, bool canAdd = false}) => Resource(
       title: 'Leads',
       path: '$_a/leads',
       icon: Icons.assignment_outlined,
@@ -53,7 +55,15 @@ Resource leadsResource({String? status}) => Resource(
       trailing: (r) => _s(r, 'assignedAgentName').isEmpty ? 'Unassigned' : _s(r, 'assignedAgentName'),
       // The server calls the last stage `converted`; the app shows it as Dispatch.
       filters: [ListFilter('status', 'Statuses', const [Choice('pending', 'Pending'), Choice('approved', 'Approved'), Choice('rejected', 'Rejected'), Choice('converted', 'Dispatch')], initial: status, allLabel: 'All')],
-      detail: (api, r) => api.getMap('$_a/leads/${r['_id']}'),
+      createLabel: 'Add lead',
+      createFields: [..._leadFields, Field('assignedAgentId', 'Field agent', type: FieldType.pick, source: fieldAgentPick)],
+      create: canAdd ? (api, v) => api.post('$_a/leads', body: v) : null,
+      // The visit, its proof and the review get their own cards instead of raw rows.
+      detail: (api, r) async {
+        final lead = await api.getMap('$_a/leads/${r['_id']}');
+        return {...lead, for (final k in leadVisitKeys) k: null, '_extra': {for (final k in leadVisitKeys) k: lead[k]}};
+      },
+      extra: (context, r) => LeadVisitCards(Json.from(r['_extra'] as Map? ?? const {})),
       header: (context, r) {
         final phone = _at(r, 'contact.phone');
         final lat = valueAt(r, 'location.coordinates.lat'), lng = valueAt(r, 'location.coordinates.lng');
@@ -139,9 +149,18 @@ class AgentScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(title: Text(name)),
-        body: Loader<Json>(
-          load: () => context.api.getMap('$_a/attendance/agent/$id', query: {'limit': 31}),
-          builder: (context, data, _) {
+        body: Loader<(Json, List<Json>)>(
+          load: () async {
+            final api = context.api;
+            final attendance = api.getMap('$_a/attendance/agent/$id', query: {'limit': 31});
+            // The distances are an extra: without them the attendance still shows.
+            final history = api.getList('$_a/agents/$id/tracking/history').onError((_, _) => const []);
+            return (await attendance, await history);
+          },
+          builder: (context, loaded, _) {
+            final (data, tracked) = loaded;
+            final days = [...tracked]..sort((a, b) => '${b['date']}'.compareTo('${a['date']}'));
+            final longest = days.fold<num>(0, (m, d) => (d['totalKm'] as num? ?? 0) > m ? d['totalKm'] as num : m);
             final summary = data['summary'] is Map ? Json.from(data['summary'] as Map) : <String, dynamic>{};
             final records = [
               for (final r in (data['records'] as List? ?? const []).whereType<Map>()) Json.from(r),
@@ -161,6 +180,31 @@ class AgentScreen extends StatelessWidget {
                 icon: const Icon(Icons.map_outlined),
                 label: const Text('See route for a day'),
               ),
+              if (days.isNotEmpty) ...[
+                const SectionHeader('Distance by day'),
+                AppCard(
+                  child: Column(children: [
+                    for (final d in days.take(10))
+                      InkWell(
+                        onTap: () => push(context, RouteMapScreen(title: '$name · ${day(d['date'])}', load: (api) => api.getMap('$_a/agents/$id/tracking', query: {'date': d['date']}))),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 7),
+                          child: Row(children: [
+                            SizedBox(width: 92, child: Text(day(d['date']), style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600))),
+                            Expanded(
+                              child: ClipRRect(
+                                borderRadius: BorderRadius.circular(8),
+                                child: LinearProgressIndicator(value: longest == 0 ? 0 : (d['totalKm'] as num? ?? 0) / longest, minHeight: 8, backgroundColor: AppColors.line, color: AppColors.primary),
+                              ),
+                            ),
+                            SizedBox(width: 66, child: Text('${d['totalKm'] ?? 0} km', textAlign: TextAlign.end, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800))),
+                            const Icon(Icons.chevron_right, size: 18, color: AppColors.muted),
+                          ]),
+                        ),
+                      ),
+                  ]),
+                ),
+              ],
               const SectionHeader('Recent shifts'),
               if (records.isEmpty) const EmptyState('No attendance yet', icon: Icons.event_busy),
               for (final r in records)
@@ -173,7 +217,7 @@ class AgentScreen extends StatelessWidget {
                       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                         Text(day(r['date']), style: const TextStyle(fontWeight: FontWeight.w800)),
                         Text('In ${r['checkInTime'] == null ? '—' : dateTime(r['checkInTime']).split(', ').last}  ·  Out ${r['checkOutTime'] == null ? '—' : dateTime(r['checkOutTime']).split(', ').last}', style: const TextStyle(color: AppColors.muted, fontSize: 13)),
-                        Text('${minutes(r['totalWorkingMinutes'])}${r['distanceKm'] == null ? '' : '  ·  ${r['distanceKm']} km'}', style: const TextStyle(fontSize: 12.5)),
+                        Text('${minutes(r['totalWorkingMinutes'])}${r['distanceKm'] == null ? '' : '  ·  ${km(r['distanceKm'])} km'}', style: const TextStyle(fontSize: 12.5)),
                       ]),
                     ),
                     const Icon(Icons.chevron_right, color: AppColors.muted),

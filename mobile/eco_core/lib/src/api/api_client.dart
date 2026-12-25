@@ -133,6 +133,14 @@ class ApiClient {
 
   Future<dynamic> put(String path, {Object? body}) async => _data(await _send(() => _dio.put(path, data: body ?? <String, dynamic>{})));
 
+  Future<dynamic> delete(String path) async => _data(await _send(() => _dio.delete(path)));
+
+  /// A text answer such as a CSV report.
+  Future<String> text(String path, {Map<String, dynamic>? query}) async {
+    final res = await _send(() => _dio.get<String>(path, queryParameters: _clean(query), options: Options(responseType: ResponseType.plain)));
+    return '${res.data ?? ''}';
+  }
+
   /// A paged list (`{ data: [...], meta: { page, limit, total } }`).
   Future<Paged> page(String path, {Map<String, dynamic>? query}) async {
     final res = await _send(() => _dio.get(path, queryParameters: _clean(query)));

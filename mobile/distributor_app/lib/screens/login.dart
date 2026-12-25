@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../data.dart';
 import '../ui.dart';
+import 'forgot_password.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key, required this.session});
@@ -18,6 +19,7 @@ class _LoginScreenState extends State<LoginScreen> {
   bool _busy = false;
   bool _hidden = true;
   String _role = 'distributor';
+  String? _done;
   late String? _error = widget.session.notice;
 
   @override
@@ -35,6 +37,7 @@ class _LoginScreenState extends State<LoginScreen> {
     setState(() {
       _busy = true;
       _error = null;
+      _done = null;
     });
     try {
       await widget.session.signIn(_identifier.text, _password.text, expectedRole: _role);
@@ -48,13 +51,24 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
+  Future<void> _forgot() async {
+    final identifier = await Navigator.of(context).push<String>(MaterialPageRoute(builder: (_) => ForgotPasswordScreen(api: widget.session.api, identifier: _identifier.text.trim())));
+    if (identifier == null || !mounted) return;
+    _identifier.text = identifier;
+    _password.clear();
+    setState(() {
+      _error = null;
+      _done = 'Password changed. Sign in with the new password.';
+    });
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
         body: SingleChildScrollView(
           child: Column(children: [
             Container(
               width: double.infinity,
-              padding: EdgeInsets.fromLTRB(24, MediaQuery.paddingOf(context).top + 44, 24, 40),
+              padding: EdgeInsets.fromLTRB(24, MediaQuery.paddingOf(context).top + 26, 24, 26),
               decoration: const BoxDecoration(gradient: Palette.gradient, borderRadius: BorderRadius.vertical(bottom: Radius.circular(36))),
               child: const Column(children: [
                 CircleAvatar(radius: 36, backgroundColor: Palette.gold, child: Icon(Icons.storefront, color: Palette.deep, size: 38)),
@@ -65,7 +79,7 @@ class _LoginScreenState extends State<LoginScreen> {
               ]),
             ),
             Padding(
-              padding: const EdgeInsets.all(24),
+              padding: const EdgeInsets.fromLTRB(24, 20, 24, 24),
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 Text('${_role == 'dealer' ? 'Dealer' : 'Distributor'} sign in', style: const TextStyle(color: Palette.ink, fontSize: 18, fontWeight: FontWeight.w800)),
                 const SizedBox(height: 12),
@@ -94,8 +108,10 @@ class _LoginScreenState extends State<LoginScreen> {
                     suffixIcon: IconButton(icon: Icon(_hidden ? Icons.visibility : Icons.visibility_off), onPressed: () => setState(() => _hidden = !_hidden)),
                   ),
                 ),
-                if (_error != null) Padding(padding: const EdgeInsets.only(top: 12), child: Text(_error!, style: const TextStyle(color: Palette.red))),
-                const SizedBox(height: 20),
+                Align(alignment: Alignment.centerRight, child: TextButton(onPressed: _busy ? null : _forgot, child: const Text('Forgot password?'))),
+                if (_done != null) Text(_done!, style: const TextStyle(color: Palette.green, fontWeight: FontWeight.w700)),
+                if (_error != null) Padding(padding: const EdgeInsets.only(top: 2), child: Text(_error!, style: const TextStyle(color: Palette.red))),
+                const SizedBox(height: 10),
                 FilledButton(onPressed: _busy ? null : _signIn, child: Text(_busy ? 'Signing in…' : 'Sign in')),
                 const SizedBox(height: 14),
                 const Text('Your login is given by the company.', textAlign: TextAlign.center, style: TextStyle(color: Palette.muted, fontSize: 12.5)),

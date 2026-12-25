@@ -3,9 +3,10 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
+import 'package:http_parser/http_parser.dart';
 
-/// Server access and everything the screens share. The app only reads orders,
-/// payments and the profile; the server limits a distributor login to its own.
+/// Server access and everything the screens share. The server limits a
+/// distributor login to its own orders, payments and profile.
 
 typedef Json = Map<String, dynamic>;
 
@@ -64,15 +65,29 @@ class Api {
   void Function(String reason)? onUnauthorized;
 
   Future<dynamic> get(String path, [Map<String, String>? query]) => _send('GET', path, query: query);
-  Future<dynamic> post(String path, [Json? body]) => _send('POST', path, body: body);
+  Future<dynamic> post(String path, [Json? body, Map<String, String>? headers]) => _send('POST', path, body: body, headers: headers);
+  Future<dynamic> patch(String path, Json body) => _send('PATCH', path, body: body);
 
-  Future<dynamic> _send(String method, String path, {Map<String, String>? query, Json? body}) async {
+  /// A form with one photo.
+  Future<dynamic> upload(String path, Map<String, String> fields, List<int> bytes, String name) {
+    final request = http.MultipartRequest('POST', Uri.parse('$baseUrl$path'))
+      ..fields.addAll(fields)
+      ..files.add(http.MultipartFile.fromBytes('file', bytes, filename: name, contentType: MediaType('image', name.toLowerCase().endsWith('.png') ? 'png' : 'jpeg')));
+    return _finish(request);
+  }
+
+  Future<dynamic> _send(String method, String path, {Map<String, String>? query, Json? body, Map<String, String>? headers}) {
     final request = http.Request(method, Uri.parse('$baseUrl$path').replace(queryParameters: query));
-    if (token != null) request.headers['Authorization'] = 'Bearer $token';
     if (body != null) {
       request.headers['Content-Type'] = 'application/json';
       request.body = jsonEncode(body);
     }
+    if (headers != null) request.headers.addAll(headers);
+    return _finish(request);
+  }
+
+  Future<dynamic> _finish(http.BaseRequest request) async {
+    if (token != null) request.headers['Authorization'] = 'Bearer $token';
     final http.Response response;
     try {
       // The server may be asleep and need most of a minute to wake.
@@ -211,6 +226,18 @@ class Session extends ChangeNotifier {
 
 // ------------------------------------------------------------------ orders
 
+/// Where an order stands: the server's status, moved on by its shipment. The server keeps an order `approved` or
+/// `processed` while the goods travel; only the shipment says that they were sent or delivered.
+String orderStage(Json order) {
+  final status = '${order['status'] ?? ''}';
+  if (status != 'approved' && status != 'processed') return status;
+  return switch (order['shipment']) {
+    {'status': 'delivered'} => 'delivered',
+    {'status': 'dispatched'} => 'processed',
+    _ => status,
+  };
+}
+
 /// The tabs of the order list, in the order the company asked for.
 enum OrderTab {
   all('All'),
@@ -224,9 +251,8 @@ enum OrderTab {
 
   final String label;
 
-  /// The server records no delivery, so no order ever matches [delivered].
   bool holds(Json order) {
-    final status = order['status'];
+    final status = orderStage(order);
     return switch (this) {
       all => true,
       pending => const ['draft', 'submitted', 'under_review', 'correction_required'].contains(status),
@@ -279,6 +305,9 @@ class OrderStore extends ChangeNotifier with ProductList {
   @override
   final Api api;
 
+  /// Set at sign-in: the server lets this login place and change orders.
+  bool mayOrder = false;
+
   /// Payments are read order by order, so only the newest ones are checked.
   static const billLimit = 40;
 
@@ -291,6 +320,18 @@ class OrderStore extends ChangeNotifier with ProductList {
   bool billsLoading = false;
   String? billsError;
   bool _billsWanted = false;
+  /// The list has no delivery: it is read from the full record of each order that may have been sent.
+  /// Kept over a refresh, so a delivered order is read only once.
+  final _shipments = <String, Json>{};
+  bool deliveriesLoading = false;
+  bool deliveriesLoaded = false;
+  String? deliveriesError;
+
+  /// There are more sent orders than are read at once.
+  bool deliveriesPartial = false;
+
+  /// Full records read since the last refresh, shared by payments and deliveries.
+  final _records = <String, Future<Json>>{};
   int _generation = 0;
   bool _disposed = false;
 
@@ -308,6 +349,7 @@ class OrderStore extends ChangeNotifier with ProductList {
   Future<void> load() async {
     final generation = ++_generation;
     loading = true;
+    deliveriesLoading = false;
     error = null;
     notifyListeners();
     try {
@@ -320,7 +362,8 @@ class OrderStore extends ChangeNotifier with ProductList {
         if (rows.isEmpty || all.length >= total) break;
       }
       if (generation != _generation) return;
-      orders = all;
+      _records.clear();
+      orders = [for (final o in all) _withShipment(o)];
       loaded = true;
     } on ApiException catch (e) {
       if (generation != _generation) return;
@@ -328,10 +371,53 @@ class OrderStore extends ChangeNotifier with ProductList {
     }
     loading = false;
     notifyListeners();
-    if (_billsWanted && error == null) await loadBills();
+    if (error == null) await Future.wait([loadDeliveries(), if (_billsWanted) loadBills()]);
   }
 
-  Future<Json> order(String id) async => dataOf(await api.get('/v1/purchase-requests/$id'));
+  Json _withShipment(Json order) => order['shipment'] == null && _shipments['${order['id']}'] != null ? {...order, 'shipment': _shipments['${order['id']}']} : order;
+
+  Future<Json> order(String id) async {
+    final record = dataOf(await api.get('/v1/purchase-requests/$id'));
+    final shipment = record['shipment'];
+    if (shipment is Map) {
+      final before = _shipments[id]?['status'];
+      _shipments[id] = Json.from(shipment);
+      if (before != shipment['status']) {
+        orders = [for (final o in orders) '${o['id']}' == id ? {...o, 'shipment': _shipments[id]} : o];
+        notifyListeners();
+      }
+    }
+    return record;
+  }
+
+  Future<Json> _record(String id) => _records[id] ??= order(id);
+
+  /// Finds out which of the approved and sent orders were delivered.
+  Future<void> loadDeliveries() async {
+    final generation = _generation;
+    final open = [
+      for (final o in orders)
+        if (const ['approved', 'processed'].contains(orderStage(o))) '${o['id']}',
+    ];
+    deliveriesLoading = true;
+    deliveriesError = null;
+    deliveriesPartial = open.length > billLimit;
+    notifyListeners();
+    try {
+      final ids = open.take(billLimit).toList();
+      for (var i = 0; i < ids.length; i += 5) {
+        await Future.wait(ids.skip(i).take(5).map(_record));
+        if (generation != _generation) return;
+      }
+      deliveriesLoaded = true;
+    } on ApiException catch (e) {
+      if (generation != _generation) return;
+      _records.clear();
+      deliveriesError = e.message;
+    }
+    deliveriesLoading = false;
+    notifyListeners();
+  }
 
   Future<List<Json>> history(String id) async => listOf(dataOf(await api.get('/v1/purchase-requests/$id/history'))['statusLog']);
 
@@ -347,7 +433,7 @@ class OrderStore extends ChangeNotifier with ProductList {
       final found = <Bill>[];
       // A few at a time, to stay well inside the server's request limit.
       for (var i = 0; i < ids.length; i += 5) {
-        final records = await Future.wait(ids.skip(i).take(5).map(order));
+        final records = await Future.wait(ids.skip(i).take(5).map(_record));
         for (final record in records) {
           final bill = Bill.of(record);
           if (bill != null) found.add(bill);
@@ -357,6 +443,7 @@ class OrderStore extends ChangeNotifier with ProductList {
       bills = found;
     } on ApiException catch (e) {
       if (generation != _generation) return;
+      _records.clear();
       billsError = e.message;
     }
     billsLoading = false;
@@ -367,7 +454,7 @@ class OrderStore extends ChangeNotifier with ProductList {
 // ------------------------------------------------------------------ tracking
 
 /// Where an order stands on its way to the distributor: payment verified,
-/// approved by the company, then done (sent out).
+/// approved by the company, then done (sent out or delivered).
 class Track {
   const Track({required this.payment, required this.approved, required this.done, required this.closed});
 
@@ -382,7 +469,7 @@ class Track {
   int get steps => (payment ? 1 : 0) + (approved ? 1 : 0) + (done ? 1 : 0);
 
   factory Track.of(Json order) {
-    final status = order['status'];
+    final status = orderStage(order);
     return Track(
       payment: order['paymentStatus'] == 'verified',
       approved: status == 'approved' || status == 'processed' || status == 'delivered',

@@ -84,7 +84,7 @@ class _AdminAppState extends State<AdminApp> {
               return Scaffold(body: Center(child: EmptyState(session.restoreError!, icon: Icons.cloud_off, action: 'Try again', onAction: session.restore)));
             }
             if (!session.signedIn) return const LoginScreen();
-            return Shell(key: ValueKey('${session.profile?['id']}'));
+            return Shell(key: ValueKey('${session.profile?['id']} ${session.company?['id']}'));
           },
         ),
       ),

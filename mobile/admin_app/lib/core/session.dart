@@ -44,6 +44,8 @@ class Session extends ChangeNotifier {
   bool get isPlatformOwner => profile?['role'] == 'platform_owner';
   Json? get company => profile?['company'] is Map ? Json.from(profile!['company'] as Map) : null;
   String get companyName => '${company?['name'] ?? (isPlatformOwner ? 'Platform' : '')}';
+  /// Every company this Super Admin may open (more than one shows a switch on My account).
+  List<Json> get companies => [for (final c in (profile?['companies'] as List? ?? const []).whereType<Map>()) Json.from(c)];
   bool get isPharma => company?['industry'] == 'pharma';
 
   /// Same rule as the web console: no list from the server means every module.
@@ -72,10 +74,19 @@ class Session extends ChangeNotifier {
   Future<void> signIn(String email, String password) async {
     api.token = null;
     final res = await api.post('/auth/login', body: {'email': email.trim(), 'password': password});
-    final map = Json.from(res as Map);
-    api.token = map['token'] as String;
+    await _use(Json.from(res as Map));
+  }
+
+  /// Moves this login to another of its companies; the server answers with a new session.
+  Future<void> switchCompany(String companyId) async {
+    final res = await api.post('/auth/switch-company', body: {'companyId': companyId});
+    await _use(Json.from(res as Map));
+  }
+
+  Future<void> _use(Json session) async {
+    api.token = session['token'] as String;
     await vault.write(api.token!);
-    profile = Json.from(map['admin'] as Map);
+    profile = Json.from(session['admin'] as Map);
     notice = null;
     notifyListeners();
   }

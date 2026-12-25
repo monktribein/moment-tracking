@@ -3,9 +3,14 @@ import 'dart:convert';
 import 'package:admin_app/core/api.dart';
 import 'package:admin_app/core/session.dart';
 import 'package:admin_app/main.dart';
+import 'package:admin_app/demo/demo_server.dart';
 import 'package:admin_app/screens/field.dart';
+import 'package:admin_app/screens/field_reports.dart';
 import 'package:admin_app/screens/menu.dart';
+import 'package:admin_app/screens/orders_summary.dart';
+import 'package:admin_app/screens/roles.dart';
 import 'package:admin_app/screens/structure.dart';
+import 'package:admin_app/screens/system.dart';
 import 'package:admin_app/ui/form.dart';
 import 'package:admin_app/ui/resource.dart';
 import 'package:flutter/material.dart';
@@ -39,6 +44,13 @@ Map<String, dynamic> row(String status) => {
       'counts': {'staff': 4, 'leads': 12}, 'lat': 27.49, 'lng': 77.67, 'minutesAgo': 3, 'productId': 'p1',
     };
 
+/// The visit, its proof and the customer's review, as the server keeps them on a lead.
+const visited = {
+  'visit': {'checkedInAt': '2026-12-10T06:00:00.000Z', 'checkedOutAt': '2026-12-10T06:45:00.000Z', 'agentName': 'Ravi Kumar', 'checkInLocation': {'lat': 27.4, 'lng': 77.6}, 'distanceFromShopM': 80, 'otpVerifiedAt': '2026-12-10T06:40:00.000Z'},
+  'completion': {'completedAt': '2026-12-10T06:44:00.000Z', 'byName': 'Ravi Kumar', 'byCode': 'AG-1', 'images': ['https://img.test/1.jpg'], 'note': 'Counter checked'},
+  'review': {'requestedAt': '2026-12-10T06:30:00.000Z', 'phone': '9876500000', 'rating': 4, 'comment': 'Very helpful', 'reviewedAt': '2026-12-10T06:40:00.000Z', 'otpVerified': true},
+};
+
 class FakeServer {
   FakeServer({this.role = 'super_admin', this.industry = 'marketing'});
 
@@ -47,13 +59,15 @@ class FakeServer {
   final calls = <String>[];
   final bodies = <String, Object?>{};
   String status = 'pending';
+  String companyId = 'c1';
 
   Map<String, dynamic> get admin => {
         'id': 'adm1', 'name': 'Priya Verma', 'email': 'admin@example.test', 'role': role,
+        'companies': role == 'platform_owner' ? const <Object>[] : const [{'id': 'c1', 'name': 'Eco Sor', 'status': 'active'}, {'id': 'c2', 'name': 'Shree Power', 'status': 'active'}, {'id': 'c3', 'name': 'Old Firm', 'status': 'suspended'}],
         'company': role == 'platform_owner'
             ? null
             : {
-                'id': 'c1', 'name': 'Eco Sor', 'industry': industry,
+                'id': companyId, 'name': companyId == 'c1' ? 'Eco Sor' : 'Shree Power', 'industry': industry,
                 'modules': industry == 'pharma'
                     ? ['pharma_doctors', 'pharma_trade', 'pharma_products', 'pharma_visits', 'pharma_dcr', 'pharma_tour_plans', 'hr']
                     : ['sales', 'orders', 'service', 'hr', 'field_tracking'],
@@ -74,7 +88,13 @@ class FakeServer {
             return _json({'success': true, 'data': {'token': 't1', 'admin': admin}});
           }
           if (path == '/auth/me') return _json({'success': true, 'data': admin});
+          if (path == '/auth/switch-company') {
+            companyId = '${(jsonDecode(req.body) as Map)['companyId']}';
+            return _json({'data': {'token': 't2', 'admin': admin}});
+          }
           if (req.method != 'GET') return _json({'success': true, 'data': {}});
+          if (path == '/lead-collection/admin/leads/visited') return _json({'data': {...row(status), '_id': 'visited', ...visited}});
+          if (path.endsWith('/tracking/history')) return _json({'data': [{'date': '2026-12-20', 'totalKm': 12.5, 'fixes': 90}]});
           final rows = [row(status)];
           final paged = {'success': true, 'data': rows, 'meta': {'page': 1, 'limit': 25, 'total': 1}};
           if (path.endsWith('/leads/stats')) return _json({'data': {'total': 12, 'pending': 3, 'converted': 2, 'capturedLast7Days': 5}});
@@ -86,9 +106,9 @@ class FakeServer {
           if (path.startsWith('/lead-collection/admin/attendance/agent/')) return _json({'data': {'summary': {}, 'records': [row('present')]}});
           if (path == '/v1/roles/hierarchy') {
             return _json({'data': {'roles': [
-              {'id': 'r1', 'name': 'Sales Manager', 'parentRoleId': null, 'memberCount': 1},
-              {'id': 'r2', 'name': 'Field Sales', 'parentRoleId': 'r1', 'memberCount': 1},
-            ], 'employees': [
+              {'id': 'r1', 'code': 'sales_manager', 'name': 'Sales Manager', 'parentRoleId': null, 'memberCount': 1, 'isSystem': true, 'permissions': ['leaves.approve']},
+              {'id': 'r2', 'code': 'field_sales', 'name': 'Field Sales', 'parentRoleId': 'r1', 'memberCount': 1, 'isSystem': false, 'permissions': ['visits.view']},
+            ], 'catalogue': {'leaves.approve': 'Approve or reject leave', 'visits.view': 'See sales visits', 'dcr.submit': 'Submit your Daily Call Report', 'brand.new': 'Something newer than the app'}, 'employees': [
               {'id': 'e1', 'name': 'Asha Mehta', 'roleId': 'r1', 'managerId': null, 'isActive': true},
               {'id': 'e2', 'name': 'Ravi Kumar', 'roleId': 'r2', 'managerId': null, 'isActive': true},
             ]}});
@@ -330,6 +350,156 @@ void main() {
     await tester.tap(find.byType(RecordTile).first);
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a role is created under another one, and top level is sent as null', (tester) async {
+    final (server, _) = await start(tester);
+    tester.state<NavigatorState>(find.byType(Navigator).first).push(MaterialPageRoute(builder: (_) => const RolesScreen()));
+    await settle(tester);
+    expect(find.text('Your roles (1)'), findsOneWidget);
+    expect(find.text('Built-in roles (1)'), findsOneWidget);
+    await tester.tap(find.text('New role'));
+    await settle(tester);
+    await tester.enterText(find.byType(TextField).first, 'Area Head');
+    await tester.tap(find.byType(DropdownButtonFormField<String>).first);
+    await settle(tester);
+    await tester.tap(find.text('Nobody (top level)').last);
+    await settle(tester);
+    await tester.tap(find.widgetWithText(FilledButton, 'Create role'));
+    await settle(tester);
+    expect(server.bodies['POST /v1/roles'], {'name': 'Area Head', 'parentRoleId': null});
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('permissions are grouped, saved as a list, and a built-in role cannot be deleted', (tester) async {
+    final (server, _) = await start(tester);
+    tester.state<NavigatorState>(find.byType(Navigator).first).push(MaterialPageRoute(builder: (_) => const RolesScreen()));
+    await settle(tester);
+    await tester.tap(find.text('Sales Manager'));
+    await settle(tester);
+    expect(find.byTooltip('Delete role'), findsNothing);
+    expect(find.text('Save permissions'), findsNothing); // nothing changed yet
+    expect(find.text('Sales (0/1)'), findsOneWidget);
+    expect(find.text('HR (1/1)'), findsOneWidget);
+    expect(find.text('Other (0/1)'), findsOneWidget);
+    expect(find.text('Submit your Daily Call Report'), findsNothing); // not a pharma company
+    await tester.tap(find.text('See sales visits'));
+    await settle(tester);
+    // Leaving with a change asks first.
+    await tester.pageBack();
+    await settle(tester);
+    expect(find.text('Discard changes?'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await settle(tester);
+    await tester.tap(find.text('Save permissions'));
+    await settle(tester);
+    expect((server.bodies['PUT /v1/roles/r1/permissions'] as Map)['permissions'], unorderedEquals(['leaves.approve', 'visits.view']));
+    await tester.tap(find.text('Field Sales'));
+    await settle(tester);
+    await tester.tap(find.byTooltip('Delete role'));
+    await settle(tester);
+    await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
+    await settle(tester);
+    expect(server.calls, contains('DELETE /v1/roles/r2'));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a Super Admin with more companies switches from My account', (tester) async {
+    final (server, session) = await start(tester);
+    tester.state<NavigatorState>(find.byType(Navigator).first).push(MaterialPageRoute(builder: (_) => const AccountScreen()));
+    await settle(tester);
+    expect(find.text('You are here'), findsOneWidget);
+    expect(find.text('Suspended'), findsOneWidget);
+    await tester.tap(find.text('Shree Power'));
+    await settle(tester);
+    await tester.tap(find.widgetWithText(FilledButton, 'Switch'));
+    await tester.pumpAndSettle();
+    expect(server.bodies['POST /auth/switch-company'], {'companyId': 'c2'});
+    expect(session.companyName, 'Shree Power');
+    expect(session.api.token, 't2');
+    expect((session.vault as MemoryVault).token, 't2');
+    expect(find.byType(AccountScreen), findsNothing); // back on a fresh home page
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a lead shows the visit, the proof and the review as cards', (tester) async {
+    await start(tester);
+    tester.state<NavigatorState>(find.byType(Navigator).first).push(MaterialPageRoute(builder: (_) => RecordScreen(resource: leadsResource(), row: {...row('pending'), '_id': 'visited'})));
+    await settle(tester);
+    for (final text in ['Shop visit', '80 m', 'Completed with', 'Counter checked', 'Customer review', '4 / 5', '“Very helpful”']) {
+      await tester.scrollUntilVisible(find.text(text), 150, scrollable: find.byType(Scrollable).last);
+    }
+    expect(find.textContaining('45m'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a field agent shows the distance of each day', (tester) async {
+    await start(tester);
+    tester.state<NavigatorState>(find.byType(Navigator).first).push(MaterialPageRoute(builder: (_) => AgentScreen(agent: row('active'))));
+    await settle(tester);
+    expect(find.text('Distance by day'), findsOneWidget);
+    expect(find.text('12.5 km'), findsOneWidget);
+  });
+
+  Future<List<Uri>> openDemo(WidgetTester tester, Widget screen) async {
+    tester.view.physicalSize = const Size(600, 2600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final asked = <Uri>[];
+    final demo = demoClient();
+    final api = Api(baseUrl: 'https://demo.local/api', client: MockClient((req) async {
+      asked.add(req.url);
+      return http.Response.fromStream(await demo.send(http.Request(req.method, req.url)));
+    }));
+    final session = Session(api, vault: MemoryVault()..token = 't');
+    await tester.pumpWidget(AdminApp(session: session));
+    await session.restore();
+    await tester.pumpAndSettle();
+    tester.state<NavigatorState>(find.byType(Navigator).first).push(MaterialPageRoute(builder: (_) => screen));
+    await settle(tester);
+    asked.clear();
+    return asked;
+  }
+
+  testWidgets('the orders summary shows the pipeline, and a status opens its orders', (tester) async {
+    final asked = await openDemo(tester, const OrdersSummaryScreen());
+    expect(find.text('132'), findsOneWidget); // all orders
+    expect(find.text('109'), findsOneWidget); // approved + processed
+    expect(find.text('8 payments to verify'), findsOneWidget);
+    expect(find.text('BANK TRANSFER'), findsOneWidget);
+    expect(find.text('Jul'), findsOneWidget);
+    await tester.tap(find.text('Correction required'));
+    await settle(tester);
+    expect(asked.first.path, endsWith('/v1/purchase-requests'));
+    expect(asked.first.queryParameters['status'], 'correction_required');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('field reports: leads are filtered by the server, agents by duty', (tester) async {
+    final asked = await openDemo(tester, const FieldReportsScreen());
+    expect(find.text('8 leads'), findsOneWidget);
+    await tester.ensureVisible(find.widgetWithText(ChoiceChip, 'Rejected'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Rejected'));
+    await settle(tester);
+    expect(asked.single.queryParameters['status'], 'rejected');
+    expect(find.text('2 leads match'), findsOneWidget);
+    await tester.enterText(find.byType(TextField).first, 'nothing like this');
+    await tester.pump(const Duration(milliseconds: 500));
+    await settle(tester);
+    expect(asked.last.queryParameters['search'], 'nothing like this');
+    expect(find.textContaining('No lead matches'), findsOneWidget);
+    await tester.tap(find.text('Field agents').first);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('8 people'), findsOneWidget);
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Checked out'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('2 people'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  test('CSV cells are quoted, and a formula stays text', () {
+    expect(toCsv(['Shop', 'Phone'], [['Sharma, "A"', '+9198'], ['=1+1', null]]), 'Shop,Phone\r\n"Sharma, ""A""",\'+9198\r\n\'=1+1,\r\n');
   });
 
   testWidgets('an expired login returns to the sign-in screen with the reason', (tester) async {
