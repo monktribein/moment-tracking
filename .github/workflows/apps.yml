@@ -35,7 +35,9 @@ jobs:
           failed=""
           for app in mobile/app_kit mobile mobile/admin_app mobile/distributor_app mobile/eco_core mobile/eco_employee mobile/eco_customer pharma/app; do
             echo "::group::$app"
-            (cd "$app" && flutter pub get && flutter analyze --no-fatal-infos && flutter test) || failed="$failed $app"
+            for step in "pub get" "analyze --no-fatal-infos" "test"; do
+              (cd "$app" && flutter $step) || { failed="$failed, $app (flutter $step)"; break; }
+            done
             echo "::endgroup::"
           done
-          [ -z "$failed" ] || { echo "::error::Failed:$failed"; exit 1; }
+          [ -z "$failed" ] || { echo "::error::Failed: ${failed#, }"; exit 1; }

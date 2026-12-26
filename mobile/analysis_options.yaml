@@ -18,7 +18,9 @@ analyzer:
     - windows/**
     - macos/**
     - linux/**
-    # The Eco Sor apps are separate Flutter packages with their own pubspec and analysis_options.
+    # The other apps are separate Flutter packages with their own pubspec and analysis_options.
+    - admin_app/**
+    - distributor_app/**
     - app_kit/**
     - eco_core/**
     - eco_employee/**
