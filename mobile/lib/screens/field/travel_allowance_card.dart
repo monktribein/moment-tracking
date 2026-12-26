@@ -1,3 +1,4 @@
+import 'package:app_kit/app_kit.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -44,8 +45,8 @@ class TravelAllowanceCard extends StatefulWidget {
     this.locked = false,
   });
 
-  /// Distance covered today.
-  final double distanceKm;
+  /// Distance covered today; null while it is not known yet.
+  final double? distanceKm;
 
   /// Whose choice this is (each agent keeps their own, per day).
   final String userId;
@@ -91,7 +92,7 @@ class _TravelAllowanceCardState extends State<TravelAllowanceCard> {
   /// Past 50 km the bike cannot be claimed: ask for Bus or Train.
   void _enforceLimit() {
     final mode = _mode;
-    if (mode == null || mode.allows(widget.distanceKm)) return;
+    if (mode == null || mode.allows(widget.distanceKm ?? 0)) return;
     setState(() {
       _mode = null;
       _bikeDropped = true;
@@ -109,10 +110,11 @@ class _TravelAllowanceCardState extends State<TravelAllowanceCard> {
 
   @override
   Widget build(BuildContext context) {
-    final km = widget.distanceKm;
+    final known = widget.distanceKm != null;
+    final km = widget.distanceKm ?? 0;
     final over = km > bikeLimitKm;
     final mode = _mode;
-    final amount = mode == null ? null : km * mode.ratePerKm;
+    final amount = mode == null || !known ? null : km * mode.ratePerKm;
 
     return Card(
       child: Padding(
@@ -171,7 +173,7 @@ class _TravelAllowanceCardState extends State<TravelAllowanceCard> {
             const SizedBox(height: 12),
 
             // ── Distance against the bike limit ──────────────────────────
-            _LimitMeter(km: km),
+            _LimitMeter(km: widget.distanceKm),
             const SizedBox(height: 14),
 
             // ── Mode picker ──────────────────────────────────────────────
@@ -250,7 +252,7 @@ class _TravelAllowanceCardState extends State<TravelAllowanceCard> {
                     crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
                       Text(
-                        '${km.toStringAsFixed(2)} km',
+                        known ? '${km.toStringAsFixed(2)} km' : '—',
                         style: const TextStyle(
                           fontSize: 13,
                           fontWeight: FontWeight.w700,
@@ -355,20 +357,16 @@ class _RuleChip extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
+                OneLine(
                   title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontSize: 12.5,
                     fontWeight: FontWeight.w800,
                     color: active ? color : AppColors.muted,
                   ),
                 ),
-                Text(
+                OneLine(
                   subtitle,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontSize: 11,
                     color: active ? color : AppColors.faint,
@@ -387,10 +385,12 @@ class _RuleChip extends StatelessWidget {
 class _LimitMeter extends StatelessWidget {
   const _LimitMeter({required this.km});
 
-  final double km;
+  /// Null while it is not known yet.
+  final double? km;
 
   @override
   Widget build(BuildContext context) {
+    final km = this.km ?? 0;
     final over = km > bikeLimitKm;
     final near = !over && km >= bikeLimitKm * 0.8;
     final color = over
@@ -399,7 +399,9 @@ class _LimitMeter extends StatelessWidget {
         ? AppColors.warning
         : AppColors.success;
     final left = bikeLimitKm - km;
-    final text = over
+    final text = this.km == null
+        ? ''
+        : over
         ? '${(km - bikeLimitKm).toStringAsFixed(1)} km over the bike limit'
         : '${left.toStringAsFixed(1)} km left on a bike';
     return Column(
@@ -409,7 +411,7 @@ class _LimitMeter extends StatelessWidget {
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             Text(
-              '${km.toStringAsFixed(1)} / ${bikeLimitKm.toStringAsFixed(0)} km',
+              '${this.km == null ? '—' : km.toStringAsFixed(1)} / ${bikeLimitKm.toStringAsFixed(0)} km',
               style: const TextStyle(
                 fontSize: 12.5,
                 fontWeight: FontWeight.w800,

@@ -1,3 +1,6 @@
+import 'dart:math';
+
+import 'package:app_kit/app_kit.dart';
 import 'package:flutter/material.dart';
 
 import '../data.dart';
@@ -14,12 +17,7 @@ class ProductImage extends StatelessWidget {
   Widget build(BuildContext context) {
     final url = '${product['imageUrl'] ?? ''}';
     final placeholder = Container(width: size, height: size, color: const Color(0xFFD7EFEB), child: Icon(Icons.inventory_2_rounded, size: size * 0.45, color: Palette.brand));
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(12),
-      child: url.isEmpty
-          ? placeholder
-          : Image.network(url, width: size, height: size, fit: BoxFit.cover, errorBuilder: (_, _, _) => placeholder, loadingBuilder: (_, child, progress) => progress == null ? child : placeholder),
-    );
+    return url.isEmpty ? ClipRRect(borderRadius: BorderRadius.circular(12), child: placeholder) : NetPhoto(url, width: size, height: size, radius: 12, missing: placeholder);
   }
 }
 
@@ -52,6 +50,9 @@ void showProduct(BuildContext context, Json product) {
   );
 }
 
+/// Whether a product is one the search text [q] (in small letters) looks for.
+bool productMatches(Json product, String q) => q.isEmpty || ['name', 'model', 'sku', 'category'].any((k) => '${product[k] ?? ''}'.toLowerCase().contains(q));
+
 /// Every product, with a search box.
 class ProductsScreen extends StatefulWidget {
   const ProductsScreen({super.key, required this.store});
@@ -66,13 +67,22 @@ class _ProductsScreenState extends State<ProductsScreen> {
   String _query = '';
   String? _category;
 
+  /// Moves when the search is cleared from outside its box.
+  int _round = 0;
+
   OrderStore get store => widget.store;
+
+  void _showAll() => setState(() {
+        _query = '';
+        _category = null;
+        _round++;
+      });
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
         listenable: store,
         builder: (context, _) {
-          final q = _query.trim().toLowerCase();
+          final q = _query.toLowerCase();
           final categories = {
             for (final p in store.products)
               if ('${p['category'] ?? ''}'.isNotEmpty) '${p['category']}',
@@ -82,16 +92,18 @@ class _ProductsScreenState extends State<ProductsScreen> {
           final category = categories.contains(_category) ? _category : null;
           final rows = [
             for (final p in store.products)
-              if ((category == null || '${p['category']}' == category) &&
-                  (q.isEmpty || ['name', 'model', 'sku', 'category'].any((k) => '${p[k] ?? ''}'.toLowerCase().contains(q)))) p,
+              if ((category == null || '${p['category']}' == category) && productMatches(p, q)) p,
           ];
+          // Two side by side on a phone, more where there is room.
+          final columns = max(2, (MediaQuery.sizeOf(context).width - 32) ~/ 200);
           return Scaffold(
             appBar: AppBar(title: const Text('Products')),
             body: Column(children: [
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-                child: TextField(
-                  onChanged: (v) => setState(() => _query = v),
+                child: SearchField(
+                  key: ValueKey(_round),
+                  onSearch: (v) => setState(() => _query = v),
                   decoration: const InputDecoration(hintText: 'Search name, model or SKU', prefixIcon: Icon(Icons.search), contentPadding: EdgeInsets.symmetric(vertical: 12)),
                 ),
               ),
@@ -104,28 +116,30 @@ class _ProductsScreenState extends State<ProductsScreen> {
               Expanded(
                 child: RefreshIndicator(
                   onRefresh: store.loadProducts,
-                  child: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 24), children: [
-                    if (store.productsLoading && !store.productsLoaded)
-                      const Padding(padding: EdgeInsets.only(top: 80), child: Center(child: CircularProgressIndicator()))
-                    else if (store.productsError != null && !store.productsLoaded)
-                      Message(store.productsError!, icon: Icons.cloud_off, onRetry: store.loadProducts)
-                    else if (rows.isEmpty)
-                      const Message('No products found.', icon: Icons.inventory_2_outlined)
-                    else ...[
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 8),
-                        child: Text('${rows.length} ${rows.length == 1 ? 'product' : 'products'}', style: const TextStyle(color: Palette.muted, fontSize: 12.5, fontWeight: FontWeight.w600)),
+                  child: CustomScrollView(physics: const AlwaysScrollableScrollPhysics(), slivers: [
+                    SliverPadding(
+                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                      sliver: SliverToBoxAdapter(
+                        child: store.productsLoading && !store.productsLoaded
+                            ? SkeletonGrid(count: columns * 3, columns: columns, aspectRatio: 0.82, gap: 12, radius: 18, padding: const EdgeInsets.only(top: 26))
+                            : store.productsError != null && !store.productsLoaded
+                                ? Message(store.productsError!, icon: Icons.cloud_off, onRetry: store.loadProducts)
+                                : store.products.isEmpty
+                                    ? const Message('Your company has not added its products yet.', icon: Icons.inventory_2_outlined)
+                                    : rows.isEmpty
+                                        ? Message('No product matches "$_query".', icon: Icons.search_off, action: 'Show all products', onAction: _showAll)
+                                        : Text('${rows.length} ${rows.length == 1 ? 'product' : 'products'}', style: const TextStyle(color: Palette.muted, fontSize: 12.5, fontWeight: FontWeight.w600)),
                       ),
-                      GridView.count(
-                        crossAxisCount: 2,
-                        shrinkWrap: true,
-                        physics: const NeverScrollableScrollPhysics(),
-                        mainAxisSpacing: 12,
-                        crossAxisSpacing: 12,
-                        childAspectRatio: 0.82,
-                        children: [for (final p in rows) ProductCard(p)],
+                    ),
+                    // Only the cards near the screen are built, so only their pictures are loaded.
+                    SliverPadding(
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+                      sliver: SliverGrid.builder(
+                        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: columns, mainAxisSpacing: 12, crossAxisSpacing: 12, childAspectRatio: 0.82),
+                        itemCount: rows.length,
+                        itemBuilder: (_, i) => ProductCard(rows[i]),
                       ),
-                    ],
+                    ),
                   ]),
                 ),
               ),

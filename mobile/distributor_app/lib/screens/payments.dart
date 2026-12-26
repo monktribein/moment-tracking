@@ -30,8 +30,9 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
     final (label, color) = payStatus(state);
     final total = bills.fold<double>(0, (sum, b) => sum + (b.amount ?? 0));
     // Orders carry no price, so what is due has a count but no amount.
-    final big = state == PayState.due ? '${bills.length}' : money(total);
-    final small = state == PayState.due ? (bills.length == 1 ? 'order' : 'orders') : '${bills.length} ${bills.length == 1 ? 'order' : 'orders'}';
+    final orders = bills.length == 1 ? 'order' : 'orders';
+    final big = !store.billsLoaded ? '–' : state == PayState.due ? '${bills.length}' : money(total);
+    final small = !store.billsLoaded ? ' ' : state == PayState.due ? orders : '${bills.length} $orders';
     return Expanded(
       child: Material(
         color: Colors.white,
@@ -49,7 +50,7 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
                 Flexible(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: color, fontWeight: FontWeight.w800))),
               ]),
               const SizedBox(height: 8),
-              FittedBox(child: Text(big, style: const TextStyle(color: Palette.ink, fontSize: 20, fontWeight: FontWeight.w900))),
+              FittedBox(child: Text(big, maxLines: 1, softWrap: false, style: const TextStyle(color: Palette.ink, fontSize: 20, fontWeight: FontWeight.w900))),
               Text(small, style: const TextStyle(color: Palette.muted, fontSize: 11.5)),
             ]),
           ),
@@ -93,20 +94,23 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
         listenable: store,
         builder: (context, _) {
           final error = store.error ?? store.billsError;
-          final waiting = (store.loading || store.billsLoading) && store.bills.isEmpty;
+          final waiting = !store.billsLoaded && error == null;
           final rows = store.bills.where((b) => _state == null || b.state == _state).toList();
           return Scaffold(
             appBar: AppBar(title: const Text('Payments')),
             body: Column(children: [
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: Row(children: [
-                  _summary(PayState.paid, Icons.verified),
-                  const SizedBox(width: 10),
-                  _summary(PayState.fresh, Icons.hourglass_top),
-                  const SizedBox(width: 10),
-                  _summary(PayState.due, Icons.error_outline),
-                ]),
+                // A long sum is made smaller to fit; the three cards stay equally tall.
+                child: IntrinsicHeight(
+                  child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                    _summary(PayState.paid, Icons.verified),
+                    const SizedBox(width: 10),
+                    _summary(PayState.fresh, Icons.hourglass_top),
+                    const SizedBox(width: 10),
+                    _summary(PayState.due, Icons.error_outline),
+                  ]),
+                ),
               ),
               const SizedBox(height: 6),
               ChipRow(
@@ -117,16 +121,23 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
               Expanded(
                 child: RefreshIndicator(
                   onRefresh: store.load,
-                  child: ListView(padding: const EdgeInsets.fromLTRB(16, 6, 16, 24), children: [
+                  child: ListView(physics: const AlwaysScrollableScrollPhysics(), padding: const EdgeInsets.fromLTRB(16, 6, 16, 24), children: [
                     if (waiting)
-                      const Padding(padding: EdgeInsets.only(top: 60), child: Center(child: CircularProgressIndicator()))
-                    else if (error != null)
+                      const CardsSkeleton(rows: 4, lines: 3)
+                    else if (error != null && !store.billsLoaded)
                       Message(error, icon: Icons.cloud_off, onRetry: store.load)
-                    else if (rows.isEmpty)
-                      Message(_state == null ? 'No payments yet.' : 'Nothing under ${_state!.label}.', icon: Icons.account_balance_wallet_outlined)
-                    else
+                    else ...[
+                      if (error != null) StaleNote(error, onRetry: store.load),
+                      if (rows.isEmpty)
+                        Message(
+                          _state == null ? 'No payments yet.\nThe payment of each order you place shows here.' : 'Nothing under ${_state!.label}.',
+                          icon: Icons.account_balance_wallet_outlined,
+                          action: 'Show all payments',
+                          onAction: _state == null || store.bills.isEmpty ? null : () => setState(() => _state = null),
+                        ),
                       ..._ledger(rows),
-                    if (store.orders.length > OrderStore.billLimit && !waiting)
+                    ],
+                    if (store.billsPartial && store.billsLoaded)
                       const Text('Showing payments of your newest ${OrderStore.billLimit} orders.', textAlign: TextAlign.center, style: TextStyle(color: Palette.muted, fontSize: 12)),
                   ]),
                 ),

@@ -92,13 +92,10 @@ class ApiService {
 
   // ── Field Agent: Shift & Attendance ─────────────────────────────────────────
 
+  /// Today's attendance, null before the first check-in of the day. Throws when the server cannot be asked.
   Future<AttendanceRecord?> fieldAttendanceToday() async {
-    try {
-      final res = await client.get('/lead-collection/agent/attendance/today');
-      return AttendanceRecord.fromJson(res as Map<String, dynamic>);
-    } catch (_) {
-      return null;
-    }
+    final res = await client.get('/lead-collection/agent/attendance/today');
+    return res is Map<String, dynamic> ? AttendanceRecord.fromJson(res) : null;
   }
 
   Future<Map<String, dynamic>> fieldCheckIn(
@@ -160,6 +157,8 @@ class ApiService {
     final res = await client.post(
       '/lead-collection/agent/tracking/fixes',
       body: {'fixes': fixes},
+      // Sent every minute, and the server ignores points it already has.
+      repeatable: true,
     );
     return TrackingUpload.fromJson(res as Map<String, dynamic>);
   }

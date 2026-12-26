@@ -15,16 +15,27 @@ class TokenStore {
   static const _storage = FlutterSecureStorage(aOptions: AndroidOptions(encryptedSharedPreferences: true));
   String? _cache;
 
-  Future<String?> read() async => _cache ??= _inMemory ? null : await _storage.read(key: _key);
+  /// Null when there is none, or when the phone cannot open it any more (e.g. its backup was restored on another phone).
+  Future<String?> read() async => _cache ??= await _onPhone(() => _storage.read(key: _key));
 
+  /// On a phone that cannot store it, the sign-in lasts until the app is closed.
   Future<void> write(String token) async {
     _cache = token;
-    if (!_inMemory) await _storage.write(key: _key, value: token);
+    await _onPhone(() => _storage.write(key: _key, value: token));
   }
 
   Future<void> clear() async {
     _cache = null;
-    if (!_inMemory) await _storage.delete(key: _key);
+    await _onPhone(() => _storage.delete(key: _key));
+  }
+
+  Future<T?> _onPhone<T>(Future<T?> Function() use) async {
+    if (_inMemory) return null;
+    try {
+      return await use();
+    } catch (_) {
+      return null;
+    }
   }
 
   /// When the token expires (from its `exp` claim), or null if it cannot be read.

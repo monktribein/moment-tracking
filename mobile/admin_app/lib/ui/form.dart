@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:app_kit/app_kit.dart';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
@@ -364,7 +365,8 @@ class _PickSheetState extends State<_PickSheet> {
   List<Json>? _rows;
   String? _error;
   String _search = '';
-  Timer? _debounce;
+  bool _loading = true;
+  int _generation = 0;
 
   @override
   void initState() {
@@ -372,18 +374,26 @@ class _PickSheetState extends State<_PickSheet> {
     _load();
   }
 
-  @override
-  void dispose() {
-    _debounce?.cancel();
-    super.dispose();
-  }
-
   Future<void> _load() async {
+    final generation = ++_generation;
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
     try {
       final page = await context.api.list(widget.source.path, query: {...widget.source.query, 'limit': 100, 'search': _search});
-      if (mounted) setState(() => _rows = page.items);
+      // The answer to an earlier search may arrive late.
+      if (!mounted || generation != _generation) return;
+      setState(() {
+        _rows = page.items;
+        _loading = false;
+      });
     } catch (e) {
-      if (mounted) setState(() => _error = '$e');
+      if (!mounted || generation != _generation) return;
+      setState(() {
+        _error = '$e';
+        _loading = false;
+      });
     }
   }
 
@@ -397,20 +407,20 @@ class _PickSheetState extends State<_PickSheet> {
         child: Column(children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-            child: TextField(
+            child: SearchField(
               decoration: InputDecoration(hintText: 'Search ${widget.title.toLowerCase()}', prefixIcon: const Icon(Icons.search)),
-              onChanged: (v) {
-                setState(() => _search = v.trim());
-                _debounce?.cancel();
-                _debounce = Timer(const Duration(milliseconds: 400), _load);
+              onSearch: (text) {
+                _search = text;
+                _load();
               },
             ),
           ),
+          RefreshLine(_loading && rows != null),
           Expanded(
             child: _error != null
-                ? SingleChildScrollView(child: EmptyState(_error!, icon: Icons.cloud_off))
-                : rows == null
-                    ? const Center(child: CircularProgressIndicator())
+                ? SingleChildScrollView(child: EmptyState(_error!, icon: Icons.cloud_off, action: 'Try again', onAction: _load))
+                : rows == null || (_loading && rows.isEmpty)
+                    ? const SkeletonList(lines: 1)
                     : rows.isEmpty
                         ? const SingleChildScrollView(child: EmptyState('Nothing found'))
                         : ListView.builder(

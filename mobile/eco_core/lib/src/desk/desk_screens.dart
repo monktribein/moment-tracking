@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:app_kit/app_kit.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -7,10 +8,10 @@ import 'package:share_plus/share_plus.dart';
 
 import '../api/api_client.dart';
 import '../auth/session.dart';
-import '../screens/common_screens.dart';
 import '../theme/eco_theme.dart';
 import '../util/format.dart';
 import '../widgets/eco_widgets.dart';
+import '../widgets/loading.dart';
 import 'desk_form.dart';
 import 'desk_kinds.dart';
 import 'desk_records.dart';
@@ -67,71 +68,69 @@ class _TargetsScreenState extends ConsumerState<TargetsScreen> {
       body: Column(children: [
         MonthBar(month: _month, onChanged: (m) => setState(() => _month = m)),
         Expanded(
-          child: KeyedSubtree(
-            key: ValueKey(_month),
-            child: Loader<Json>(
-              key: _loader,
-              load: () async => _json(await ref.read(apiClientProvider).get('/v1/sales/targets', query: {'month': _month})),
-              builder: (context, d, _) {
-                final s = _json(d['summary']);
-                final people = _rows(d['rows']);
-                final orders = _rows(d['orders']);
-                return ListView(padding: const EdgeInsets.fromLTRB(14, 6, 14, 28), children: [
-                  if (people.isEmpty) const EmptyView(text: 'No sales people to show', icon: Icons.flag_outlined),
-                  if (people.length > 1)
-                    DeskPanel(
-                      title: 'Whole team',
-                      child: Column(children: [
-                        DeskProgress(label: 'Units', done: _n(s['totalActualUnits']), target: _n(s['totalTargetUnits'])),
-                        DeskProgress(label: 'Sales', done: _n(s['totalActualAmount']), target: _n(s['totalTargetAmount']), money: true, color: EcoColors.orange),
-                        DeskProgress(label: 'Visits', done: _n(s['totalActualVisits']), target: _n(s['totalTargetVisits']), color: EcoColors.violet),
-                        DeskProgress(label: 'Leads', done: _n(s['totalActualLeads']), target: _n(s['totalTargetLeads']), color: EcoColors.teal),
-                      ]),
-                    ),
-                  for (final p in people)
-                    EcoCard(
-                      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                        Row(children: [
-                          DeskAvatar('${p['employeeName']}', size: 40),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                              Text('${p['employeeName']}', style: const TextStyle(fontWeight: FontWeight.w800)),
-                              Text(joinParts([words(p['role']), '${p['ordersCount'] ?? 0} orders']), style: const TextStyle(color: EcoColors.muted, fontSize: 12.5)),
-                            ]),
-                          ),
-                          if (manage) TextButton.icon(onPressed: () => _set(p), icon: const Icon(Icons.flag_outlined, size: 18), label: const Text('Set')),
-                        ]),
-                        const SizedBox(height: 8),
-                        DeskProgress(label: 'Units', done: _n(p['actualUnits']), target: _n(p['targetUnits'])),
-                        DeskProgress(label: 'Sales', done: _n(p['actualAmount']), target: _n(p['targetAmount']), money: true, color: EcoColors.orange),
-                        DeskProgress(label: 'Visits', done: _n(p['actualVisits']), target: _n(p['targetVisits']), color: EcoColors.violet),
-                        DeskProgress(label: 'Leads', done: _n(p['actualLeads']), target: _n(p['targetLeads']), color: EcoColors.teal),
-                        if ('${p['notes'] ?? ''}'.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: Text('${p['notes']}', style: const TextStyle(color: EcoColors.muted, fontSize: 13))),
-                      ]),
-                    ),
-                  if (orders.isNotEmpty) ...[
-                    SectionTitle('Orders of ${monthText(_month)}'),
-                    for (final o in orders)
-                      EcoCard(
-                        onTap: () => context.openDesk<void>(DeskRecordScreen(kind: ordersKind, row: o)),
-                        child: Row(children: [
-                          Expanded(
-                            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                              Text('${o['distributorName']}', style: const TextStyle(fontWeight: FontWeight.w700)),
-                              Text(joinParts([o['requestNo'], '${o['units']} units', inDate(o['createdAt'])]), style: const TextStyle(color: EcoColors.muted, fontSize: 13)),
-                            ]),
-                          ),
-                          Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-                            if (_n(o['amount']) > 0) Padding(padding: const EdgeInsets.only(bottom: 4), child: Text(inr(o['amount']), style: const TextStyle(fontWeight: FontWeight.w800))),
-                            StatusChip('${o['status']}'),
+          child: Loader<Json>(
+            key: _loader,
+            subject: _month,
+            load: () async => _json(await ref.read(apiClientProvider).get('/v1/sales/targets', query: {'month': _month})),
+            builder: (context, d, _) {
+              final s = _json(d['summary']);
+              final people = _rows(d['rows']);
+              final orders = _rows(d['orders']);
+              return ListView(padding: const EdgeInsets.fromLTRB(14, 6, 14, 28), children: [
+                if (people.isEmpty) const EmptyView(text: 'No sales people to show', icon: Icons.flag_outlined),
+                if (people.length > 1)
+                  DeskPanel(
+                    title: 'Whole team',
+                    child: Column(children: [
+                      DeskProgress(label: 'Units', done: _n(s['totalActualUnits']), target: _n(s['totalTargetUnits'])),
+                      DeskProgress(label: 'Sales', done: _n(s['totalActualAmount']), target: _n(s['totalTargetAmount']), money: true, color: EcoColors.orange),
+                      DeskProgress(label: 'Visits', done: _n(s['totalActualVisits']), target: _n(s['totalTargetVisits']), color: EcoColors.violet),
+                      DeskProgress(label: 'Leads', done: _n(s['totalActualLeads']), target: _n(s['totalTargetLeads']), color: EcoColors.teal),
+                    ]),
+                  ),
+                for (final p in people)
+                  EcoCard(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                      Row(children: [
+                        DeskAvatar('${p['employeeName']}', size: 40),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            Text('${p['employeeName']}', style: const TextStyle(fontWeight: FontWeight.w800)),
+                            Text(joinParts([words(p['role']), '${p['ordersCount'] ?? 0} orders']), style: const TextStyle(color: EcoColors.muted, fontSize: 12.5)),
                           ]),
+                        ),
+                        if (manage) TextButton.icon(onPressed: () => _set(p), icon: const Icon(Icons.flag_outlined, size: 18), label: const Text('Set')),
+                      ]),
+                      const SizedBox(height: 8),
+                      DeskProgress(label: 'Units', done: _n(p['actualUnits']), target: _n(p['targetUnits'])),
+                      DeskProgress(label: 'Sales', done: _n(p['actualAmount']), target: _n(p['targetAmount']), money: true, color: EcoColors.orange),
+                      DeskProgress(label: 'Visits', done: _n(p['actualVisits']), target: _n(p['targetVisits']), color: EcoColors.violet),
+                      DeskProgress(label: 'Leads', done: _n(p['actualLeads']), target: _n(p['targetLeads']), color: EcoColors.teal),
+                      if ('${p['notes'] ?? ''}'.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: Text('${p['notes']}', style: const TextStyle(color: EcoColors.muted, fontSize: 13))),
+                    ]),
+                  ),
+                if (orders.isNotEmpty) ...[
+                  SectionTitle('Orders of ${monthText(_month)}'),
+                  for (final o in orders)
+                    EcoCard(
+                      onTap: () => context.openDesk<void>(DeskRecordScreen(kind: ordersKind, row: o)),
+                      child: Row(children: [
+                        Expanded(
+                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            Text('${o['distributorName']}', style: const TextStyle(fontWeight: FontWeight.w700)),
+                            Text(joinParts([o['requestNo'], '${o['units']} units', inDate(o['createdAt'])]), style: const TextStyle(color: EcoColors.muted, fontSize: 13)),
+                          ]),
+                        ),
+                        Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                          if (_n(o['amount']) > 0) Padding(padding: const EdgeInsets.only(bottom: 4), child: Text(inr(o['amount']), style: const TextStyle(fontWeight: FontWeight.w800))),
+                          StatusChip('${o['status']}'),
                         ]),
-                      ),
-                  ],
-                ]);
-              },
-            ),
+                      ]),
+                    ),
+                ],
+              ]);
+            },
           ),
         ),
       ]),
@@ -186,24 +185,13 @@ class ReportsScreen extends ConsumerStatefulWidget {
 }
 
 class _ReportsScreenState extends ConsumerState<ReportsScreen> {
-  static const _limit = 50;
-
   late final Map<String, List<String>> _all = reportsFor(context.ecoUser);
   late String _kind = _all.keys.firstOrNull ?? '';
   late String _section = _all[_kind]?.first ?? '';
   DateTimeRange? _range;
   bool _sharing = false;
-  final _more = <Json>[];
-  int _page = 1;
-  bool _loadingMore = false;
 
   Map<String, dynamic> get _query => {'section': _section, if (_range != null) ...{'from': apiDay(_range!.start), 'to': apiDay(_range!.end)}};
-
-  void _choose(VoidCallback change) => setState(() {
-        change();
-        _more.clear();
-        _page = 1;
-      });
 
   Future<void> _share() async {
     setState(() => _sharing = true);
@@ -214,16 +202,14 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
     if (mounted) setState(() => _sharing = false);
   }
 
-  Future<void> _loadMore() async {
-    final kind = _kind, section = _section;
-    setState(() => _loadingMore = true);
-    await runSubmit(context, () async {
-      final p = await ref.read(apiClientProvider).page('/v1/reports/$kind', query: {..._query, 'page': _page + 1, 'limit': _limit});
-      if (kind != _kind || section != _section) return;
-      _more.addAll(p.items);
-      _page++;
-    });
-    if (mounted) setState(() => _loadingMore = false);
+  Widget? _figures(Paged p) {
+    final summary = _json(p.extra['summary']).entries.where((e) => e.value is num).take(4).toList();
+    const colors = [EcoColors.blue, EcoColors.green, EcoColors.orange, EcoColors.violet];
+    if (summary.isEmpty) return null;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 4),
+      child: SummaryStrip(items: [for (var i = 0; i < summary.length; i++) (label: _label(summary[i].key), value: _figure(summary[i].key, summary[i].value as num), color: colors[i])]),
+    );
   }
 
   Widget _chips(List<String> values, String selected, ValueChanged<String> pick) => SizedBox(
@@ -232,7 +218,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
           for (final v in values)
             Padding(
               padding: const EdgeInsets.only(right: 8),
-              child: ChoiceChip(label: Text(v == 'hr' ? 'HR' : (v == 'requests' ? 'Orders' : (v == 'followups' ? 'Follow-ups' : words(v)))), showCheckmark: false, selected: v == selected, onSelected: (_) => _choose(() => pick(v))),
+              child: ChoiceChip(label: Text(v == 'hr' ? 'HR' : (v == 'requests' ? 'Orders' : (v == 'followups' ? 'Follow-ups' : words(v)))), showCheckmark: false, selected: v == selected, onSelected: (_) => setState(() => pick(v))),
             ),
         ]),
       );
@@ -248,7 +234,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
           icon: Badge(isLabelVisible: _range != null, child: const Icon(Icons.date_range_outlined)),
           onPressed: () async {
             final r = await showDateRangePicker(context: context, firstDate: DateTime(2020), lastDate: DateTime.now().add(const Duration(days: 365)), initialDateRange: _range);
-            if (r != null) _choose(() => _range = r);
+            if (r != null && mounted) setState(() => _range = r);
           },
         ),
         if (me.can('reports.export')) IconButton(tooltip: 'Share as CSV', onPressed: _sharing ? null : _share, icon: const Icon(Icons.ios_share)),
@@ -266,36 +252,18 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
             alignment: Alignment.centerLeft,
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 14),
-              child: InputChip(label: Text('${inDate(apiDay(_range!.start))} – ${inDate(apiDay(_range!.end))}'), onDeleted: () => _choose(() => _range = null)),
+              child: InputChip(label: Text('${inDate(apiDay(_range!.start))} – ${inDate(apiDay(_range!.end))}'), onDeleted: () => setState(() => _range = null)),
             ),
           ),
         Expanded(
-          child: Loader<Paged>(
-            key: ValueKey('$_kind$_section$_range'),
-            load: () {
-              _more.clear();
-              _page = 1;
-              return ref.read(apiClientProvider).page('/v1/reports/$_kind', query: {..._query, 'limit': _limit});
-            },
-            builder: (context, p, _) {
-              final rows = [...p.items, ..._more];
-              final summary = _json(p.extra['summary']).entries.where((e) => e.value is num).toList();
-              const colors = [EcoColors.blue, EcoColors.green, EcoColors.orange, EcoColors.violet];
-              return ListView(padding: const EdgeInsets.fromLTRB(14, 6, 14, 28), children: [
-                if (summary.isNotEmpty)
-                  SummaryStrip(items: [
-                    for (var i = 0; i < summary.length && i < 4; i++) (label: _label(summary[i].key), value: _figure(summary[i].key, summary[i].value as num), color: colors[i]),
-                  ]),
-                if (rows.isEmpty) const Padding(padding: EdgeInsets.only(top: 30), child: EmptyView(text: 'Nothing to report', hint: 'Choose other dates.', icon: Icons.bar_chart)),
-                const SizedBox(height: 4),
-                for (final r in rows) _ReportRow(section: _section, row: r),
-                if (rows.length < p.total)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 8),
-                    child: OutlinedButton(onPressed: _loadingMore ? null : _loadMore, child: Text(_loadingMore ? 'Loading…' : 'Show more (${rows.length} of ${p.total})')),
-                  ),
-              ]);
-            },
+          child: PagedList(
+            subject: '$_kind$_query',
+            load: (page) => ref.read(apiClientProvider).page('/v1/reports/$_kind', query: {..._query, 'page': page, 'limit': 50}),
+            header: _figures,
+            counted: true,
+            padding: const EdgeInsets.fromLTRB(14, 6, 14, 28),
+            empty: const EmptyView(text: 'Nothing to report', hint: 'Choose other dates.', icon: Icons.bar_chart),
+            row: (_, r, _) => _ReportRow(section: _section, row: r),
           ),
         ),
       ]),
@@ -378,6 +346,7 @@ class OrdersSummaryScreen extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(title: const Text('Orders summary')),
       body: Loader<Json>(
+        skeleton: const EcoBoard(),
         load: () async => _json(await ref.read(apiClientProvider).get('/v1/dashboard/orders')),
         builder: (context, d, _) {
           final pay = _json(d['payments']);
@@ -439,9 +408,10 @@ class _CountRow extends StatelessWidget {
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 7),
           child: Row(children: [
-            SizedBox(width: 130, child: Text(label, style: const TextStyle(fontSize: 13.5))),
+            SizedBox(width: 122, child: OneLine(label, style: const TextStyle(fontSize: 13.5))),
+            const SizedBox(width: 8),
             Expanded(child: ClipRRect(borderRadius: BorderRadius.circular(5), child: LinearProgressIndicator(value: total == 0 ? 0 : (count / total).toDouble(), minHeight: 8, color: color, backgroundColor: EcoColors.border))),
-            SizedBox(width: 40, child: Text('$count', textAlign: TextAlign.end, style: const TextStyle(fontWeight: FontWeight.w800))),
+            SizedBox(width: 40, child: OneLine('$count', alignment: Alignment.centerRight, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800))),
           ]),
         ),
       );
@@ -525,6 +495,7 @@ class _PayrollRulesScreenState extends ConsumerState<PayrollRulesScreen> {
       appBar: AppBar(title: const Text('Salary rules')),
       body: Loader<Json>(
         key: _loader,
+        skeleton: const SkeletonPage(blocks: 1, lines: 4, padding: EdgeInsets.fromLTRB(14, 56, 14, 0)),
         load: () async => _json(await ref.read(apiClientProvider).get('/v1/settings/payroll')),
         builder: (context, d, _) => ListView(padding: const EdgeInsets.all(14), children: [
           DeskSectionCard(DeskSection('How salaries are worked out', [
@@ -655,10 +626,10 @@ class SupportBoard extends StatelessWidget {
     final total = status.values.whereType<num>().fold<num>(0, (a, b) => a + b);
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       DeskStats([
-        StatTile(label: 'Waiting for an engineer', value: '${d['awaitingAssignment'] ?? 0}', icon: Icons.assignment_late_outlined, color: EcoColors.orange, onTap: onComplaints),
+        StatTile(label: 'No engineer yet', value: '${d['awaitingAssignment'] ?? 0}', icon: Icons.assignment_late_outlined, color: EcoColors.orange, onTap: onComplaints),
         StatTile(label: 'Reopened', value: '${d['reopenedEver'] ?? 0}', icon: Icons.replay, color: EcoColors.red, onTap: onComplaints),
         StatTile(label: 'Closed (7 days)', value: '${d['closedLast7Days'] ?? 0}', icon: Icons.check_circle_outline, color: EcoColors.green, onTap: onComplaints),
-        StatTile(label: 'Average time to close', value: hours is! num ? '—' : (hours >= 48 ? '${(hours / 24).toStringAsFixed(1)} days' : '$hours h'), icon: Icons.timer_outlined, color: EcoColors.blue),
+        StatTile(label: 'Avg. time to close', value: hours is! num ? '—' : (hours >= 48 ? '${(hours / 24).toStringAsFixed(1)} days' : '$hours h'), icon: Icons.timer_outlined, color: EcoColors.blue),
       ]),
       _PeoplePanel(title: 'My engineers', rows: [
         for (final m in _rows(d['engineers']))

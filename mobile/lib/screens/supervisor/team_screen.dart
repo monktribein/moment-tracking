@@ -1,3 +1,4 @@
+import 'package:app_kit/app_kit.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
@@ -61,7 +62,7 @@ class _TeamScreenState extends State<TeamScreen> {
   Widget _body(_Team t) {
     final duty = t.members.where((m) => _onDuty(t.today[m.id])).length;
     final away = t.members.where((m) => m.active && t.today[m.id]?.checkIn == null).length;
-    final text = _search.trim().toLowerCase();
+    final text = _search.toLowerCase();
     final shown = t.members
         .where((m) => switch (_show) {
               'duty' => _onDuty(t.today[m.id]),
@@ -93,7 +94,7 @@ class _TeamScreenState extends State<TeamScreen> {
         AppStat('Converted', '${t.summary.converted}', Icons.verified_outlined, AppColors.success, onTap: widget.onOpenLeads),
       ]),
       const SizedBox(height: 14),
-      TextField(onChanged: (v) => setState(() => _search = v), decoration: const InputDecoration(hintText: 'Search name, mobile or code', prefixIcon: Icon(Icons.search))),
+      SearchField(onSearch: (v) => setState(() => _search = v), decoration: const InputDecoration(hintText: 'Search name, mobile or code', prefixIcon: Icon(Icons.search))),
       const SizedBox(height: 8),
       SingleChildScrollView(
         scrollDirection: Axis.horizontal,
@@ -142,7 +143,7 @@ class _MemberCard extends StatelessWidget {
                 Text(member.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
                 const SizedBox(height: 2),
                 Text([member.roleName, '${member.leadCount} lead${member.leadCount == 1 ? '' : 's'}', if (d?.checkIn != null) 'In ${DateFormat('h:mm a').format(d!.checkIn!)}'].join(' · '),
-                    maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: AppColors.muted, fontSize: 12.5)),
+                    maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: AppColors.muted, fontSize: 12.5)),
               ]),
             ),
             const SizedBox(width: 8),

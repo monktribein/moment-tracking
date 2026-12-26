@@ -298,13 +298,13 @@ Resource purchasesResource({String? status}) => Resource(
         Field('items', 'Products', type: FieldType.items, required: true, source: productPick),
         const Field('remarks', 'Remarks', type: FieldType.multiline),
       ],
-      create: (api, v) => api.post('/v1/purchase-requests', body: {...v, 'source': 'android'}, headers: idempotency()),
+      create: (api, v) => api.post('/v1/purchase-requests', body: {...v, 'source': 'android'}),
       detail: (api, r) async {
         final full = await api.getMap('/v1/purchase-requests/${r['id']}');
         return _lift(full, 'request');
       },
       actions: [
-        RecordAction('Submit', Icons.send, (api, r, v) => api.post('/v1/purchase-requests/${r['id']}/submit', headers: idempotency()), when: (r) => r['status'] == 'draft', confirmText: 'Submit this request?'),
+        RecordAction('Submit', Icons.send, (api, r, v) => api.post('/v1/purchase-requests/${r['id']}/submit'), when: (r) => r['status'] == 'draft', confirmText: 'Submit this request?'),
         RecordAction('Add payment proof', Icons.receipt_long, (api, r, v) {
           final file = v['proof'] as Picked;
           return api.upload('/v1/purchase-requests/${r['id']}/payment-proof', bytes: file.bytes, filename: file.name, fields: {
@@ -320,12 +320,12 @@ Resource purchasesResource({String? status}) => Resource(
           const Field('utr', 'UTR / reference', required: true),
           const Field('proof', 'Proof photo', type: FieldType.image, required: true),
         ], row: (_) => {}),
-        RecordAction('Verify payment', Icons.verified_outlined, (api, r, v) => api.post('/v1/purchase-requests/${r['id']}/verify-payment', body: v, headers: idempotency()), when: (r) => _awaiting(r) && r['paymentStatus'] == 'pending', fields: const [Field('note', 'Note')], row: (_) => {}),
-        RecordAction('Reject payment', Icons.money_off, (api, r, v) => api.post('/v1/purchase-requests/${r['id']}/reject-payment', body: v, headers: idempotency()), when: (r) => _awaiting(r) && r['paymentStatus'] == 'pending', danger: true, fields: const [Field('reason', 'Reason', required: true)], row: (_) => {}),
-        RecordAction('Approve', Icons.check_circle_outline, (api, r, v) => api.post('/v1/purchase-requests/${r['id']}/approve', headers: idempotency()), when: (r) => _awaiting(r) && r['paymentStatus'] == 'verified', confirmText: 'Approve this order?'),
-        RecordAction('Process', Icons.local_shipping_outlined, (api, r, v) => api.post('/v1/purchase-requests/${r['id']}/process', body: v, headers: idempotency()), when: (r) => r['status'] == 'approved', fields: const [Field('externalInvoiceRef', 'Invoice reference')], row: (_) => {}),
-        RecordAction('Reject', Icons.thumb_down_outlined, (api, r, v) => api.post('/v1/purchase-requests/${r['id']}/reject', body: v, headers: idempotency()), when: _awaiting, danger: true, fields: const [Field('reason', 'Reason', required: true)], row: (_) => {}),
-        RecordAction('Cancel request', Icons.cancel_outlined, (api, r, v) => api.post('/v1/purchase-requests/${r['id']}/cancel', body: v, headers: idempotency()), when: (r) => const ['draft', 'submitted', 'under_review', 'correction_required'].contains(r['status']), danger: true, fields: const [Field('reason', 'Reason')], row: (_) => {}),
+        RecordAction('Verify payment', Icons.verified_outlined, (api, r, v) => api.post('/v1/purchase-requests/${r['id']}/verify-payment', body: v), when: (r) => _awaiting(r) && r['paymentStatus'] == 'pending', fields: const [Field('note', 'Note')], row: (_) => {}),
+        RecordAction('Reject payment', Icons.money_off, (api, r, v) => api.post('/v1/purchase-requests/${r['id']}/reject-payment', body: v), when: (r) => _awaiting(r) && r['paymentStatus'] == 'pending', danger: true, fields: const [Field('reason', 'Reason', required: true)], row: (_) => {}),
+        RecordAction('Approve', Icons.check_circle_outline, (api, r, v) => api.post('/v1/purchase-requests/${r['id']}/approve'), when: (r) => _awaiting(r) && r['paymentStatus'] == 'verified', confirmText: 'Approve this order?'),
+        RecordAction('Process', Icons.local_shipping_outlined, (api, r, v) => api.post('/v1/purchase-requests/${r['id']}/process', body: v), when: (r) => r['status'] == 'approved', fields: const [Field('externalInvoiceRef', 'Invoice reference')], row: (_) => {}),
+        RecordAction('Reject', Icons.thumb_down_outlined, (api, r, v) => api.post('/v1/purchase-requests/${r['id']}/reject', body: v), when: _awaiting, danger: true, fields: const [Field('reason', 'Reason', required: true)], row: (_) => {}),
+        RecordAction('Cancel request', Icons.cancel_outlined, (api, r, v) => api.post('/v1/purchase-requests/${r['id']}/cancel', body: v), when: (r) => const ['draft', 'submitted', 'under_review', 'correction_required'].contains(r['status']), danger: true, fields: const [Field('reason', 'Reason')], row: (_) => {}),
       ],
       extra: (context, r) => _HistorySection('/v1/purchase-requests/${r['id']}/history'),
     );
@@ -342,8 +342,8 @@ Resource paymentsResource() => Resource(
       filters: [ListFilter('status', 'Statuses', choices(['pending', 'verified', 'rejected', 'duplicate']), initial: 'pending')],
       emptyText: 'No payments to verify',
       actions: [
-        RecordAction('Verify', Icons.verified_outlined, (api, r, v) => api.post('/v1/purchase-requests/${r['requestId']}/verify-payment', body: v, headers: idempotency()), when: (r) => r['status'] == 'pending', fields: const [Field('note', 'Note')], row: (_) => {}),
-        RecordAction('Reject', Icons.money_off, (api, r, v) => api.post('/v1/purchase-requests/${r['requestId']}/reject-payment', body: v, headers: idempotency()), when: (r) => r['status'] == 'pending', danger: true, fields: const [Field('reason', 'Reason', required: true)], row: (_) => {}),
+        RecordAction('Verify', Icons.verified_outlined, (api, r, v) => api.post('/v1/purchase-requests/${r['requestId']}/verify-payment', body: v), when: (r) => r['status'] == 'pending', fields: const [Field('note', 'Note')], row: (_) => {}),
+        RecordAction('Reject', Icons.money_off, (api, r, v) => api.post('/v1/purchase-requests/${r['requestId']}/reject-payment', body: v), when: (r) => r['status'] == 'pending', danger: true, fields: const [Field('reason', 'Reason', required: true)], row: (_) => {}),
       ],
       extra: (context, r) => Padding(
         padding: const EdgeInsets.only(top: 8),

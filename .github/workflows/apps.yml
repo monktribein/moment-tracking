@@ -1,0 +1,41 @@
+name: Check the apps
+
+on:
+  push:
+    branches: [main, "app/**"]
+    paths: ["mobile/**", "pharma/app/**", ".github/workflows/apps.yml"]
+  pull_request:
+    paths: ["mobile/**", "pharma/app/**", ".github/workflows/apps.yml"]
+  workflow_dispatch:
+
+concurrency:
+  group: apps-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  FLUTTER_VERSION: 3.47.7
+
+jobs:
+  test:
+    name: Analyze and test all apps
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Flutter
+        run: |
+          git clone --quiet --depth 1 --branch "$FLUTTER_VERSION" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - run: flutter --version
+      - name: Analyze and test
+        run: |
+          failed=""
+          for app in mobile/app_kit mobile mobile/admin_app mobile/distributor_app mobile/eco_core mobile/eco_employee mobile/eco_customer pharma/app; do
+            echo "::group::$app"
+            (cd "$app" && flutter pub get && flutter analyze --no-fatal-infos && flutter test) || failed="$failed $app"
+            echo "::endgroup::"
+          done
+          [ -z "$failed" ] || { echo "::error::Failed:$failed"; exit 1; }

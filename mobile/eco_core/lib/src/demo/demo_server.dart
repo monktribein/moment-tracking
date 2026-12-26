@@ -129,8 +129,8 @@ class DemoAdapter implements HttpClientAdapter {
 
   Map<String, dynamic> _paged(List<Map<String, dynamic>> rows, Map<String, dynamic> q, [Map<String, dynamic> extra = const {}]) {
     final limit = int.tryParse('${q['limit'] ?? ''}') ?? rows.length;
-    final shown = limit > 0 && limit < rows.length ? rows.take(limit).toList() : rows;
-    return {'success': true, 'data': shown, 'meta': {'page': 1, 'limit': limit > 0 ? limit : rows.length, 'total': rows.length}, ...extra};
+    final page = int.tryParse('${q['page'] ?? ''}') ?? 1;
+    return {'success': true, 'data': rows.skip((page - 1) * limit).take(limit).toList(), 'meta': {'page': page, 'limit': limit, 'total': rows.length}, ...extra};
   }
 
   @override
@@ -285,7 +285,7 @@ class DemoAdapter implements HttpClientAdapter {
     if (path == '/v1/customer-products') {
       final prods = [
         for (var i = 0; i < 3; i++)
-          {'id': 'cp${i + 1}', 'productCategory': _products[i * 2].$3, 'model': _products[i * 2].$2, 'serialNo': 'SN${700100 + i * 11}', 'purchaseDate': '2026-0${i + 4}-1${i + 2}', 'warrantyStatus': ['eligible', 'eligible', 'pending'][i], 'distributorName': _firms[i],
+          {'id': 'cp${i + 1}', 'category': _products[i * 2].$3, 'productCategory': _products[i * 2].$3, 'model': _products[i * 2].$2, 'serialNo': 'SN${700100 + i * 11}', 'purchaseDate': '2026-0${i + 4}-1${i + 2}', 'warrantyStatus': ['eligible', 'eligible', 'pending'][i], 'distributorName': _firms[i],
            'product': {'name': _products[i * 2].$1, 'model': _products[i * 2].$2}, 'name': _products[i * 2].$1},
       ];
       final w = q['warranty'] ?? q['warrantyStatus'];

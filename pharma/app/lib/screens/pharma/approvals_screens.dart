@@ -18,8 +18,16 @@ class ApprovalsScreen extends ConsumerStatefulWidget {
 }
 
 class _ApprovalsScreenState extends ConsumerState<ApprovalsScreen> {
-  final _dcrs = GlobalKey<LoaderState<Paged>>();
-  final _plans = GlobalKey<LoaderState<Paged>>();
+  final _dcrs = GlobalKey<PagedListState>();
+  final _plans = GlobalKey<PagedListState>();
+
+  /// Opens what waits. Once it is decided it leaves the list at once.
+  Future<void> _open(GlobalKey<PagedListState> list, Map<String, dynamic> r, String path) async {
+    final decided = await context.push<bool>('$path/${r['id']}', extra: r);
+    if (decided != true) return;
+    await list.currentState?.optimistic((all) => all.withItems([for (final x in all.items) if (x['id'] != r['id']) x]), () async {});
+    await list.currentState?.reload();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -28,51 +36,34 @@ class _ApprovalsScreenState extends ConsumerState<ApprovalsScreen> {
     final api = PharmaApi(ref.read(apiClientProvider));
     final dcrOn = user != null && user.hasModule(PharmaModule.dcr) && user.can('dcr.approve');
     final plansOn = user != null && user.hasModule(PharmaModule.tourPlans) && user.can('tour_plans.approve');
-    final tabs = [if (dcrOn) const Tab(text: 'Daily reports'), if (plansOn) const Tab(text: 'Tour plans')];
+    final tabs = [if (dcrOn) fitTab('Daily reports'), if (plansOn) fitTab('Tour plans')];
     final views = <Widget>[
       if (dcrOn)
-        Loader<Paged>(
+        PagedList(
           key: _dcrs,
-          load: () => api.dcrs(toReview: true),
-          isEmpty: (p) => p.items.isEmpty,
+          load: (page) => api.dcrs(toReview: true, page: page),
           empty: const EmptyView(text: 'No reports waiting', icon: Icons.task_alt),
-          builder: (context, p, reload) => ListView(padding: const EdgeInsets.all(10), children: [
-            for (final r in p.items)
-              DcrTile(
-                dcr: r,
-                onTap: () async {
-                  await context.push('/approvals/dcr/${r['id']}', extra: r);
-                  reload();
-                },
-              ),
-          ]),
+          row: (_, r, __) => DcrTile(dcr: r, onTap: () => _open(_dcrs, r, '/approvals/dcr')),
         ),
       if (plansOn)
-        Loader<Paged>(
+        PagedList(
           key: _plans,
-          load: () => api.tourPlans(toReview: true),
-          isEmpty: (p) => p.items.isEmpty,
+          load: (page) => api.tourPlans(toReview: true, page: page),
           empty: const EmptyView(text: 'No tour plans waiting', icon: Icons.task_alt),
-          builder: (context, p, reload) => ListView(padding: const EdgeInsets.all(10), children: [
-            for (final r in p.items)
-              EcoCard(
-                onTap: () async {
-                  await context.push('/approvals/plan/${r['id']}');
-                  reload();
-                },
-                child: Row(children: [
-                  const Icon(Icons.calendar_month_outlined, color: EcoColors.violet),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text('${r['employeeName']}', style: const TextStyle(fontWeight: FontWeight.w700)),
-                      Text('${DateFormat('MMMM yyyy', 'en_IN').format(DateTime.parse('${r['month']}-01'))} · ${r['dayCount']} days planned', style: const TextStyle(color: EcoColors.muted, fontSize: 12)),
-                    ]),
-                  ),
-                  const Icon(Icons.chevron_right),
+          row: (_, r, __) => EcoCard(
+            onTap: () => _open(_plans, r, '/approvals/plan'),
+            child: Row(children: [
+              const Icon(Icons.calendar_month_outlined, color: EcoColors.violet),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('${r['employeeName']}', style: const TextStyle(fontWeight: FontWeight.w700)),
+                  Text('${DateFormat('MMMM yyyy', 'en_IN').format(DateTime.parse('${r['month']}-01'))} · ${r['dayCount']} days planned', style: const TextStyle(color: EcoColors.muted, fontSize: 12)),
                 ]),
               ),
-          ]),
+              const Icon(Icons.chevron_right),
+            ]),
+          ),
         ),
     ];
     if (tabs.isEmpty) {
@@ -106,51 +97,32 @@ class DcrReviewScreen extends ConsumerWidget {
       appBar: AppBar(title: Text('${r['employeeName']} · ${inDate(r['reportDate'])}')),
       body: Loader<Map<String, dynamic>>(
         load: () => api.dcrDay(date: r['reportDate'] as String, employeeId: r['employeeId'] as String),
-        builder: (context, d, reload) {
-          final visits = ((d['visits'] as List?) ?? []).map((e) => (e as Map).cast<String, dynamic>()).toList();
-          final current = (d['dcr'] as Map?)?.cast<String, dynamic>() ?? r;
-          final waiting = current['status'] == 'submitted';
-          return ListView(padding: const EdgeInsets.all(14), children: [
-            EcoCard(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                StatusChip(current['status'] as String?),
-                const SizedBox(height: 6),
-                InfoRow('Work', '${words(current['workType'])}${current['area'] != null ? ' · ${current['area']}' : ''}'),
-                InfoRow('Calls', 'Doctors ${current['doctorCalls']} · Chemists ${current['chemistCalls']} · Stockists ${current['stockistCalls']}'),
-                InfoRow('Submitted', inDateTime(current['submittedAt'])),
-                InfoRow('Remarks', current['remarks'] as String?),
-              ]),
-            ),
-            const SectionTitle('Visits'),
-            if (visits.isEmpty) const EmptyView(text: 'No visits recorded that day', icon: Icons.location_off_outlined),
-            for (final v in visits) VisitTile(visit: v, showEmployee: false),
-            if (waiting) ...[
-              const SizedBox(height: 12),
-              Row(children: [
-                Expanded(
-                  child: OutlinedButton(
-                    onPressed: () async {
-                      final note = await askNote(context, title: 'Return this report', label: 'What needs fixing', confirm: 'Return');
-                      if (note == null || !context.mounted) return;
-                      if (await runSubmit(context, () => api.rejectDcr(id, note), success: 'Report returned') && context.mounted) context.pop(true);
-                    },
-                    child: const Text('Return'),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: FilledButton(
-                    onPressed: () async {
-                      if (await runSubmit(context, () => api.approveDcr(id), success: 'Report approved') && context.mounted) context.pop(true);
-                    },
-                    child: const Text('Approve'),
-                  ),
-                ),
-              ]),
-            ],
-          ]);
-        },
+        // The report itself is known from the list.
+        skeleton: _page(api, r, null),
+        builder: (_, d, __) => _page(api, (d['dcr'] as Map?)?.cast<String, dynamic>() ?? r, [for (final v in (d['visits'] as List?) ?? const []) (v as Map).cast<String, dynamic>()]),
       ),
     );
   }
+
+  /// [visits] is null while they are loading.
+  Widget _page(PharmaApi api, Map<String, dynamic> report, List<Map<String, dynamic>>? visits) => ListView(padding: const EdgeInsets.all(14), children: [
+        EcoCard(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            StatusChip(report['status'] as String?),
+            const SizedBox(height: 6),
+            InfoRow('Work', '${words(report['workType'])}${report['area'] != null ? ' · ${report['area']}' : ''}'),
+            InfoRow('Calls', 'Doctors ${report['doctorCalls']} · Chemists ${report['chemistCalls']} · Stockists ${report['stockistCalls']}'),
+            InfoRow('Submitted', inDateTime(report['submittedAt'])),
+            InfoRow('Remarks', report['remarks'] as String?),
+          ]),
+        ),
+        const SectionTitle('Visits'),
+        if (visits == null)
+          const SkeletonList(rows: 3, inList: true, radius: 16, gap: 12, padding: EdgeInsets.only(top: 6))
+        else if (visits.isEmpty)
+          const EmptyView(text: 'No visits recorded that day', icon: Icons.location_off_outlined)
+        else
+          for (final v in visits) VisitTile(visit: v, showEmployee: false),
+        if (visits != null && report['status'] == 'submitted') ReviewButtons(what: 'report', approve: () => api.approveDcr(id), reject: (note) => api.rejectDcr(id, note)),
+      ]);
 }

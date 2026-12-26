@@ -72,7 +72,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       appBar: AppBar(title: const Text('Profile')),
       body: RefreshIndicator(
         onRefresh: _load,
-        child: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 32), children: [
+        child: ListView(physics: const AlwaysScrollableScrollPhysics(), padding: const EdgeInsets.fromLTRB(16, 4, 16, 32), children: [
           Container(
             margin: const EdgeInsets.only(bottom: 16),
             padding: const EdgeInsets.all(22),
@@ -82,14 +82,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
               const SizedBox(height: 12),
               Text(firm, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w800)),
               Padding(padding: const EdgeInsets.only(top: 6), child: Pill((session.roleLabel, Colors.white))),
-              if ('${d?['distributorCode'] ?? ''}'.isNotEmpty) Text('${d!['distributorCode']}', style: const TextStyle(color: Colors.white70)),
+              // The line keeps its place while the details load.
+              if (d == null || '${d['distributorCode'] ?? ''}'.isNotEmpty) Text(d == null ? ' ' : '${d['distributorCode']}', style: const TextStyle(color: Colors.white70)),
             ]),
           ),
-          if (d == null)
-            _error != null
-                ? Message(_error!, icon: Icons.cloud_off, onRetry: _load)
-                : const Padding(padding: EdgeInsets.all(30), child: Center(child: CircularProgressIndicator()))
+          if (d == null && _error != null)
+            Message(_error!, icon: Icons.cloud_off, onRetry: _load)
+          else if (d == null) ...const [Heading('Business details'), LinesSkeleton(lines: 7)]
           else ...[
+            if (_error != null) StaleNote(_error!, onRetry: _load),
             const Heading('Business details'),
             Tile(
               child: Column(children: [

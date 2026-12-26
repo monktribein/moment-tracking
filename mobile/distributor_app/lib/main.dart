@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:app_kit/app_kit.dart';
 import 'package:flutter/material.dart';
 
 import 'assign_flag.dart';
@@ -125,8 +126,10 @@ class _DistributorAppState extends State<DistributorApp> {
       navigatorKey: _navigator,
       scaffoldMessengerKey: _messenger,
       theme: appTheme(),
+      // On a tablet the app stays a readable width, in the middle.
+      builder: (_, child) => CentredApp(child: child!),
       home: session.loading
-          ? const Scaffold(body: Center(child: CircularProgressIndicator()))
+          ? const Splash()
           : session.restoreError != null
               ? Scaffold(body: Center(child: Message(session.restoreError!, icon: Icons.cloud_off, onRetry: session.restore)))
               : session.signedIn
@@ -154,7 +157,6 @@ class _ShellState extends State<Shell> {
     ..load()
     ..loadProducts();
   int _index = 0;
-  final _visited = <int>{0};
 
   @override
   void dispose() {
@@ -162,10 +164,7 @@ class _ShellState extends State<Shell> {
     super.dispose();
   }
 
-  void _go(int i) => setState(() {
-        _index = i;
-        _visited.add(i);
-      });
+  void _go(int i) => setState(() => _index = i);
 
   Widget _tab(int i) => switch (i) {
         0 => HomeScreen(store: _store, name: widget.session.name, role: widget.session.roleLabel, onOpenPayments: () => _go(1), arrived: widget.arrived),
@@ -182,18 +181,20 @@ class _ShellState extends State<Shell> {
           if (!didPop) _go(0);
         },
         child: Scaffold(
-          // A tab is built the first time it is opened.
-          body: IndexedStack(index: _index, children: [for (var i = 0; i < 5; i++) _visited.contains(i) ? _tab(i) : const SizedBox.shrink()]),
-          bottomNavigationBar: NavigationBar(
-            selectedIndex: _index,
-            onDestinationSelected: _go,
-            destinations: const [
-              NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: 'Home'),
-              NavigationDestination(icon: Icon(Icons.account_balance_wallet_outlined), selectedIcon: Icon(Icons.account_balance_wallet), label: 'Payments'),
-              NavigationDestination(icon: Icon(Icons.build_circle_outlined), selectedIcon: Icon(Icons.build_circle), label: 'Service'),
-              NavigationDestination(icon: Icon(Icons.support_agent_outlined), selectedIcon: Icon(Icons.support_agent), label: 'Connect'),
-              NavigationDestination(icon: Icon(Icons.person_outline), selectedIcon: Icon(Icons.person), label: 'Profile'),
-            ],
+          body: FadeTabs(index: _index, count: 5, builder: _tab),
+          bottomNavigationBar: TabNames(
+            const ['Home', 'Payments', 'Service', 'Connect', 'Profile'],
+            child: NavigationBar(
+              selectedIndex: _index,
+              onDestinationSelected: _go,
+              destinations: const [
+                NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: 'Home'),
+                NavigationDestination(icon: Icon(Icons.account_balance_wallet_outlined), selectedIcon: Icon(Icons.account_balance_wallet), label: 'Payments'),
+                NavigationDestination(icon: Icon(Icons.build_circle_outlined), selectedIcon: Icon(Icons.build_circle), label: 'Service'),
+                NavigationDestination(icon: Icon(Icons.support_agent_outlined), selectedIcon: Icon(Icons.support_agent), label: 'Connect'),
+                NavigationDestination(icon: Icon(Icons.person_outline), selectedIcon: Icon(Icons.person), label: 'Profile'),
+              ],
+            ),
           ),
         ),
       );

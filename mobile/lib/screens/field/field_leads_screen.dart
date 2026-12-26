@@ -1,3 +1,4 @@
+import 'package:app_kit/app_kit.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
@@ -6,6 +7,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../api/api_service.dart';
 import '../../models/lead.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/app_ui.dart';
 import 'field_create_lead_screen.dart';
 import 'escalation_notice.dart';
 import 'lead_details_sheet.dart';
@@ -18,9 +20,12 @@ class FieldLeadsScreen extends StatefulWidget {
 }
 
 class _FieldLeadsScreenState extends State<FieldLeadsScreen> {
-  final TextEditingController _searchController = TextEditingController();
+  String _search = '';
   List<Lead> _allLeads = [];
   bool _loading = true;
+
+  /// Why the list could not be loaded, while there is nothing to show instead.
+  String? _error;
 
   // Date filters: 'today', 'yesterday', 'tomorrow', 'custom', 'all'
   String _dateFilter = 'today';
@@ -49,18 +54,15 @@ class _FieldLeadsScreenState extends State<FieldLeadsScreen> {
     _fetchLeads();
   }
 
-  @override
-  void dispose() {
-    _searchController.dispose();
-    super.dispose();
-  }
-
+  /// Loads all leads; the search and the filters work on them here. The list on the screen stays until the
+  /// new one is there.
   Future<void> _fetchLeads() async {
-    setState(() => _loading = true);
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
     try {
-      final leads = await context.read<ApiService>().fieldGetLeads(
-        search: _searchController.text.trim(),
-      );
+      final leads = await context.read<ApiService>().fieldGetLeads();
       if (mounted) {
         setState(() {
           _allLeads = leads;
@@ -69,10 +71,11 @@ class _FieldLeadsScreenState extends State<FieldLeadsScreen> {
       }
     } catch (e) {
       if (!mounted) return;
-      setState(() => _loading = false);
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('Could not load leads: $e')));
+      setState(() {
+        _loading = false;
+        if (_allLeads.isEmpty) _error = '$e';
+      });
+      if (_allLeads.isNotEmpty) appSnack(context, 'Could not load leads: $e', error: true);
     }
   }
 
@@ -133,7 +136,7 @@ class _FieldLeadsScreenState extends State<FieldLeadsScreen> {
       }
 
       // 3. Search Filter
-      final q = _searchController.text.trim().toLowerCase();
+      final q = _search.toLowerCase();
       if (q.isNotEmpty) {
         final matchesName = lead.name.toLowerCase().contains(q);
         final matchesOwner = lead.contact.ownerName.toLowerCase().contains(q);
@@ -186,28 +189,19 @@ class _FieldLeadsScreenState extends State<FieldLeadsScreen> {
             tooltip: 'Refresh Leads',
           ),
         ],
+        bottom: RefreshLine(_loading && _allLeads.isNotEmpty),
       ),
       body: Column(
         children: [
           // ── Search Bar ──────────────────────────────────────────────────────
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-            child: TextField(
-              controller: _searchController,
-              onChanged: (_) => setState(() {}),
-              decoration: InputDecoration(
+            child: SearchField(
+              onSearch: (text) => setState(() => _search = text),
+              decoration: const InputDecoration(
                 hintText: 'Search by shop, owner, phone...',
-                prefixIcon: const Icon(Icons.search, size: 20),
-                suffixIcon: _searchController.text.isNotEmpty
-                    ? IconButton(
-                        icon: const Icon(Icons.clear, size: 18),
-                        onPressed: () {
-                          _searchController.clear();
-                          setState(() {});
-                        },
-                      )
-                    : null,
-                contentPadding: const EdgeInsets.symmetric(
+                prefixIcon: Icon(Icons.search, size: 20),
+                contentPadding: EdgeInsets.symmetric(
                   vertical: 10,
                   horizontal: 16,
                 ),
@@ -378,7 +372,9 @@ class _FieldLeadsScreenState extends State<FieldLeadsScreen> {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Text(
-                  '${filtered.length} lead${filtered.length == 1 ? '' : 's'} found',
+                  _loading && _allLeads.isEmpty
+                      ? 'Loading leads…'
+                      : '${filtered.length} lead${filtered.length == 1 ? '' : 's'} found',
                   style: const TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
@@ -400,8 +396,18 @@ class _FieldLeadsScreenState extends State<FieldLeadsScreen> {
 
           // ── Leads List ──────────────────────────────────────────────────────
           Expanded(
-            child: _loading
-                ? const Center(child: CircularProgressIndicator())
+            child: _loading && _allLeads.isEmpty
+                ? const SkeletonList(picture: false, lines: 2)
+                : _error != null
+                ? AppNotice(
+                    icon: Icons.cloud_off_outlined,
+                    title: 'Could not load your leads',
+                    text: _error!,
+                    action: OutlinedButton(
+                      onPressed: _fetchLeads,
+                      child: const Text('Try again'),
+                    ),
+                  )
                 : filtered.isEmpty
                 ? _buildEmptyState()
                 : RefreshIndicator(
@@ -674,7 +680,9 @@ class _FieldLeadsScreenState extends State<FieldLeadsScreen> {
             Icon(Icons.folder_open, size: 54, color: Colors.grey.shade400),
             const SizedBox(height: 16),
             Text(
-              _dateFilter == 'today'
+              _search.isNotEmpty
+                  ? 'No lead matches "$_search"'
+                  : _dateFilter == 'today'
                   ? 'No leads added today'
                   : _dateFilter == 'yesterday'
                   ? 'No leads added yesterday'
@@ -690,10 +698,14 @@ class _FieldLeadsScreenState extends State<FieldLeadsScreen> {
               ),
             ),
             const SizedBox(height: 6),
-            const Text(
-              'Tap "Add Lead" below to add a new shop or customer from the field.',
+            Text(
+              _search.isNotEmpty
+                  ? _dateFilter == 'all' && _statusFilter == 'all'
+                        ? 'Try a shorter word, or the phone number.'
+                        : 'Only the chosen day and status are searched. Choose "All Time" to search every lead.'
+                  : 'Tap "Add Lead" below to add a new shop or customer from the field.',
               textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 13, color: AppColors.muted),
+              style: const TextStyle(fontSize: 13, color: AppColors.muted),
             ),
           ],
         ),

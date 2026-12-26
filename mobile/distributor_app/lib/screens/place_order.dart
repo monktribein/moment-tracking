@@ -1,6 +1,7 @@
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:app_kit/app_kit.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
@@ -57,6 +58,9 @@ class _PlaceOrderScreenState extends State<PlaceOrderScreen> {
   final _qty = <String, int>{};
   final _remarks = TextEditingController();
   String _query = '';
+
+  /// Moves when the search is cleared from outside its box.
+  int _round = 0;
   bool _onlyChosen = false;
   bool _busy = false;
   late String _key = _newKey();
@@ -81,6 +85,12 @@ class _PlaceOrderScreenState extends State<PlaceOrderScreen> {
     _remarks.dispose();
     super.dispose();
   }
+
+  void _showAll() => setState(() {
+        _query = '';
+        _onlyChosen = false;
+        _round++;
+      });
 
   void _set(String id, int quantity) => setState(() {
         quantity <= 0 ? _qty.remove(id) : _qty[id] = min(quantity, 100000);
@@ -125,10 +135,10 @@ class _PlaceOrderScreenState extends State<PlaceOrderScreen> {
   Widget build(BuildContext context) => ListenableBuilder(
         listenable: store,
         builder: (context, _) {
-          final q = _query.trim().toLowerCase();
+          final q = _query.toLowerCase();
           final rows = [
             for (final p in store.products)
-              if ((!_onlyChosen || _qty.containsKey('${p['id']}')) && (q.isEmpty || ['name', 'model', 'sku', 'category'].any((k) => '${p[k] ?? ''}'.toLowerCase().contains(q)))) p,
+              if ((!_onlyChosen || _qty.containsKey('${p['id']}')) && productMatches(p, q)) p,
           ];
           final units = _qty.values.fold(0, (a, b) => a + b);
           return Scaffold(
@@ -137,8 +147,9 @@ class _PlaceOrderScreenState extends State<PlaceOrderScreen> {
               if (!_editing) const _Steps(0),
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-                child: TextField(
-                  onChanged: (v) => setState(() => _query = v),
+                child: SearchField(
+                  key: ValueKey(_round),
+                  onSearch: (v) => setState(() => _query = v),
                   decoration: const InputDecoration(hintText: 'Search name, model or SKU', prefixIcon: Icon(Icons.search), contentPadding: EdgeInsets.symmetric(vertical: 12)),
                 ),
               ),
@@ -146,11 +157,13 @@ class _PlaceOrderScreenState extends State<PlaceOrderScreen> {
               Expanded(
                 child: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 24), children: [
                   if (store.productsLoading && !store.productsLoaded)
-                    const Padding(padding: EdgeInsets.only(top: 80), child: Center(child: CircularProgressIndicator()))
+                    const CardsSkeleton(rows: 7, lines: 1, picture: true)
                   else if (store.productsError != null && !store.productsLoaded)
                     Message(store.productsError!, icon: Icons.cloud_off, onRetry: store.loadProducts)
+                  else if (store.products.isEmpty)
+                    const Message('Your company has not added its products yet.', icon: Icons.inventory_2_outlined)
                   else if (rows.isEmpty)
-                    Message(_onlyChosen && q.isEmpty ? 'Nothing chosen yet.' : 'No products found.', icon: Icons.inventory_2_outlined)
+                    Message(q.isEmpty ? 'Nothing chosen yet.' : 'No product matches "$_query".', icon: q.isEmpty ? Icons.inventory_2_outlined : Icons.search_off, action: 'Show all products', onAction: _showAll)
                   else
                     for (final p in rows) _ProductLine(product: p, quantity: _qty['${p['id']}'] ?? 0, onChanged: (n) => _set('${p['id']}', n), onType: () => _type(p)),
                   if (_qty.isNotEmpty) ...[
@@ -537,10 +550,13 @@ class _PayOrderScreenState extends State<PayOrderScreen> {
 
 /// What the distributor can do with an order before the company decides: pay, change, send or cancel.
 class OrderActions extends StatefulWidget {
-  const OrderActions({super.key, required this.store, required this.order, required this.onChanged});
+  const OrderActions({super.key, required this.store, required this.order, this.ready = true, required this.onChanged});
 
   final OrderStore store;
   final Json order;
+
+  /// The full record is there. Until then the buttons stand in their place but cannot be pressed.
+  final bool ready;
   final Future<void> Function() onChanged;
 
   @override
@@ -548,7 +564,8 @@ class OrderActions extends StatefulWidget {
 }
 
 class _OrderActionsState extends State<OrderActions> {
-  bool _busy = false;
+  bool _sending = false;
+  bool get _busy => _sending || !widget.ready;
 
   Json get order => widget.order;
 
@@ -560,7 +577,7 @@ class _OrderActionsState extends State<OrderActions> {
   }
 
   Future<void> _run(Future<void> Function() work, String done) async {
-    setState(() => _busy = true);
+    setState(() => _sending = true);
     try {
       await work();
       widget.store.load();
@@ -569,7 +586,7 @@ class _OrderActionsState extends State<OrderActions> {
     } on ApiException catch (e) {
       if (mounted) _say(context, e.message, error: true);
     }
-    if (mounted) setState(() => _busy = false);
+    if (mounted) setState(() => _sending = false);
   }
 
   Future<void> _cancel() async {

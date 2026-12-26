@@ -1,3 +1,4 @@
+import 'package:app_kit/app_kit.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
@@ -33,6 +34,9 @@ class FieldShiftScreen extends StatefulWidget {
 
 class _FieldShiftScreenState extends State<FieldShiftScreen> {
   AttendanceRecord? _today;
+
+  /// The server has said how today stands. Until then nothing is claimed about the shift.
+  bool _known = false;
   bool _loading = true;
   bool _acting = false;
   late final TrackingService _tracking;
@@ -68,6 +72,7 @@ class _FieldShiftScreenState extends State<FieldShiftScreen> {
       if (mounted) {
         setState(() {
           _today = rec;
+          _known = true;
           _loading = false;
         });
         // Route recording follows the shift, including after an app restart.
@@ -208,7 +213,9 @@ class _FieldShiftScreenState extends State<FieldShiftScreen> {
     final tracking = context.watch<TrackingService>();
     final isCheckedIn = _today?.checkedIn == true && _today?.checkedOut != true;
     final isCheckedOut = _today?.checkedOut == true;
-    final distanceKm = tracking.todayKm ?? _today?.totalKm ?? 0.0;
+    // Null while nobody knows it yet.
+    final distanceKm =
+        tracking.todayKm ?? _today?.totalKm ?? (_known ? 0.0 : null);
 
     return Scaffold(
       appBar: AppBar(
@@ -232,6 +239,7 @@ class _FieldShiftScreenState extends State<FieldShiftScreen> {
               tooltip: 'My Profile',
             ),
         ],
+        bottom: RefreshLine(_loading && _known),
       ),
       body: RefreshIndicator(
         onRefresh: _loadShift,
@@ -274,36 +282,37 @@ class _FieldShiftScreenState extends State<FieldShiftScreen> {
                         ),
                       ),
                       const SizedBox(width: 8),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 4,
-                        ),
-                        decoration: BoxDecoration(
-                          color: isCheckedIn
-                              ? AppColors.successLight
-                              : isCheckedOut
-                              ? AppColors.primaryLight
-                              : const Color(0xFFF1F5F9),
-                          borderRadius: BorderRadius.circular(20),
-                        ),
-                        child: Text(
-                          isCheckedIn
-                              ? 'ON DUTY'
-                              : isCheckedOut
-                              ? 'COMPLETED'
-                              : 'NOT STARTED',
-                          style: TextStyle(
-                            fontSize: 10,
-                            fontWeight: FontWeight.w800,
+                      if (_known)
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
                             color: isCheckedIn
-                                ? AppColors.success
+                                ? AppColors.successLight
                                 : isCheckedOut
-                                ? AppColors.primary
-                                : AppColors.muted,
+                                ? AppColors.primaryLight
+                                : const Color(0xFFF1F5F9),
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: Text(
+                            isCheckedIn
+                                ? 'ON DUTY'
+                                : isCheckedOut
+                                ? 'COMPLETED'
+                                : 'NOT STARTED',
+                            style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w800,
+                              color: isCheckedIn
+                                  ? AppColors.success
+                                  : isCheckedOut
+                                  ? AppColors.primary
+                                  : AppColors.muted,
+                            ),
                           ),
                         ),
-                      ),
                     ],
                   ),
                 ),
@@ -314,11 +323,28 @@ class _FieldShiftScreenState extends State<FieldShiftScreen> {
               Card(
                 child: Padding(
                   padding: const EdgeInsets.all(14),
-                  child: _loading
-                      ? const Padding(
-                          padding: EdgeInsets.symmetric(vertical: 18),
-                          child: Center(child: CircularProgressIndicator()),
-                        )
+                  child: !_known
+                      ? _loading
+                            ? const _ShiftSkeleton()
+                            : _ShiftAction(
+                                icon: Icons.cloud_off_rounded,
+                                color: AppColors.warning,
+                                background: AppColors.warningLight,
+                                title: 'Your shift could not be loaded',
+                                details: const _ShiftDetails(
+                                  'Check your internet connection. A shift that '
+                                  'is already running goes on.',
+                                ),
+                                button: ElevatedButton.icon(
+                                  onPressed: _loadShift,
+                                  style: _shiftButtonStyle(AppColors.primary),
+                                  icon: const Icon(
+                                    Icons.refresh_rounded,
+                                    size: 20,
+                                  ),
+                                  label: const Text('Try again'),
+                                ),
+                              )
                       : !isCheckedIn && !isCheckedOut
                       ? _ShiftAction(
                           icon: Icons.location_on_rounded,
@@ -377,7 +403,7 @@ class _FieldShiftScreenState extends State<FieldShiftScreen> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Text(
+                            const OneLine(
                               'Distance Covered',
                               style: TextStyle(
                                 fontSize: 12,
@@ -386,7 +412,9 @@ class _FieldShiftScreenState extends State<FieldShiftScreen> {
                             ),
                             const SizedBox(height: 6),
                             Text(
-                              '${distanceKm.toStringAsFixed(2)} km',
+                              distanceKm == null
+                                  ? '—'
+                                  : '${distanceKm.toStringAsFixed(2)} km',
                               style: const TextStyle(
                                 fontSize: 20,
                                 fontWeight: FontWeight.w800,
@@ -406,7 +434,7 @@ class _FieldShiftScreenState extends State<FieldShiftScreen> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Text(
+                            const OneLine(
                               'Shift Status',
                               style: TextStyle(
                                 fontSize: 12,
@@ -415,7 +443,9 @@ class _FieldShiftScreenState extends State<FieldShiftScreen> {
                             ),
                             const SizedBox(height: 6),
                             Text(
-                              isCheckedIn
+                              !_known
+                                  ? '—'
+                                  : isCheckedIn
                                   ? 'Active'
                                   : isCheckedOut
                                   ? 'Done'
@@ -677,6 +707,36 @@ class _ShiftAction extends StatelessWidget {
       ],
     );
   }
+}
+
+/// The shift card while the server is asked: the same places and heights as [_ShiftAction].
+class _ShiftSkeleton extends StatelessWidget {
+  const _ShiftSkeleton();
+
+  @override
+  Widget build(BuildContext context) => const Column(
+    children: [
+      Row(
+        children: [
+          Skeleton(child: SkeletonBox(width: 44, height: 44, radius: 12)),
+          SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                LinePlace(15, width: 150),
+                SizedBox(height: 3),
+                LinePlace(12, width: 190),
+              ],
+            ),
+          ),
+        ],
+      ),
+      SizedBox(height: 14),
+      Skeleton(child: SkeletonBox(height: 44, radius: 10)),
+      SizedBox(height: 2),
+    ],
+  );
 }
 
 class _ShiftDetails extends StatelessWidget {

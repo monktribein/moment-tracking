@@ -1,3 +1,4 @@
+import 'package:app_kit/app_kit.dart';
 import 'package:flutter/material.dart';
 
 import '../data.dart';
@@ -27,6 +28,9 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   OrderTab _tab = OrderTab.all;
   String _search = '';
+
+  /// Moves when the search is cleared from outside its box.
+  int _round = 0;
   int _unread = 0;
 
   /// Payments the company is still checking, counted by the server over every order.
@@ -85,6 +89,12 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _refresh() => Future.wait([store.load(), store.loadProducts(), _loadUnread(), _loadChecking()]);
 
+  void _showAll() => setState(() {
+        _tab = OrderTab.all;
+        _search = '';
+        _round++;
+      });
+
   Widget _stat(String label, IconData icon, Color color, int? count, VoidCallback onTap) => Expanded(
         child: Material(
           color: Colors.white,
@@ -104,7 +114,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
                 const SizedBox(height: 10),
                 Text(store.loaded && count != null ? '$count' : '–', style: const TextStyle(color: Palette.ink, fontSize: 24, fontWeight: FontWeight.w900)),
-                Text(label, style: TextStyle(color: color, fontSize: 12.5, fontWeight: FontWeight.w800)),
+                OneLine(label, style: TextStyle(color: color, fontSize: 12.5, fontWeight: FontWeight.w800)),
               ]),
             ),
           ),
@@ -158,6 +168,9 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  /// The picture, then up to three lines of text, which are taller on a phone with large letters.
+  double get _productsHeight => 118 + MediaQuery.textScalerOf(context).scale(50);
+
   Widget _products() {
     final rows = store.products.take(10).toList();
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -173,14 +186,33 @@ class _HomeScreenState extends State<HomeScreen> {
         ]),
       ),
       if (store.productsLoading && !store.productsLoaded)
-        const SizedBox(height: 120, child: Center(child: CircularProgressIndicator()))
+        Skeleton(
+          child: SizedBox(
+            height: _productsHeight,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              physics: const NeverScrollableScrollPhysics(),
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
+              children: [
+                for (var i = 0; i < 6; i++)
+                  Container(
+                    width: 138,
+                    margin: const EdgeInsets.only(right: 10),
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18)),
+                    child: const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [SkeletonBox(width: 70, height: 70, radius: 12), SizedBox(height: 12), SkeletonBox(width: 104, height: 12), SizedBox(height: 8), SkeletonBox(width: 72, height: 10)]),
+                  ),
+              ],
+            ),
+          ),
+        )
       else if (store.productsError != null && !store.productsLoaded)
         Padding(padding: const EdgeInsets.symmetric(horizontal: 16), child: Text(store.productsError!, style: const TextStyle(color: Palette.red, fontSize: 13)))
       else if (rows.isEmpty)
         const Padding(padding: EdgeInsets.symmetric(horizontal: 18, vertical: 12), child: Text('No products available.', style: TextStyle(color: Palette.muted)))
       else
         SizedBox(
-          height: 168,
+          height: _productsHeight,
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
             padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
@@ -192,27 +224,51 @@ class _HomeScreenState extends State<HomeScreen> {
     ]);
   }
 
+  List<Widget> _orders(List<Json> rows, String q) {
+    if (!store.loaded) return [store.error != null ? Message(store.error!, icon: Icons.cloud_off, onRetry: store.load) : const CardsSkeleton(lines: 4)];
+    final delivered = _tab == OrderTab.delivered;
+    if (rows.isEmpty && q.isEmpty && delivered && store.deliveriesLoading) return const [CardsSkeleton(rows: 2, lines: 4)];
+    if (rows.isEmpty && q.isEmpty && delivered && store.deliveriesError != null) return [Message(store.deliveriesError!, icon: Icons.cloud_off, onRetry: store.loadDeliveries)];
+    final first = store.orders.isEmpty && store.mayOrder;
+    return [
+      if (store.error != null) StaleNote(store.error!, onRetry: store.load),
+      if (rows.isEmpty)
+        Message(
+          q.isNotEmpty ? 'No order matches "$_search".' : _empty,
+          icon: q.isNotEmpty ? Icons.search_off : delivered ? Icons.local_shipping_outlined : Icons.inbox_outlined,
+          action: first ? 'Place your first order' : 'Show all orders',
+          onAction: first ? _newOrder : store.orders.isEmpty ? null : _showAll,
+        ),
+      for (final order in rows) OrderCard(order: order, store: store),
+      if (delivered && store.deliveriesPartial && !store.deliveriesLoading)
+        const Padding(padding: EdgeInsets.only(top: 6), child: Text('Delivery is checked for your newest ${OrderStore.billLimit} open orders. Open an older order to see its delivery.', textAlign: TextAlign.center, style: TextStyle(color: Palette.muted, fontSize: 12.5))),
+    ];
+  }
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(
         listenable: store,
         builder: (context, _) {
-          final q = _search.trim().toLowerCase();
+          final q = _search.toLowerCase();
           final rows = store.orders.where(_tab.holds).where((o) => q.isEmpty || '${o['requestNo']}'.toLowerCase().contains(q)).toList();
           return Scaffold(
-            floatingActionButton: store.mayOrder ? FloatingActionButton.extended(onPressed: _newOrder, backgroundColor: Palette.brand, foregroundColor: Colors.white, icon: const Icon(Icons.add_shopping_cart), label: const Text('New order', style: TextStyle(fontWeight: FontWeight.w800))) : null,
+            floatingActionButton: store.mayOrder ? FloatingActionButton.extended(heroTag: null, onPressed: _newOrder, backgroundColor: Palette.brand, foregroundColor: Colors.white, icon: const Icon(Icons.add_shopping_cart), label: const Text('New order', style: TextStyle(fontWeight: FontWeight.w800))) : null,
             body: RefreshIndicator(
               onRefresh: _refresh,
               edgeOffset: 120,
-              child: ListView(padding: EdgeInsets.zero, children: [
+              child: ListView(physics: const AlwaysScrollableScrollPhysics(), padding: EdgeInsets.only(bottom: store.mayOrder ? 92 : 24), children: [
                 Header(name: '${store.orders.isEmpty ? widget.name : store.orders.first['distributorName'] ?? widget.name}', store: store, role: widget.role, unread: _unread, onBell: _openBell),
                 _status(),
-                _attention(),
+                // It appears when the orders are there, and moves the rest down gently.
+                AnimatedSize(duration: const Duration(milliseconds: 200), alignment: Alignment.topCenter, curve: Curves.easeOut, child: _attention()),
                 _products(),
                 const Padding(padding: EdgeInsets.fromLTRB(18, 10, 18, 0), child: Text('My Orders', style: TextStyle(color: Palette.ink, fontWeight: FontWeight.w800, fontSize: 16))),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-                  child: TextField(
-                    onChanged: (v) => setState(() => _search = v),
+                  child: SearchField(
+                    key: ValueKey(_round),
+                    initial: _search,
+                    onSearch: (v) => setState(() => _search = v),
                     decoration: const InputDecoration(hintText: 'Search by order number', prefixIcon: Icon(Icons.search), contentPadding: EdgeInsets.symmetric(vertical: 12)),
                   ),
                 ),
@@ -222,25 +278,9 @@ class _HomeScreenState extends State<HomeScreen> {
                   selected: _tab.index,
                   onSelected: (i) => setState(() => _tab = OrderTab.values[i]),
                 ),
-                Padding(
-                  padding: EdgeInsets.fromLTRB(16, 6, 16, store.mayOrder ? 92 : 24),
-                  child: Column(children: [
-                    if (store.loading && !store.loaded)
-                      const Padding(padding: EdgeInsets.only(top: 60), child: Center(child: CircularProgressIndicator()))
-                    else if (store.error != null)
-                      Message(store.error!, icon: Icons.cloud_off, onRetry: store.load)
-                    else if (rows.isEmpty && q.isEmpty && _tab == OrderTab.delivered && store.deliveriesLoading)
-                      const Padding(padding: EdgeInsets.only(top: 40), child: Column(children: [CircularProgressIndicator(), SizedBox(height: 14), Text('Checking your deliveries…', style: TextStyle(color: Palette.muted))]))
-                    else if (rows.isEmpty && q.isEmpty && _tab == OrderTab.delivered && store.deliveriesError != null)
-                      Message(store.deliveriesError!, icon: Icons.cloud_off, onRetry: store.loadDeliveries)
-                    else if (rows.isEmpty)
-                      Message(q.isNotEmpty ? 'No order matches "${_search.trim()}".' : _empty, icon: q.isNotEmpty ? Icons.search_off : _tab == OrderTab.delivered ? Icons.local_shipping_outlined : Icons.inbox_outlined)
-                    else
-                      for (final order in rows) OrderCard(order: order, store: store),
-                    if (_tab == OrderTab.delivered && store.deliveriesPartial && !store.deliveriesLoading)
-                      const Padding(padding: EdgeInsets.only(top: 6), child: Text('Delivery is checked for your newest ${OrderStore.billLimit} open orders. Open an older order to see its delivery.', textAlign: TextAlign.center, style: TextStyle(color: Palette.muted, fontSize: 12.5))),
-                  ]),
-                ),
+                const SizedBox(height: 6),
+                // Each card stands in the list by itself, so only those near the screen are built.
+                for (final card in _orders(rows, q)) Padding(padding: const EdgeInsets.symmetric(horizontal: 16), child: card),
               ]),
             ),
           );

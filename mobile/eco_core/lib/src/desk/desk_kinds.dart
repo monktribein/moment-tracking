@@ -1,3 +1,4 @@
+import 'package:app_kit/app_kit.dart';
 import 'package:flutter/material.dart';
 
 import '../api/api_client.dart';
@@ -773,7 +774,7 @@ final warrantyKind = DeskKind(
 // ------------------------------------------------------------------ shared parts
 
 /// Rows that belong to a record, loaded under its details.
-class DeskRelated extends StatelessWidget {
+class DeskRelated extends StatefulWidget {
   const DeskRelated({super.key, required this.title, required this.load, required this.line, required this.empty});
 
   final String title;
@@ -782,23 +783,30 @@ class DeskRelated extends StatelessWidget {
   final String empty;
 
   @override
+  State<DeskRelated> createState() => _DeskRelatedState();
+}
+
+class _DeskRelatedState extends State<DeskRelated> {
+  late final _rows = widget.load(context.ecoApi);
+
+  @override
   Widget build(BuildContext context) => FutureBuilder<Paged>(
-        future: load(context.ecoApi),
+        future: _rows,
         builder: (context, snap) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          SectionTitle(title),
+          SectionTitle(widget.title),
           if (snap.connectionState != ConnectionState.done)
-            const Padding(padding: EdgeInsets.all(16), child: Center(child: CircularProgressIndicator()))
+            const SkeletonList(rows: 1, inList: true, picture: false, radius: 16, gap: 6, padding: EdgeInsets.only(top: 6))
           else if (snap.hasError)
             _Note(Icons.cloud_off, '${snap.error}')
           else if (snap.data!.items.isEmpty)
-            _Note(Icons.inbox_outlined, empty)
+            _Note(Icons.inbox_outlined, widget.empty)
           else
             for (final row in snap.data!.items) _row(context, row),
         ]),
       );
 
   Widget _row(BuildContext context, Json row) {
-    final l = line(row);
+    final l = widget.line(row);
     return EcoCard(
       onTap: l.kind == null ? null : () => context.openDesk<void>(DeskRecordScreen(kind: l.kind!, row: row)),
       child: Row(children: [

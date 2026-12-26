@@ -62,69 +62,78 @@ List<LeaveUpdate> leaveUpdates(List<Map<String, dynamic>> leaves, List<Map<Strin
   return [for (final e in indexed.take(limit)) e.value];
 }
 
+typedef _Leave = ({List<Map<String, dynamic>> leaves, List<Map> holidays, List<Map<String, dynamic>> notes});
+
 /// Leave history and upcoming holidays.
 class LeaveScreen extends ConsumerStatefulWidget {
-  const LeaveScreen({super.key});
+  const LeaveScreen({super.key, this.employeeId});
+
+  /// The person's own number: someone who approves leave gets that of the team without it.
+  final String? employeeId;
 
   @override
   ConsumerState<LeaveScreen> createState() => _LeaveScreenState();
 }
 
 class _LeaveScreenState extends ConsumerState<LeaveScreen> {
-  final key = GlobalKey<LoaderState<Map<String, dynamic>>>();
+  final _loader = GlobalKey<LoaderState<_Leave>>();
+
+  Future<_Leave> _load() async {
+    final api = ref.read(apiClientProvider);
+    final leaves = api.page('/v1/leaves', query: {'limit': 100, 'sort': 'fromDate', 'employeeId': widget.employeeId});
+    final holidays = api.get('/v1/holidays', query: {'year': DateTime.now().year.toString()});
+    // The same call the Notifications screen makes. If it fails, the Leave screen still works
+    // and the Leave Updates section simply shows only the submitted applications.
+    final notes = api.page('/v1/notifications', query: {'limit': 50}).then((p) => p.items, onError: (_) => <Map<String, dynamic>>[]);
+    await Future.wait([leaves, holidays, notes]);
+    return (leaves: (await leaves).items, holidays: ((await holidays) as List? ?? const []).cast<Map>(), notes: await notes);
+  }
+
+  /// Read at the moment it is touched, like in Notifications.
+  Future<void> _read(String? id) async {
+    await _loader.currentState?.optimistic(
+      (d) => (leaves: d.leaves, holidays: d.holidays, notes: [for (final n in d.notes) n['id'] == id ? {...n, 'isRead': true} : n]),
+      () => ref.read(apiClientProvider).post('/v1/notifications/$id/read'),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
-    final api = ref.read(apiClientProvider);
     return Scaffold(
       appBar: AppBar(title: const Text('My leave')),
       floatingActionButton: FloatingActionButton.extended(
         backgroundColor: EcoColors.orange,
         foregroundColor: Colors.white,
-        onPressed: () async {
-          await context.push('/leaves/new');
-          await key.currentState?.reload();
-        },
+        onPressed: () => context.push('/leaves/new'),
         icon: const Icon(Icons.add),
         label: const Text('Apply for leave'),
       ),
-      body: Loader<Map<String, dynamic>>(
-        key: key,
-        load: () async => {
-          'leaves': await api.page('/v1/leaves', query: {'limit': 50, 'sort': 'fromDate'}),
-          'holidays': await api.get('/v1/holidays', query: {'year': DateTime.now().year.toString()}),
-          // The same call the Notifications screen makes. If it fails, the Leave screen still works
-          // and the Leave Updates section simply shows only the submitted applications.
-          'notifications': await api.page('/v1/notifications', query: {'limit': 50}).then((p) => p.items, onError: (_) => <Map<String, dynamic>>[]),
-        },
-        builder: (context, d, reload) {
-          final leaves = (d['leaves'] as Paged).items;
+      body: Loader<_Leave>(
+        key: _loader,
+        load: _load,
+        builder: (context, d, _) {
+          final leaves = d.leaves;
           final today = todayIst();
-          final holidays = ((d['holidays'] as List?) ?? []).cast<Map>().where((h) => '${h['holidayDate']}'.compareTo(today) >= 0).toList();
-          final updates = leaveUpdates(leaves, ((d['notifications'] as List?) ?? const []).cast<Map<String, dynamic>>());
+          final holidays = d.holidays.where((h) => '${h['holidayDate']}'.compareTo(today) >= 0).toList();
+          final updates = leaveUpdates(leaves, d.notes);
           return ListView(padding: const EdgeInsets.fromLTRB(14, 14, 14, 90), children: [
             if (updates.isNotEmpty) ...[
               const SectionTitle('Leave Updates'),
-              for (final u in updates) _LeaveUpdateCard(update: u, onOpen: () async {
-                // Same call as tapping an unread notification in Notifications.
-                if (await runSubmit(context, () => api.post('/v1/notifications/${u.notificationId}/read'))) await reload();
-              }),
+              for (final u in updates) _LeaveUpdateCard(update: u, onOpen: () => _read(u.notificationId)),
               const SectionTitle('My leave'),
             ],
-            if (leaves.isEmpty) const EmptyView(text: 'No leave applied yet', icon: Icons.beach_access_outlined),
+            if (leaves.isEmpty) const EmptyView(text: 'No leave applied yet', hint: 'Tap "Apply for leave" to ask for days off.', icon: Icons.beach_access_outlined),
             for (final l in leaves)
               EcoCard(
-                child: Row(children: [
-                  Expanded(
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text(leaveTypes[l['leaveType']] ?? words(l['leaveType']), style: const TextStyle(fontWeight: FontWeight.w700)),
-                      Text(l['fromDate'] == l['toDate'] ? inDate(l['fromDate']) : '${inDate(l['fromDate'])} – ${inDate(l['toDate'])}', style: const TextStyle(color: EcoColors.muted)),
-                      if (l['decisionNote'] != null) Text('${l['decisionNote']}', style: const TextStyle(fontSize: 12)),
-                      if (l['lastMessage'] != null) Text('Message: ${l['lastMessage']}', style: const TextStyle(fontSize: 12, color: EcoColors.blue)),
-                    ]),
-                  ),
-                  StatusChip('${l['status']}'),
-                ]),
+                child: CardRow(
+                  lines: [
+                    Text(leaveTypes[l['leaveType']] ?? words(l['leaveType']), style: const TextStyle(fontWeight: FontWeight.w700)),
+                    Text(l['fromDate'] == l['toDate'] ? inDate(l['fromDate']) : '${inDate(l['fromDate'])} – ${inDate(l['toDate'])}', style: const TextStyle(color: EcoColors.muted)),
+                    if (l['decisionNote'] != null) Text('${l['decisionNote']}', style: const TextStyle(fontSize: 12)),
+                    if (l['lastMessage'] != null) Text('Message: ${l['lastMessage']}', style: const TextStyle(fontSize: 12, color: EcoColors.blue)),
+                  ],
+                  end: [StatusChip('${l['status']}')],
+                ),
               ),
             if (holidays.isNotEmpty) ...[
               const SectionTitle('Upcoming holidays'),
@@ -223,22 +232,19 @@ class _LeaveUpdateCard extends StatelessWidget {
     return EcoCard(
       color: u.unread ? const Color(0xFFF2F6FF) : null,
       onTap: canMarkRead ? onOpen : null,
-      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Icon(icon, color: color),
-        const SizedBox(width: 10),
-        Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(u.title, style: TextStyle(fontWeight: u.unread ? FontWeight.w800 : FontWeight.w700)),
-            if (u.message.isNotEmpty) Text(u.message),
-            if (u.time != null) Text(inDateTime(u.time), style: const TextStyle(color: EcoColors.muted, fontSize: 12)),
-          ]),
-        ),
-        const SizedBox(width: 8),
-        Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+      child: CardRow(
+        atTop: true,
+        leading: Icon(icon, color: color),
+        lines: [
+          Text(u.title, style: TextStyle(fontWeight: u.unread ? FontWeight.w800 : FontWeight.w700)),
+          if (u.message.isNotEmpty) Text(u.message),
+          if (u.time != null) Text(inDateTime(u.time), style: const TextStyle(color: EcoColors.muted, fontSize: 12)),
+        ],
+        end: [
           StatusChip(u.status),
-          if (u.unread) Container(key: const ValueKey('leave-update-unread'), margin: const EdgeInsets.only(top: 8), width: 9, height: 9, decoration: const BoxDecoration(color: EcoColors.orange, shape: BoxShape.circle)),
-        ]),
-      ]),
+          if (u.unread) Container(key: const ValueKey('leave-update-unread'), margin: const EdgeInsets.only(top: 4), width: 9, height: 9, decoration: const BoxDecoration(color: EcoColors.orange, shape: BoxShape.circle)),
+        ],
+      ),
     );
   }
 }

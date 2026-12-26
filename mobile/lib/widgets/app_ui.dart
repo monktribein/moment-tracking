@@ -1,3 +1,4 @@
+import 'package:app_kit/app_kit.dart';
 import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
@@ -53,42 +54,13 @@ class AppLoaderState<T> extends State<AppLoader<T>> {
   @override
   Widget build(BuildContext context) {
     if (_error != null) return AppNotice(icon: Icons.cloud_off_outlined, title: 'Could not load this', text: _error!, action: OutlinedButton(onPressed: reload, child: const Text('Try again')));
-    if (!_has) return const _Skeleton();
+    if (!_has) return const SkeletonList(padding: EdgeInsets.all(14), radius: 12);
     final data = _data as T;
     if (widget.empty != null && (widget.isEmpty?.call(data) ?? false)) {
       return RefreshIndicator(onRefresh: reload, child: LayoutBuilder(builder: (context, c) => SingleChildScrollView(physics: const AlwaysScrollableScrollPhysics(), child: ConstrainedBox(constraints: BoxConstraints(minHeight: c.maxHeight), child: Center(child: widget.empty)))));
     }
     return RefreshIndicator(onRefresh: reload, child: widget.builder(context, data, reload));
   }
-}
-
-class _Skeleton extends StatelessWidget {
-  const _Skeleton();
-
-  @override
-  Widget build(BuildContext context) => Semantics(
-        label: 'Loading',
-        child: ListView(physics: const NeverScrollableScrollPhysics(), padding: const EdgeInsets.all(14), children: [
-          for (var i = 0; i < 6; i++)
-            Container(
-              height: 74,
-              margin: const EdgeInsets.only(bottom: 10),
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(12), border: Border.all(color: AppColors.border)),
-              child: Row(children: [
-                const CircleAvatar(radius: 20, backgroundColor: AppColors.border),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Container(height: 11, width: 150, decoration: BoxDecoration(color: AppColors.border, borderRadius: BorderRadius.circular(6))),
-                    const SizedBox(height: 9),
-                    Container(height: 9, width: 100, decoration: BoxDecoration(color: const Color(0xFFF1F5F9), borderRadius: BorderRadius.circular(6))),
-                  ]),
-                ),
-              ]),
-            ),
-        ]),
-      );
 }
 
 class AppNotice extends StatelessWidget {
@@ -135,8 +107,8 @@ class AppStat extends StatelessWidget {
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Icon(icon, size: 18, color: color),
               const SizedBox(height: 7),
-              FittedBox(fit: BoxFit.scaleDown, child: Text(value, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 18, color: AppColors.text))),
-              Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: AppColors.muted, fontSize: 12)),
+              OneLine(value, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 18, color: AppColors.text)),
+              OneLine(label, style: const TextStyle(color: AppColors.muted, fontSize: 12)),
             ]),
           ),
         ),

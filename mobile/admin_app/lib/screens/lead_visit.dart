@@ -1,3 +1,4 @@
+import 'package:app_kit/app_kit.dart';
 import 'package:flutter/material.dart';
 
 import '../core/api.dart';
@@ -69,10 +70,7 @@ class LeadVisitCards extends StatelessWidget {
               separatorBuilder: (_, _) => const SizedBox(width: 8),
               itemBuilder: (_, i) => InkWell(
                 onTap: () => push<void>(context, _PhotoScreen(photos, i)),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(12),
-                  child: Image.network(photos[i], width: 92, height: 92, fit: BoxFit.cover, errorBuilder: (_, _, _) => const _NoPhoto()),
-                ),
+                child: NetPhoto(photos[i], width: 92, height: 92, radius: 12, label: 'Photo ${i + 1} of ${photos.length}'),
               ),
             ),
           ),
@@ -133,13 +131,6 @@ class _Line extends StatelessWidget {
       );
 }
 
-class _NoPhoto extends StatelessWidget {
-  const _NoPhoto();
-
-  @override
-  Widget build(BuildContext context) => Container(width: 92, height: 92, color: AppColors.line, child: const Icon(Icons.image_not_supported_outlined, color: AppColors.muted));
-}
-
 /// The photos full screen: swipe between them, pinch to zoom.
 class _PhotoScreen extends StatelessWidget {
   const _PhotoScreen(this.photos, this.first);
@@ -153,7 +144,7 @@ class _PhotoScreen extends StatelessWidget {
         appBar: AppBar(backgroundColor: Colors.black, foregroundColor: Colors.white, title: Text(count(photos.length, 'photo'), style: const TextStyle(color: Colors.white))),
         body: PageView(
           controller: PageController(initialPage: first),
-          children: [for (final p in photos) InteractiveViewer(child: Center(child: Image.network(p, errorBuilder: (_, _, _) => const _NoPhoto())))],
+          children: [for (final p in photos) ZoomPhoto(p)],
         ),
       );
 }

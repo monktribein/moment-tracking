@@ -1,3 +1,4 @@
+import 'package:app_kit/app_kit.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
@@ -120,6 +121,7 @@ class _LiveMapScreenState extends State<LiveMapScreen> {
       appBar: AppBar(title: Text(widget.title), actions: [IconButton(tooltip: 'Refresh', onPressed: () => _key.currentState?.reload(), icon: const Icon(Icons.refresh))]),
       body: Loader<List<Json>>(
         key: _key,
+        skeleton: const Skeleton(child: SkeletonBox(height: double.infinity, radius: 0)),
         load: () => context.api.getList(widget.path),
         builder: (context, all, _) {
           final tagged = [
@@ -195,6 +197,12 @@ class RouteMapScreen extends StatelessWidget {
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(title: Text(title)),
         body: Loader<Json>(
+          skeleton: const Skeleton(
+            child: Column(children: [
+              Expanded(child: SkeletonBox(height: double.infinity, radius: 0)),
+              Padding(padding: EdgeInsets.all(12), child: SafeArea(top: false, child: SkeletonBox(height: 66, radius: 18))),
+            ]),
+          ),
           load: () => load(context.api),
           builder: (context, data, _) {
             final route = findKey(data, 'route');

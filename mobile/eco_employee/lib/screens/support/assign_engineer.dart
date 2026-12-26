@@ -144,7 +144,7 @@ class _AssignSheetState extends ConsumerState<_AssignSheet> {
           FutureBuilder<List<Map<String, dynamic>>>(
             future: _engineers,
             builder: (context, snap) {
-              if (snap.connectionState != ConnectionState.done) return const Padding(padding: EdgeInsets.all(24), child: Center(child: CircularProgressIndicator()));
+              if (snap.connectionState != ConnectionState.done) return const SkeletonList(rows: 4, inList: true, gap: 2, padding: EdgeInsets.zero);
               if (snap.hasError) {
                 return Column(children: [
                   const Text('Could not load the engineers.', style: TextStyle(color: EcoColors.red)),

@@ -44,6 +44,7 @@ void main() {
   testWidgets('search works together with the category, and a card opens the product', (tester) async {
     await open(tester, storeWith(products));
     await tester.enterText(find.byType(TextField), 'b300');
+    await tester.pump(const Duration(milliseconds: 400)); // the search waits for the typing to stop
     await tester.pumpAndSettle();
     expect(find.byType(ProductCard), findsOneWidget);
     await tester.tap(find.text('Battery B300'));

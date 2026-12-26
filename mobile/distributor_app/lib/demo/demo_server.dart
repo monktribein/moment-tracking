@@ -156,7 +156,7 @@ http.Client demoClient() {
     if (path == '/v1/products') {
       return reply({'data': [for (var i = 0; i < _products.length; i++) {'id': 'p${i + 1}', 'name': _products[i].$1, 'model': _products[i].$2, 'sku': 'SKU-${100 + i}', 'category': _products[i].$3}], 'meta': {'total': _products.length}});
     }
-    if (path == '/v1/purchase-requests') return reply({'data': [for (final o in orders) {...o}..removeWhere((k, _) => const {'shipment', 'payment', 'items'}.contains(k))], 'meta': {'total': orders.length}});
+    if (path == '/v1/purchase-requests') return reply({'data': [for (final o in orders) {'shipment': null, ...o}..remove('items')], 'meta': {'total': orders.length}});
     if (path.endsWith('/history')) {
       return reply({'data': {'statusLog': [
         {'toStatus': 'submitted', 'at': '2026-12-12T10:00:00Z'}, {'toStatus': 'under_review', 'at': '2026-12-12T14:20:00Z'}, {'toStatus': 'approved', 'at': '2026-12-13T09:45:00Z'},

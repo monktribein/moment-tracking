@@ -3,6 +3,8 @@ import '../auth/session.dart';
 import '../theme/eco_theme.dart';
 import '../util/format.dart';
 import '../widgets/eco_widgets.dart';
+import '../widgets/loading.dart';
+import 'package:app_kit/app_kit.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -21,9 +23,12 @@ String _days(Object? v) {
   return n == n.roundToDouble() ? '${n.toInt()}' : n.toStringAsFixed(1);
 }
 
-/// The employee's own salary slips. The server lists only the ones HR has finalized.
+/// The employee's own salary slips, once HR has finalized them.
 class PayslipsScreen extends ConsumerWidget {
-  const PayslipsScreen({super.key});
+  const PayslipsScreen({super.key, this.employeeId});
+
+  /// The person's own number: someone who manages payroll gets the slips of all staff without it.
+  final String? employeeId;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -31,19 +36,21 @@ class PayslipsScreen extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(title: const Text('Payslips')),
       body: Loader<Paged>(
-        load: () => api.page('/v1/payroll', query: {'limit': 24, 'sort': 'month'}),
+        load: () => api.page('/v1/payroll', query: {'limit': 100, 'sort': 'month', 'status': 'finalized', 'employeeId': employeeId}),
+        skeleton: ListView(physics: const NeverScrollableScrollPhysics(), padding: const EdgeInsets.all(14), children: [
+          Skeleton(child: SkeletonBox(height: 52 + 2 * lineHeight(context, 14) + lineHeight(context, 32), radius: 20)),
+          const SectionTitle('All months'),
+          const SkeletonList(rows: 6, inList: true, radius: 16, gap: 12, padding: EdgeInsets.only(top: 6)),
+        ]),
         isEmpty: (p) => p.items.isEmpty,
         empty: const EmptyView(text: 'No payslips yet', icon: Icons.receipt_long_outlined, hint: 'Your payslip shows here once HR finalizes the month.'),
         builder: (context, p, reload) {
           final rows = [...p.items]..sort((a, b) => '${b['month']}'.compareTo('${a['month']}'));
-          return RefreshIndicator(
-            onRefresh: reload,
-            child: ListView(physics: const AlwaysScrollableScrollPhysics(), padding: const EdgeInsets.all(14), children: [
-              _Latest(rows.first),
-              const SectionTitle('All months'),
-              for (final r in rows) _PayslipTile(r),
-            ]),
-          );
+          return ListView(physics: const AlwaysScrollableScrollPhysics(), padding: const EdgeInsets.all(14), children: [
+            _Latest(rows.first),
+            const SectionTitle('All months'),
+            for (final r in rows) _PayslipTile(r),
+          ]);
         },
       ),
     );

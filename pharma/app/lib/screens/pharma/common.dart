@@ -60,14 +60,22 @@ class PharmaApi {
   Future<Map<String, dynamic>> saveParty(PartyKind kind, Map<String, dynamic> body, {String? id}) async =>
       ((id == null ? await api.post('$base/${kind.path}', body: body) : await api.put('$base/${kind.path}/$id', body: body)) as Map).cast<String, dynamic>();
 
-  Future<List<Map<String, dynamic>>> products() async =>
-      (await api.page('$base/products', query: {'limit': 100, 'active': 'true', 'sort': 'name', 'order': 'asc'})).items;
+  /// For choosing one or several of the caller's own doctors, chemists or stockists.
+  static DeskPick pick(PartyKind kind) => DeskPick('$base/${kind.path}', query: {'active': 'true', 'sort': kind.nameKey, 'order': 'asc'}, label: kind.nameOf, subtitle: kind.subtitleOf);
 
-  Future<List<Map<String, dynamic>>> jointPartners() async => ((await api.get('$base/joint-partners')) as List).map((e) => (e as Map).cast<String, dynamic>()).toList();
+  static final products = DeskPick(
+    '$base/products',
+    query: const {'active': 'true', 'sort': 'name', 'order': 'asc'},
+    label: (p) => [p['name'], p['strength']].where((v) => v != null && '$v'.isNotEmpty).join(' '),
+    subtitle: (p) => '${p['composition'] ?? ''}',
+  );
 
-  Future<Paged> visits({String? from, String? to, String? doctorId, String? chemistId, String? stockistId, int page = 1}) => api.page('$base/visits', query: {
+  /// Who can come along on a call: the managers above the caller, and their team.
+  static final partners = DeskPick('$base/joint-partners', paged: false, label: (p) => '${p['name']}', subtitle: (p) => '${p['role'] ?? ''}'.toUpperCase());
+
+  Future<Paged> visits({String? from, String? to, String? doctorId, String? chemistId, String? stockistId, int page = 1, int limit = 30}) => api.page('$base/visits', query: {
         'page': page,
-        'limit': 30,
+        'limit': limit,
         'from': from,
         'to': to,
         'doctorId': doctorId,
@@ -94,8 +102,8 @@ class PharmaApi {
   Future<Map<String, dynamic>> myTourPlan(String month) async => ((await api.get('$base/tour-plans/mine', query: {'month': month})) as Map).cast<String, dynamic>();
   Future<Map<String, dynamic>> saveTourPlan(String month, List<Map<String, dynamic>> days) async =>
       ((await api.put('$base/tour-plans/mine', body: {'month': month, 'days': days})) as Map).cast<String, dynamic>();
-  Future<void> submitTourPlan(String id) => api.post('$base/tour-plans/$id/submit');
-  Future<Paged> tourPlans({bool toReview = false}) => api.page('$base/tour-plans', query: {'limit': 30, 'toReview': toReview ? 'true' : null, 'sort': 'month', 'order': 'desc'});
+  Future<Map<String, dynamic>> submitTourPlan(String id) async => ((await api.post('$base/tour-plans/$id/submit')) as Map).cast<String, dynamic>();
+  Future<Paged> tourPlans({bool toReview = false, int page = 1}) => api.page('$base/tour-plans', query: {'page': page, 'limit': 30, 'toReview': toReview ? 'true' : null, 'sort': 'month', 'order': 'desc'});
   Future<Map<String, dynamic>> tourPlan(String id) async => ((await api.get('$base/tour-plans/$id')) as Map).cast<String, dynamic>();
   Future<void> approveTourPlan(String id, {String? note}) => api.post('$base/tour-plans/$id/approve', body: {if (note != null && note.isNotEmpty) 'note': note});
   Future<void> rejectTourPlan(String id, String note) => api.post('$base/tour-plans/$id/reject', body: {'note': note});
@@ -135,77 +143,74 @@ class DistanceText extends StatelessWidget {
   }
 }
 
-/// A searchable multi-select bottom sheet; returns the chosen ids (or null when dismissed).
-Future<Set<String>?> pickMany(
-  BuildContext context, {
-  required String title,
-  required List<Map<String, dynamic>> rows,
-  required String Function(Map<String, dynamic> row) label,
-  String Function(Map<String, dynamic> row)? subtitle,
-  required Set<String> selected,
-}) {
-  return showModalBottomSheet<Set<String>>(
-    context: context,
-    isScrollControlled: true,
-    builder: (context) => _PickManySheet(title: title, rows: rows, label: label, subtitle: subtitle, selected: selected),
-  );
-}
+/// The day a list shows, in the bar at the top. Null is today: whatever day that is when the list is loaded, for a
+/// page can stay open overnight.
+class DayButton extends StatelessWidget {
+  const DayButton({super.key, required this.day, required this.daysBack, required this.onChanged});
 
-class _PickManySheet extends StatefulWidget {
-  const _PickManySheet({required this.title, required this.rows, required this.label, required this.selected, this.subtitle});
+  final DateTime? day;
 
-  final String title;
-  final List<Map<String, dynamic>> rows;
-  final String Function(Map<String, dynamic> row) label;
-  final String Function(Map<String, dynamic> row)? subtitle;
-  final Set<String> selected;
+  /// How far back a day can be chosen.
+  final int daysBack;
+  final ValueChanged<DateTime?> onChanged;
 
   @override
-  State<_PickManySheet> createState() => _PickManySheetState();
+  Widget build(BuildContext context) => TextButton.icon(
+        style: TextButton.styleFrom(foregroundColor: Colors.white),
+        onPressed: () async {
+          final today = DateTime.parse(todayIst()), first = today.subtract(Duration(days: daysBack));
+          final d = await showDatePicker(context: context, initialDate: day == null || day!.isBefore(first) ? today : day, firstDate: first, lastDate: today);
+          if (d != null) onChanged(d == today ? null : d);
+        },
+        icon: const Icon(Icons.calendar_today, size: 18),
+        label: Text(day == null ? 'Today' : inDate(apiDay(day!))),
+      );
 }
 
-class _PickManySheetState extends State<_PickManySheet> {
-  late final Set<String> _chosen = {...widget.selected};
-  String _query = '';
+/// "Return", with a note, and "Approve", under a report or plan that waits for the manager. Closes the page with
+/// true once it is decided.
+class ReviewButtons extends StatefulWidget {
+  const ReviewButtons({super.key, required this.what, required this.approve, required this.reject});
+
+  /// "report" or "plan".
+  final String what;
+  final Future<void> Function() approve;
+  final Future<void> Function(String note) reject;
 
   @override
-  Widget build(BuildContext context) {
-    final q = _query.toLowerCase();
-    final rows = widget.rows.where((r) => q.isEmpty || widget.label(r).toLowerCase().contains(q)).toList();
-    return SafeArea(
-      child: SizedBox(
-        height: MediaQuery.of(context).size.height * 0.8,
-        child: Column(children: [
-          ListTile(
-            title: Text(widget.title, style: const TextStyle(fontWeight: FontWeight.w800)),
-            trailing: FilledButton(onPressed: () => Navigator.pop(context, _chosen), child: Text('Done (${_chosen.length})')),
-          ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14),
-            child: TextField(decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Search'), onChanged: (v) => setState(() => _query = v.trim())),
-          ),
-          Expanded(
-            child: rows.isEmpty
-                ? const EmptyView(text: 'Nothing to choose')
-                : ListView.builder(
-                    itemCount: rows.length,
-                    itemBuilder: (context, i) {
-                      final r = rows[i];
-                      final id = r['id'] as String;
-                      final sub = widget.subtitle?.call(r) ?? '';
-                      return CheckboxListTile(
-                        value: _chosen.contains(id),
-                        title: Text(widget.label(r)),
-                        subtitle: sub.isEmpty ? null : Text(sub),
-                        onChanged: (on) => setState(() => on == true ? _chosen.add(id) : _chosen.remove(id)),
-                      );
-                    },
-                  ),
-          ),
-        ]),
-      ),
-    );
+  State<ReviewButtons> createState() => _ReviewButtonsState();
+}
+
+class _ReviewButtonsState extends State<ReviewButtons> {
+  bool _busy = false;
+
+  Future<void> _decide(Future<void> Function() work, String done) async {
+    setState(() => _busy = true);
+    final ok = await runSubmit(context, work, success: '${words(widget.what)} $done');
+    if (!mounted) return;
+    setState(() => _busy = false);
+    if (ok) Navigator.pop(context, true);
   }
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(top: 12),
+        child: Row(children: [
+          Expanded(
+            child: OutlinedButton(
+              onPressed: _busy
+                  ? null
+                  : () async {
+                      final note = await askNote(context, title: 'Return this ${widget.what}', label: 'What needs changing', confirm: 'Return');
+                      if (note != null && mounted) await _decide(() => widget.reject(note), 'returned');
+                    },
+              child: const Text('Return'),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(child: FilledButton(onPressed: _busy ? null : () => _decide(widget.approve, 'approved'), child: const Text('Approve'))),
+        ]),
+      );
 }
 
 /// Asks for a note (required unless [optional]); returns null when cancelled.

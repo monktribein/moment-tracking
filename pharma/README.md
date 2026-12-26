@@ -20,7 +20,7 @@ cd backend && npm run typecheck && npm run lint && npm test && npm run test:pg
 cd admin-dashboard && npm run build
 
 cd pharma/app
-flutter pub get && flutter analyze
+flutter pub get && flutter analyze && flutter test
 flutter run --dart-define=API_URL=https://moment-tracking.onrender.com/api
 flutter build apk --release --dart-define=API_URL=https://moment-tracking.onrender.com/api
 ```

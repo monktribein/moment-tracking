@@ -7,6 +7,7 @@ import '../auth/session.dart';
 import '../theme/eco_theme.dart';
 import '../util/format.dart';
 import '../widgets/eco_widgets.dart';
+import '../widgets/loading.dart';
 import 'desk_form.dart';
 import 'desk_records.dart';
 import 'desk_widgets.dart';
@@ -82,6 +83,7 @@ class _DeskLiveScreenState extends ConsumerState<DeskLiveScreen> {
       appBar: AppBar(title: const Text('Live staff'), actions: [IconButton(tooltip: 'Refresh', onPressed: () => _loader.currentState?.reload(), icon: const Icon(Icons.refresh))]),
       body: Loader<List<Json>>(
         key: _loader,
+        skeleton: const MapSkeleton(),
         load: () async => [for (final r in (await ref.read(apiClientProvider).get('/v1/attendance/live') as List).whereType<Map>()) Json.from(r)],
         builder: (context, all, _) {
           final placed = all.where((r) => _point(r) != null).toList();
@@ -151,6 +153,7 @@ class DeskRouteScreen extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(title: Text(title)),
       body: Loader<Json>(
+        skeleton: const MapSkeleton(),
         load: () async => Json.from(await ref.read(apiClientProvider).get('/v1/attendance/$attendanceId/route') as Map),
         builder: (context, d, _) {
           final route = _find(d, 'route');

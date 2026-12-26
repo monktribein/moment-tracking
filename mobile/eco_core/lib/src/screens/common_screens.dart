@@ -9,6 +9,7 @@ import '../theme/eco_theme.dart';
 import '../util/device.dart';
 import '../util/format.dart';
 import '../widgets/eco_widgets.dart';
+import '../widgets/loading.dart';
 
 /// Shown while the stored session is checked.
 class SplashScreen extends StatelessWidget {
@@ -60,16 +61,36 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   bool _show = false;
   String? _error;
 
+  /// Someone is still signed in here, but the server could not be asked: it can be tried again.
+  bool _kept = false;
+  bool _checking = false;
+
   @override
   void initState() {
     super.initState();
     _error = widget.message;
+    final auth = ref.read(authControllerProvider);
+    _kept = auth is SignedOut && auth.kept;
+  }
+
+  Future<void> _tryAgain() async {
+    setState(() => _checking = true);
+    await ref.read(authControllerProvider.notifier).restore();
+    if (!mounted) return;
+    final auth = ref.read(authControllerProvider);
+    if (auth is! SignedOut) return;
+    setState(() {
+      _checking = false;
+      _kept = auth.kept;
+      _error = auth.message;
+    });
   }
 
   Future<void> _submit() async {
-    if (!_form.currentState!.validate()) return;
+    if (_busy || _checking || !_form.currentState!.validate()) return;
     setState(() {
       _busy = true;
+      _kept = false;
       _error = null;
     });
     try {
@@ -117,13 +138,21 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                 Align(alignment: Alignment.centerRight, child: TextButton(onPressed: widget.onForgot, child: const Text('Forgot password?'))),
                 if (_error != null) ...[
                   Container(
-                    padding: const EdgeInsets.all(12),
+                    padding: EdgeInsets.fromLTRB(12, 12, 12, _kept ? 4 : 12),
                     decoration: BoxDecoration(color: EcoColors.red.withValues(alpha: 0.08), borderRadius: BorderRadius.circular(12)),
-                    child: Text(_error!, style: const TextStyle(color: EcoColors.red)),
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(_kept ? '$_error You are still signed in on this phone.' : _error!, style: const TextStyle(color: EcoColors.red)),
+                      if (_kept)
+                        TextButton.icon(
+                          onPressed: _checking ? null : _tryAgain,
+                          icon: _checking ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.refresh, size: 18),
+                          label: Text(_checking ? 'Checking…' : 'Try again'),
+                        ),
+                    ]),
                   ),
                   const SizedBox(height: 12),
                 ],
-                ElevatedButton(onPressed: _busy ? null : _submit, child: _busy ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white)) : const Text('Sign in')),
+                ElevatedButton(onPressed: _busy || _checking ? null : _submit, child: _busy ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white)) : const Text('Sign in')),
                 if (widget.footer != null) ...[const SizedBox(height: 16), widget.footer!],
               ]),
             ),
@@ -212,57 +241,72 @@ class NotificationsScreen extends ConsumerStatefulWidget {
 }
 
 class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
-  final _loader = GlobalKey<LoaderState<Paged>>();
+  final _list = GlobalKey<PagedListState>();
+
+  /// Something on the list is unread. The server's count covers what is not loaded yet.
+  final _unread = ValueNotifier(false);
+
+  @override
+  void dispose() {
+    _unread.dispose();
+    super.dispose();
+  }
+
+  Future<Paged> _load(int page) async {
+    final p = await ref.read(apiClientProvider).page('/v1/notifications', query: {'page': page, 'limit': 25});
+    if (mounted && page == 1) _unread.value = p.extra['unread'] is num ? (p.extra['unread'] as num) > 0 : p.items.any((n) => n['isRead'] != true);
+    return p;
+  }
+
+  Future<void> _readAll() async {
+    _unread.value = false;
+    final ok = await _list.currentState!.optimistic(
+      (all) => all.withItems([for (final n in all.items) {...n, 'isRead': true}]),
+      () => ref.read(apiClientProvider).post('/v1/notifications/read-all'),
+    );
+    if (mounted && !ok) _unread.value = true;
+  }
+
+  Future<void> _read(Object? id) => _list.currentState!.optimistic(
+        (all) => all.withItems([for (final n in all.items) n['id'] == id ? {...n, 'isRead': true} : n]),
+        () => ref.read(apiClientProvider).post('/v1/notifications/$id/read'),
+      );
 
   @override
   Widget build(BuildContext context) {
-    final api = ref.read(apiClientProvider);
     return Scaffold(
       appBar: AppBar(
         title: const Text('Notifications'),
         actions: [
-          TextButton(
-            onPressed: () async {
-              final ok = await runSubmit(context, () => api.post('/v1/notifications/read-all'), success: 'All marked as read');
-              if (ok) await _loader.currentState?.reload();
-            },
-            child: const Text('Read all', style: TextStyle(color: Colors.white)),
+          ValueListenableBuilder(
+            valueListenable: _unread,
+            builder: (_, unread, _) => unread ? TextButton(onPressed: _readAll, child: const Text('Read all', style: TextStyle(color: Colors.white))) : const SizedBox.shrink(),
           ),
         ],
       ),
-      body: Loader<Paged>(
-        key: _loader,
-        load: () => api.page('/v1/notifications', query: {'limit': 50}),
-        isEmpty: (p) => p.items.isEmpty,
+      body: PagedList(
+        key: _list,
+        load: _load,
+        padding: const EdgeInsets.all(12),
         empty: const EmptyView(text: 'No notifications yet', icon: Icons.notifications_none),
-        builder: (context, p, reload) => ListView.separated(
-          padding: const EdgeInsets.all(12),
-          itemCount: p.items.length,
-          separatorBuilder: (_, __) => const SizedBox(height: 2),
-          itemBuilder: (_, i) {
-            final n = p.items[i];
-            final unread = n['isRead'] != true;
-            return EcoCard(
-              color: unread ? const Color(0xFFF2F6FF) : null,
-              onTap: unread
-                  ? () async {
-                      if (await runSubmit(context, () => api.post('/v1/notifications/${n['id']}/read'))) await reload();
-                    }
-                  : null,
-              child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Icon(Icons.notifications, color: unread ? EcoColors.orange : EcoColors.muted),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text('${n['title'] ?? ''}', style: const TextStyle(fontWeight: FontWeight.w700)),
-                    if ('${n['body'] ?? ''}'.isNotEmpty) Text('${n['body']}'),
-                    Text(inDateTime(n['createdAt']), style: const TextStyle(color: EcoColors.muted, fontSize: 12)),
-                  ]),
-                ),
-              ]),
-            );
-          },
-        ),
+        row: (context, n, _) {
+          final unread = n['isRead'] != true;
+          return EcoCard(
+            color: unread ? const Color(0xFFF2F6FF) : null,
+            onTap: unread ? () => _read(n['id']) : null,
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Icon(Icons.notifications, color: unread ? EcoColors.orange : EcoColors.muted),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('${n['title'] ?? ''}', style: const TextStyle(fontWeight: FontWeight.w700)),
+                  if ('${n['body'] ?? ''}'.isNotEmpty) Text('${n['body']}'),
+                  Text(inDateTime(n['createdAt']), style: const TextStyle(color: EcoColors.muted, fontSize: 12)),
+                ]),
+              ),
+            ]),
+          );
+        },
       ),
     );
   }
@@ -282,7 +326,7 @@ class PhotoStrip extends StatelessWidget {
     return Wrap(spacing: 8, runSpacing: 8, children: [
       for (final f in files)
         Stack(children: [
-          ClipRRect(borderRadius: BorderRadius.circular(10), child: Image.file(f, width: 78, height: 78, fit: BoxFit.cover)),
+          ClipRRect(borderRadius: BorderRadius.circular(10), child: Image.file(f, width: 78, height: 78, fit: BoxFit.cover, cacheWidth: (78 * MediaQuery.devicePixelRatioOf(context) * 1.6).round())),
           Positioned(
             right: 0,
             top: 0,
@@ -314,21 +358,5 @@ class PhotoStrip extends StatelessWidget {
           ),
         ),
     ]);
-  }
-}
-
-/// Runs [work], showing errors as a snack bar; returns true on success. Offline errors keep the
-/// form as it is so the user can retry (with the same Idempotency-Key).
-Future<bool> runSubmit(BuildContext context, Future<void> Function() work, {String? success}) async {
-  try {
-    await work();
-    if (success != null && context.mounted) showSnack(context, success);
-    return true;
-  } on ApiException catch (e) {
-    if (context.mounted) showSnack(context, e.offline ? 'No internet. Your entry is kept: press the button again when you are online.' : e.message, error: true);
-    return false;
-  } catch (e) {
-    if (context.mounted) showSnack(context, e.toString().replaceFirst('Exception: ', ''), error: true);
-    return false;
   }
 }

@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:eco_core/eco_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -14,85 +12,81 @@ class DistributorsScreen extends ConsumerStatefulWidget {
 }
 
 class _DistributorsScreenState extends ConsumerState<DistributorsScreen> {
-  final _loader = GlobalKey<LoaderState<Paged>>();
   String _search = '';
-  Timer? _debounce;
-
-  @override
-  void dispose() {
-    _debounce?.cancel();
-    super.dispose();
-  }
 
   @override
   Widget build(BuildContext context) {
-    final api = ref.read(apiClientProvider);
+    final searching = _search.isNotEmpty;
     return Scaffold(
       appBar: AppBar(title: const Text('My distributors')),
       body: Column(children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(14, 12, 14, 4),
-          child: TextField(
+          child: SearchField(
+            wait: const Duration(milliseconds: 400),
             decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Search by firm, contact, mobile or city'),
-            onChanged: (v) {
-              _debounce?.cancel();
-              _debounce = Timer(const Duration(milliseconds: 400), () {
-                _search = v.trim();
-                _loader.currentState?.reload();
-              });
-            },
+            onSearch: (v) => setState(() => _search = v),
           ),
         ),
         Expanded(
-          child: Loader<Paged>(
-            key: _loader,
-            load: () => api.page('/v1/distributors', query: {'limit': 100, 'active': 'true', 'search': _search, 'sort': 'firmName', 'order': 'asc'}),
-            isEmpty: (p) => p.items.isEmpty,
-            empty: const EmptyView(text: 'No distributors found', hint: 'Only distributors assigned to you are shown.', icon: Icons.storefront_outlined),
-            builder: (context, p, reload) => ListView(padding: const EdgeInsets.all(14), children: [
-              for (final d in p.items)
-                EcoCard(
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Row(children: [
-                      CircleAvatar(backgroundColor: const Color(0xFFFFF1E6), child: Text('${d['firmName']}'.isEmpty ? '?' : '${d['firmName']}'[0], style: const TextStyle(color: EcoColors.orange, fontWeight: FontWeight.w800))),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                          Text('${d['firmName']}', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
-                          Text('${d['contactPerson']} · ${[d['city'], d['state']].where((x) => x != null && '$x'.isNotEmpty).join(', ')}', style: const TextStyle(color: EcoColors.muted)),
-                        ]),
-                      ),
-                    ]),
-                    const SizedBox(height: 10),
-                    Row(children: [
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          onPressed: () async {
-                            await openPhone('${d['mobile']}');
-                            if (context.mounted) await showModalBottomSheet(context: context, isScrollControlled: true, builder: (_) => CallLogSheet(distributor: d));
-                          },
-                          icon: const Icon(Icons.call),
-                          label: const Text('Call'),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: ElevatedButton.icon(
-                          style: ElevatedButton.styleFrom(minimumSize: const Size.fromHeight(46)),
-                          onPressed: () => context.push('/requests/new?distributor=${d['id']}'),
-                          icon: const Icon(Icons.add_shopping_cart),
-                          label: const Text('Order'),
-                        ),
-                      ),
-                    ]),
-                  ]),
-                ),
-            ]),
+          child: PagedList(
+            subject: _search,
+            load: (page) => ref.read(apiClientProvider).page('/v1/distributors', query: {'page': page, 'limit': 50, 'active': 'true', 'search': _search, 'sort': 'firmName', 'order': 'asc'}),
+            empty: EmptyView(
+              text: searching ? 'No distributor matches "$_search"' : 'No distributors yet',
+              hint: 'Only distributors assigned to you are shown.',
+              icon: searching ? Icons.search_off : Icons.storefront_outlined,
+            ),
+            row: (_, d, __) => _DistributorCard(d),
           ),
         ),
       ]),
     );
   }
+}
+
+class _DistributorCard extends StatelessWidget {
+  const _DistributorCard(this.d);
+
+  final Map<String, dynamic> d;
+
+  @override
+  Widget build(BuildContext context) => EcoCard(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            CircleAvatar(backgroundColor: const Color(0xFFFFF1E6), child: Text('${d['firmName']}'.isEmpty ? '?' : '${d['firmName']}'[0], style: const TextStyle(color: EcoColors.orange, fontWeight: FontWeight.w800))),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('${d['firmName']}', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+                Text('${d['contactPerson']} · ${[d['city'], d['state']].where((x) => x != null && '$x'.isNotEmpty).join(', ')}', style: const TextStyle(color: EcoColors.muted)),
+              ]),
+            ),
+          ]),
+          const SizedBox(height: 10),
+          Row(children: [
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: () async {
+                  await openPhone('${d['mobile']}');
+                  if (context.mounted) await showModalBottomSheet(context: context, isScrollControlled: true, builder: (_) => CallLogSheet(distributor: d));
+                },
+                icon: const Icon(Icons.call),
+                label: const Text('Call'),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(minimumSize: const Size.fromHeight(46)),
+                onPressed: () => context.push('/requests/new', extra: d),
+                icon: const Icon(Icons.add_shopping_cart),
+                label: const Text('Order'),
+              ),
+            ),
+          ]),
+        ]),
+      );
 }
 
 /// After a call: outcome, notes and an optional next follow-up (creates the follow-up).

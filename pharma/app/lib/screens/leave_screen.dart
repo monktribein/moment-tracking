@@ -5,57 +5,49 @@ import 'package:go_router/go_router.dart';
 
 const leaveTypes = {'casual': 'Casual leave', 'sick': 'Sick leave', 'earned': 'Earned leave', 'unpaid': 'Unpaid leave', 'other': 'Other'};
 
-/// Leave history and upcoming holidays.
-class LeaveScreen extends ConsumerStatefulWidget {
-  const LeaveScreen({super.key});
+/// The person's own leave, and the holidays to come.
+class LeaveScreen extends ConsumerWidget {
+  const LeaveScreen({super.key, this.employeeId});
+
+  /// The person's own number: someone who approves leave gets that of the team without it.
+  final String? employeeId;
+
+  Future<({List<Map<String, dynamic>> leaves, List<Map> holidays})> _load(ApiClient api) async {
+    final leaves = api.page('/v1/leaves', query: {'limit': 100, 'sort': 'fromDate', 'employeeId': employeeId});
+    final holidays = api.get('/v1/holidays', query: {'year': DateTime.now().year.toString()});
+    await Future.wait([leaves, holidays]);
+    return (leaves: (await leaves).items, holidays: ((await holidays) as List? ?? const []).cast<Map>());
+  }
 
   @override
-  ConsumerState<LeaveScreen> createState() => _LeaveScreenState();
-}
-
-class _LeaveScreenState extends ConsumerState<LeaveScreen> {
-  final key = GlobalKey<LoaderState<Map<String, dynamic>>>();
-
-  @override
-  Widget build(BuildContext context) {
-    final api = ref.read(apiClientProvider);
+  Widget build(BuildContext context, WidgetRef ref) {
     return Scaffold(
       appBar: AppBar(title: const Text('My leave')),
       floatingActionButton: FloatingActionButton.extended(
         backgroundColor: EcoColors.orange,
         foregroundColor: Colors.white,
-        onPressed: () async {
-          await context.push('/leaves/new');
-          await key.currentState?.reload();
-        },
+        onPressed: () => context.push('/leaves/new'),
         icon: const Icon(Icons.add),
         label: const Text('Apply for leave'),
       ),
-      body: Loader<Map<String, dynamic>>(
-        key: key,
-        load: () async => {
-          'leaves': await api.page('/v1/leaves', query: {'limit': 50, 'sort': 'fromDate'}),
-          'holidays': await api.get('/v1/holidays', query: {'year': DateTime.now().year.toString()}),
-        },
-        builder: (context, d, reload) {
-          final leaves = (d['leaves'] as Paged).items;
+      body: Loader(
+        load: () => _load(ref.read(apiClientProvider)),
+        builder: (context, d, _) {
           final today = todayIst();
-          final holidays = ((d['holidays'] as List?) ?? []).cast<Map>().where((h) => '${h['holidayDate']}'.compareTo(today) >= 0).toList();
+          final holidays = d.holidays.where((h) => '${h['holidayDate']}'.compareTo(today) >= 0).toList();
           return ListView(padding: const EdgeInsets.fromLTRB(14, 14, 14, 90), children: [
-            if (leaves.isEmpty) const EmptyView(text: 'No leave applied yet', icon: Icons.beach_access_outlined),
-            for (final l in leaves)
+            if (d.leaves.isEmpty) const EmptyView(text: 'No leave applied yet', hint: 'Tap "Apply for leave" to ask for days off.', icon: Icons.beach_access_outlined),
+            for (final l in d.leaves)
               EcoCard(
-                child: Row(children: [
-                  Expanded(
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text(leaveTypes[l['leaveType']] ?? words(l['leaveType']), style: const TextStyle(fontWeight: FontWeight.w700)),
-                      Text(l['fromDate'] == l['toDate'] ? inDate(l['fromDate']) : '${inDate(l['fromDate'])} – ${inDate(l['toDate'])}', style: const TextStyle(color: EcoColors.muted)),
-                      if (l['decisionNote'] != null) Text('${l['decisionNote']}', style: const TextStyle(fontSize: 12)),
-                      if (l['lastMessage'] != null) Text('Message: ${l['lastMessage']}', style: const TextStyle(fontSize: 12, color: EcoColors.blue)),
-                    ]),
-                  ),
-                  StatusChip('${l['status']}'),
-                ]),
+                child: CardRow(
+                  lines: [
+                    Text(leaveTypes[l['leaveType']] ?? words(l['leaveType']), style: const TextStyle(fontWeight: FontWeight.w700)),
+                    Text(l['fromDate'] == l['toDate'] ? inDate(l['fromDate']) : '${inDate(l['fromDate'])} – ${inDate(l['toDate'])}', style: const TextStyle(color: EcoColors.muted)),
+                    if (l['decisionNote'] != null) Text('${l['decisionNote']}', style: const TextStyle(fontSize: 12)),
+                    if (l['lastMessage'] != null) Text('Message: ${l['lastMessage']}', style: const TextStyle(fontSize: 12, color: EcoColors.blue)),
+                  ],
+                  end: [StatusChip('${l['status']}')],
+                ),
               ),
             if (holidays.isNotEmpty) ...[
               const SectionTitle('Upcoming holidays'),

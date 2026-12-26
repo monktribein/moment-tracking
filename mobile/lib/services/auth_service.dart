@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../api/api_service.dart';
@@ -10,8 +11,44 @@ import '../demo/demo_server.dart';
 import '../models/user.dart';
 import 'notification_service.dart';
 
+/// Keeps the sign-in token encrypted, with a key that never leaves the phone (Android Keystore, iPhone Keychain).
+class TokenVault {
+  const TokenVault();
+
+  static const _key = 'field_token';
+  static const _storage = FlutterSecureStorage();
+
+  /// Null when there is none, or when it cannot be opened any more (e.g. a backup restored on another phone).
+  Future<String?> read() async {
+    try {
+      return await _storage.read(key: _key);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// False when the phone could not keep it.
+  Future<bool> write(String token) async {
+    try {
+      await _storage.write(key: _key, value: token);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> clear() async {
+    try {
+      await _storage.delete(key: _key);
+    } catch (_) {
+      // Nothing there to remove.
+    }
+  }
+}
+
 class AuthService extends ChangeNotifier {
   final ApiService apiService;
+  final TokenVault _vault;
   UserSession? _session;
   bool _initialized = false;
   String? _signOutReason;
@@ -19,7 +56,12 @@ class AuthService extends ChangeNotifier {
 
   static const _featuresKey = 'lead_features';
 
-  AuthService(this.apiService) {
+  /// Where versions before the vault kept the token, in the app's own files but not encrypted. Still used on
+  /// the few phones whose encrypted storage does not work, so nobody has to sign in after every restart.
+  static const _plainTokenKey = 'auth_token';
+
+  // ignore: prefer_initializing_formals
+  AuthService(this.apiService, {TokenVault vault = const TokenVault()}) : _vault = vault {
     // An expired or revoked login signs the agent out with an explanation.
     apiService.client.onUnauthorized = () {
       if (_session != null) {
@@ -42,7 +84,13 @@ class AuthService extends ChangeNotifier {
 
   Future<void> init() async {
     final prefs = await SharedPreferences.getInstance();
-    final token = prefs.getString('auth_token');
+    var token = await _vault.read();
+    final plain = prefs.getString(_plainTokenKey);
+    if (plain != null) {
+      // Someone who signed in with an older version stays signed in: the token moves to the vault.
+      token = plain;
+      await _keepToken(prefs, plain);
+    }
     final sessionJson = prefs.getString('auth_session');
 
     if (token != null && sessionJson != null) {
@@ -56,17 +104,29 @@ class AuthService extends ChangeNotifier {
         } else {
           // A Super Admin login saved by an older version: the app is now for
           // field staff only, so sign it out.
-          await prefs.remove('auth_token');
-          await prefs.remove('auth_session');
+          await _forget(prefs);
         }
       } catch (_) {
-        await prefs.remove('auth_token');
-        await prefs.remove('auth_session');
+        await _forget(prefs);
       }
     }
     _initialized = true;
     notifyListeners();
     unawaited(refreshFeatures());
+  }
+
+  Future<void> _keepToken(SharedPreferences prefs, String token) async {
+    if (await _vault.write(token)) {
+      await prefs.remove(_plainTokenKey);
+    } else {
+      await prefs.setString(_plainTokenKey, token);
+    }
+  }
+
+  Future<void> _forget(SharedPreferences prefs) async {
+    await _vault.clear();
+    await prefs.remove(_plainTokenKey);
+    await prefs.remove('auth_session');
   }
 
   LeadFeatures _savedFeatures(SharedPreferences prefs) {
@@ -109,7 +169,7 @@ class AuthService extends ChangeNotifier {
     NotificationService.instance.attachUser(apiService);
 
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString('auth_token', token);
+    await _keepToken(prefs, token);
     await prefs.setString(
       'auth_session',
       jsonEncode({
@@ -142,8 +202,7 @@ class AuthService extends ChangeNotifier {
     _featuresAsked = null;
 
     final prefs = await SharedPreferences.getInstance();
-    await prefs.remove('auth_token');
-    await prefs.remove('auth_session');
+    await _forget(prefs);
     await prefs.remove(_featuresKey);
 
     notifyListeners();

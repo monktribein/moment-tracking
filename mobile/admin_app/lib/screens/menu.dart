@@ -1,3 +1,6 @@
+import 'dart:math';
+
+import 'package:app_kit/app_kit.dart';
 import 'package:flutter/material.dart';
 
 import '../core/format.dart';
@@ -146,24 +149,26 @@ class MenuGrid extends StatefulWidget {
 class _MenuGridState extends State<MenuGrid> {
   String _search = '';
 
+  static const _letters = TextStyle(fontSize: 12, fontWeight: FontWeight.w700, height: 1.15);
+
   @override
   Widget build(BuildContext context) {
     final q = _search.toLowerCase();
-    final columns = MediaQuery.sizeOf(context).width > 600 ? 6 : 3;
+    final width = MediaQuery.sizeOf(context).width, columns = width > 600 ? 6 : 3;
+    final tile = (width - 32 - 10 * (columns - 1)) / columns;
     return Scaffold(
       appBar: AppBar(title: const Text('All features')),
       body: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 24), children: [
-        TextField(decoration: const InputDecoration(hintText: 'Find a feature', prefixIcon: Icon(Icons.search), isDense: true), onChanged: (v) => setState(() => _search = v.trim())),
+        SearchField(decoration: const InputDecoration(hintText: 'Find a feature', prefixIcon: Icon(Icons.search), isDense: true), onSearch: (text) => setState(() => _search = text)),
+        if (!widget.groups.any((g) => g.items.any((i) => '${i.label} ${g.title}'.toLowerCase().contains(q)))) const EmptyState('No feature matches', icon: Icons.search_off),
         for (final g in widget.groups)
           if (g.items.any((i) => '${i.label} ${g.title}'.toLowerCase().contains(q))) ...[
             SectionHeader(g.title),
-            GridView.count(
-              crossAxisCount: columns,
+            GridView(
+              // A little higher than wide; with large letters as high as the icon and two lines need.
+              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: columns, mainAxisExtent: max(tile / 0.98, 68 + 2 * MediaQuery.textScalerOf(context).scale(14)), mainAxisSpacing: 10, crossAxisSpacing: 10),
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
-              mainAxisSpacing: 10,
-              crossAxisSpacing: 10,
-              childAspectRatio: 0.98,
               padding: EdgeInsets.zero,
               children: [
                 for (final item in g.items.where((i) => '${i.label} ${g.title}'.toLowerCase().contains(q)))
@@ -174,7 +179,7 @@ class _MenuGridState extends State<MenuGrid> {
                     child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
                       Avatar('', icon: item.icon, color: item.color, size: 42),
                       const SizedBox(height: 8),
-                      Text(item.label, textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, height: 1.15)),
+                      Text(item.label, textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis, textScaler: fitWords(context, item.label.split(' '), style: _letters, room: tile - 17), style: _letters),
                     ]),
                   ),
               ],

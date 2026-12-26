@@ -44,7 +44,7 @@ Future<ProviderContainer> _signIn(WidgetTester tester) async {
 void main() {
   testWidgets('support manager: home tile opens Complaints, search works, an engineer row opens that engineer\'s jobs, the day load shows', (tester) async {
     final container = await _signIn(tester);
-    await tester.tap(find.text('Waiting for an engineer'));
+    await tester.tap(find.text('No engineer yet'));
     await pumpFor(tester);
     expect(find.text('Waiting'), findsOneWidget);
     expect(find.widgetWithText(TextField, 'Search complaint no., customer or serial no.'), findsOneWidget);

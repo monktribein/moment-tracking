@@ -1,3 +1,4 @@
+import 'package:app_kit/app_kit.dart';
 import 'package:flutter/material.dart';
 
 import '../data.dart';
@@ -48,7 +49,7 @@ class ServiceScreen extends StatefulWidget {
 
 class _ServiceScreenState extends State<ServiceScreen> {
   List<Json> _items = [];
-  bool _loading = true;
+  bool _loaded = false;
   String? _error;
   String _filter = 'All';
 
@@ -61,17 +62,17 @@ class _ServiceScreenState extends State<ServiceScreen> {
   }
 
   Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
+    setState(() => _error = null);
     try {
       final body = await widget.api.get('/v1/complaints', {'limit': '100'});
-      if (mounted) setState(() => _items = listOf(body is Map ? body['data'] : null));
+      if (!mounted) return;
+      setState(() {
+        _items = listOf(body is Map ? body['data'] : null);
+        _loaded = true;
+      });
     } on ApiException catch (e) {
       if (mounted) setState(() => _error = e.message);
     }
-    if (mounted) setState(() => _loading = false);
   }
 
   Future<void> _raise() async {
@@ -89,12 +90,27 @@ class _ServiceScreenState extends State<ServiceScreen> {
   @override
   Widget build(BuildContext context) {
     final rows = _items.where(_holds).toList();
+    final cards = [
+      if (!_loaded)
+        _error != null ? Message(_error!, icon: Icons.cloud_off, onRetry: _load) : const CardsSkeleton(rows: 4, lines: 3)
+      else ...[
+        if (_error != null) StaleNote(_error!, onRetry: _load),
+        if (rows.isEmpty)
+          Message(
+            _items.isEmpty ? 'No service requests yet.\nRaise one when a customer has a problem with an inverter or battery.' : 'No ${_filter.toLowerCase()} requests.',
+            icon: Icons.build_circle_outlined,
+            action: 'Show all requests',
+            onAction: _items.isEmpty ? null : () => setState(() => _filter = 'All'),
+          ),
+        for (final c in rows) _ComplaintCard(c, api: widget.api, assign: widget.assign, onChanged: _load),
+      ],
+    ];
     return Scaffold(
-      floatingActionButton: FloatingActionButton.extended(onPressed: _raise, icon: const Icon(Icons.add), label: const Text('Raise request')),
+      floatingActionButton: FloatingActionButton.extended(heroTag: null, onPressed: _raise, icon: const Icon(Icons.add), label: const Text('Raise request')),
       body: RefreshIndicator(
         onRefresh: _load,
         edgeOffset: 120,
-        child: ListView(padding: EdgeInsets.zero, children: [
+        child: ListView(physics: const AlwaysScrollableScrollPhysics(), padding: const EdgeInsets.only(bottom: 90), children: [
           Container(
             width: double.infinity,
             padding: EdgeInsets.fromLTRB(20, MediaQuery.paddingOf(context).top + 16, 20, 18),
@@ -103,22 +119,15 @@ class _ServiceScreenState extends State<ServiceScreen> {
               const Text('Customer service', style: TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w800)),
               const SizedBox(height: 4),
               Text(
-                _loading ? 'Loading…' : '${_items.where((c) => !const ['resolved', 'closed'].contains(c['status'])).length} open · ${_items.length} in all',
+                !_loaded ? ' ' : '${_items.where((c) => !const ['resolved', 'closed'].contains(c['status'])).length} open · ${_items.length} in all',
                 style: const TextStyle(color: Colors.white70),
               ),
             ]),
           ),
           ChipRow(labels: _filters, selected: _filters.indexOf(_filter), onSelected: (i) => setState(() => _filter = _filters[i])),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 90),
-            child: _loading && _items.isEmpty
-                ? const Padding(padding: EdgeInsets.only(top: 60), child: Center(child: CircularProgressIndicator()))
-                : _error != null && _items.isEmpty
-                    ? Message(_error!, icon: Icons.cloud_off, onRetry: _load)
-                    : rows.isEmpty
-                        ? Message(_items.isEmpty ? 'No service requests yet.\nRaise one when a customer has a problem with an inverter or battery.' : 'No ${_filter.toLowerCase()} requests.', icon: Icons.build_circle_outlined)
-                        : Column(children: [for (final c in rows) _ComplaintCard(c, api: widget.api, assign: widget.assign, onChanged: _load)]),
-          ),
+          const SizedBox(height: 4),
+          // Each card stands in the list by itself, so only those near the screen are built.
+          for (final card in cards) Padding(padding: const EdgeInsets.symmetric(horizontal: 16), child: card),
         ]),
       ),
     );
@@ -309,8 +318,9 @@ class _AssignSheet extends StatefulWidget {
 }
 
 class _AssignSheetState extends State<_AssignSheet> {
-  List<Json> _engineers = [];
-  bool _loading = true;
+  /// Null while they are loading.
+  List<Json>? _engineers;
+  String? _loadError;
   bool _busy = false;
   String? _error;
   String? _picked;
@@ -332,13 +342,13 @@ class _AssignSheetState extends State<_AssignSheet> {
   }
 
   Future<void> _load() async {
+    if (_loadError != null) setState(() => _loadError = null);
     try {
       final body = await widget.api.get('/v1/complaints/engineers');
       if (mounted) setState(() => _engineers = listOf(body is Map ? body['data'] : null));
     } on ApiException catch (e) {
-      if (mounted) setState(() => _error = e.message);
+      if (mounted) setState(() => _loadError = e.message);
     }
-    if (mounted) setState(() => _loading = false);
   }
 
   Future<void> _pickDate() async {
@@ -356,7 +366,7 @@ class _AssignSheetState extends State<_AssignSheet> {
       _busy = true;
       _error = null;
     });
-    final agent = _engineers.firstWhere((e) => e['engineerId'] == _picked);
+    final agent = _engineers!.firstWhere((e) => e['engineerId'] == _picked);
     try {
       await widget.api.post('/v1/complaints/${widget.complaint['id']}/${widget.reassign ? 'reassign' : 'assign'}', {
         'engineerId': _picked,
@@ -379,12 +389,26 @@ class _AssignSheetState extends State<_AssignSheet> {
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
             Text(widget.reassign ? 'Change field agent' : 'Assign a field agent', style: const TextStyle(color: Palette.ink, fontWeight: FontWeight.w800, fontSize: 18)),
             const SizedBox(height: 10),
-            if (_loading)
-              const Padding(padding: EdgeInsets.all(24), child: Center(child: CircularProgressIndicator()))
-            else if (_engineers.isEmpty)
-              const Padding(padding: EdgeInsets.symmetric(vertical: 12), child: Text('No field agents are available.', style: TextStyle(color: Palette.muted)))
+            if (_loadError != null)
+              Row(children: [Expanded(child: Text(_loadError!, style: const TextStyle(color: Palette.red))), TextButton(onPressed: _load, child: const Text('Try again'))])
+            else if (_engineers == null)
+              Skeleton(
+                child: Column(children: [
+                  for (var i = 0; i < 3; i++)
+                    SizedBox(
+                      height: 72,
+                      child: Row(children: [
+                        const SkeletonBox.circle(24),
+                        const SizedBox(width: 16),
+                        Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [SkeletonBox(width: 130.0 + i * 14, height: 13), const SizedBox(height: 9), const SkeletonBox(width: 176, height: 10)]),
+                      ]),
+                    ),
+                ]),
+              )
+            else if (_engineers!.isEmpty)
+              const Padding(padding: EdgeInsets.symmetric(vertical: 12), child: Text('No field agents are available. Ask your company to add one.', style: TextStyle(color: Palette.muted)))
             else
-              for (final e in _engineers)
+              for (final e in _engineers!)
                 ListTile(
                   onTap: () => setState(() => _picked = '${e['engineerId']}'),
                   contentPadding: EdgeInsets.zero,

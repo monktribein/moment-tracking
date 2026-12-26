@@ -1,3 +1,6 @@
+import 'dart:math';
+
+import 'package:app_kit/app_kit.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -152,8 +155,8 @@ class StatCard extends StatelessWidget {
         padding: const EdgeInsets.all(13),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
           Row(children: [Avatar('', icon: icon, color: color, size: 34), const Spacer(), if (onTap != null) const Icon(Icons.chevron_right, size: 18, color: AppColors.muted)]),
-          FittedBox(child: Text(value, style: const TextStyle(fontSize: 23, fontWeight: FontWeight.w800, color: AppColors.ink))),
-          Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, color: AppColors.muted, fontWeight: FontWeight.w600)),
+          OneLine(value, style: const TextStyle(fontSize: 23, fontWeight: FontWeight.w800, color: AppColors.ink)),
+          OneLine(label, style: const TextStyle(fontSize: 12, color: AppColors.muted, fontWeight: FontWeight.w600)),
         ]),
       );
 }
@@ -163,17 +166,26 @@ class StatGrid extends StatelessWidget {
 
   final List<StatCard> cards;
 
+  static const _gap = 10.0;
+
+  /// Two tiles in a row, on a tablet four. With large letters they get as high as an icon and two lines need.
+  static Widget _layout(Widget Function(int columns, double height) tiles) => LayoutBuilder(builder: (context, box) {
+        final columns = MediaQuery.sizeOf(context).width > 600 ? 4 : 2;
+        final width = (box.maxWidth - _gap * (columns - 1)) / columns;
+        return tiles(columns, max(width / 1.38, 64 + lineHeight(context, 23) + lineHeight(context, 12)));
+      });
+
+  /// The same tiles while their numbers load.
+  static Widget skeleton(int count) => _layout((columns, height) => SkeletonGrid(count: count, columns: columns, height: height, gap: _gap, radius: 18));
+
   @override
-  Widget build(BuildContext context) => GridView.count(
-        crossAxisCount: MediaQuery.sizeOf(context).width > 600 ? 4 : 2,
+  Widget build(BuildContext context) => _layout((columns, height) => GridView(
+        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: columns, mainAxisExtent: height, mainAxisSpacing: _gap, crossAxisSpacing: _gap),
         shrinkWrap: true,
         physics: const NeverScrollableScrollPhysics(),
-        mainAxisSpacing: 10,
-        crossAxisSpacing: 10,
-        childAspectRatio: 1.38,
         padding: EdgeInsets.zero,
         children: cards,
-      );
+      ));
 }
 
 class SectionHeader extends StatelessWidget {
@@ -213,12 +225,30 @@ class EmptyState extends StatelessWidget {
       );
 }
 
-/// Loads once, with spinner, error + retry and pull to refresh.
+/// Number tiles with a list under them, while both load.
+class TilesSkeleton extends StatelessWidget {
+  const TilesSkeleton({super.key, this.tiles = 2, this.rows = 5});
+
+  final int tiles;
+  final int rows;
+
+  @override
+  Widget build(BuildContext context) => ListView(physics: const NeverScrollableScrollPhysics(), padding: const EdgeInsets.fromLTRB(16, 8, 16, 0), children: [
+        StatGrid.skeleton(tiles),
+        const SizedBox(height: 48),
+        SkeletonList(rows: rows, inList: true, padding: EdgeInsets.zero, radius: 18),
+      ]);
+}
+
+/// Loads once, with grey shapes while waiting, error + retry and pull to refresh.
 class Loader<T> extends StatefulWidget {
-  const Loader({super.key, required this.load, required this.builder});
+  const Loader({super.key, required this.load, required this.builder, this.skeleton = const SkeletonList(radius: 18)});
 
   final Future<T> Function() load;
   final Widget Function(BuildContext context, T data, Future<void> Function() reload) builder;
+
+  /// Stands in for [builder] during the first load.
+  final Widget skeleton;
 
   @override
   State<Loader<T>> createState() => LoaderState<T>();
@@ -236,29 +266,47 @@ class LoaderState<T> extends State<Loader<T>> {
     reload();
   }
 
-  Future<void> reload() async {
+  /// False when it failed; what was on the screen then stays there.
+  Future<bool> reload() async {
     final generation = ++_generation;
     try {
       final data = await widget.load();
-      if (!mounted || generation != _generation) return;
+      if (!mounted || generation != _generation) return true;
       setState(() {
         _data = data;
         _error = null;
         _loading = false;
       });
+      return true;
     } catch (e) {
-      if (!mounted || generation != _generation) return;
+      if (!mounted || generation != _generation) return false;
       setState(() {
         _error = e;
         _loading = false;
       });
       if (_data != null) toast(context, '$e', error: true);
+      return false;
     }
+  }
+
+  /// Shows [change] at once while [work] is on its way to the server, and takes it back when that is refused.
+  Future<void> optimistic(T Function(T data) change, Future<void> Function() work) async {
+    final before = _data;
+    final generation = ++_generation;
+    if (before != null) setState(() => _data = change(before));
+    try {
+      await work();
+    } catch (e) {
+      if (!mounted) return;
+      toast(context, '$e', error: true);
+      if (before != null && generation == _generation) setState(() => _data = before);
+    }
+    if (mounted) await reload();
   }
 
   @override
   Widget build(BuildContext context) {
-    if (_loading) return const Center(child: CircularProgressIndicator());
+    if (_loading) return widget.skeleton;
     if (_data == null) {
       return RefreshIndicator(
         onRefresh: reload,

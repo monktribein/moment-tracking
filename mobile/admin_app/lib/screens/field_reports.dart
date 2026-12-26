@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:app_kit/app_kit.dart';
 import 'package:flutter/material.dart';
 import 'package:share_plus/share_plus.dart';
 
@@ -100,9 +101,8 @@ class _Search extends StatelessWidget {
   final ValueChanged<String> onChanged;
 
   @override
-  Widget build(BuildContext context) => TextField(
-        onChanged: onChanged,
-        textInputAction: TextInputAction.search,
+  Widget build(BuildContext context) => SearchField(
+        onSearch: onChanged,
         decoration: InputDecoration(hintText: hint, prefixIcon: const Icon(Icons.search), contentPadding: const EdgeInsets.symmetric(vertical: 12)),
       );
 }
@@ -148,7 +148,6 @@ class _LeadsReportState extends State<_LeadsReport> with AutomaticKeepAliveClien
   String? _status;
   String? _interest;
   String _search = '';
-  Timer? _debounce;
   int _total = 0;
   int _page = 0;
   bool _loading = true;
@@ -164,12 +163,6 @@ class _LeadsReportState extends State<_LeadsReport> with AutomaticKeepAliveClien
   void initState() {
     super.initState();
     _reload();
-  }
-
-  @override
-  void dispose() {
-    _debounce?.cancel();
-    super.dispose();
   }
 
   Future<void> _reload() => Future.wait([_load(1), _loadStats()]);
@@ -211,11 +204,6 @@ class _LeadsReportState extends State<_LeadsReport> with AutomaticKeepAliveClien
   void _filter(VoidCallback change) {
     setState(change);
     _load(1);
-  }
-
-  void _typed(String text) {
-    _debounce?.cancel();
-    _debounce = Timer(const Duration(milliseconds: 400), () => _filter(() => _search = text.trim()));
   }
 
   /// Every lead that matches the filters, not only the ones on the screen. Null when there are none.
@@ -260,15 +248,17 @@ class _LeadsReportState extends State<_LeadsReport> with AutomaticKeepAliveClien
           StatCard(label: 'Dispatch', value: stat('converted'), icon: Icons.celebration_outlined, color: AppColors.violet),
         ]),
         const SizedBox(height: 14),
-        _Search('Shop, owner, phone, city', _typed),
+        _Search('Shop, owner, phone, city', (text) => _filter(() => _search = text)),
         const SizedBox(height: 8),
         _Chips(const {null: 'All', 'pending': 'Pending', 'approved': 'Approved', 'converted': 'Dispatch', 'rejected': 'Rejected'}, _status, (v) => _filter(() => _status = v)),
         _Chips(const {null: 'Any interest', 'Interested': 'Interested', 'Follow-up Required': 'Follow-up', 'Not Interested': 'Not interested'}, _interest, (v) => _filter(() => _interest = v)),
-        if (_error == null && !(_loading && _page == 0)) SectionHeader('${count(number(_total), 'lead')}${filtered ? ' match' : ''}'),
-        if (_loading && _page <= 1) const LinearProgressIndicator(minHeight: 2),
-        if (_error != null)
+        if (_error == null) SectionHeader(_page == 0 ? 'Loading leads…' : '${count(number(_total), 'lead')}${filtered ? ' match' : ''}'),
+        RefreshLine(_loading && _rows.isNotEmpty),
+        if (_loading && _rows.isEmpty)
+          const SkeletonList(rows: 5, picture: false, lines: 2, inList: true, padding: EdgeInsets.zero, radius: 18)
+        else if (_error != null)
           EmptyState(_error!, icon: Icons.cloud_off, action: 'Try again', onAction: () => _load(1))
-        else if (_rows.isEmpty && !_loading)
+        else if (_rows.isEmpty)
           EmptyState(filtered ? 'No lead matches. Try another search or filter.' : 'Leads your team adds show here.', icon: filtered ? Icons.search_off : Icons.assignment_outlined)
         else ...[
           for (final l in _rows) _LeadRow(l),
@@ -353,12 +343,7 @@ class _AgentsReportState extends State<_AgentsReport> with AutomaticKeepAliveCli
     final summary = api.getMap('$_a/attendance/summary');
     // A failure is reported when it is awaited below, not while the pages are still loading.
     summary.ignore();
-    final staff = <Json>[];
-    for (var page = 1; page <= 50; page++) {
-      final res = await api.list('$_a/users', query: {'page': page, 'limit': 100});
-      staff.addAll(res.items);
-      if (res.items.isEmpty || staff.length >= res.total) break;
-    }
+    final staff = await fieldStaff(api);
     final today = _map((await summary)['todayMap']), totals = _map((await summary)['summaryMap']);
     return _all = [
       for (final s in staff)
@@ -396,6 +381,7 @@ class _AgentsReportState extends State<_AgentsReport> with AutomaticKeepAliveCli
   Widget build(BuildContext context) {
     super.build(context);
     return Loader<List<FieldAgentRow>>(
+      skeleton: const TilesSkeleton(tiles: 4),
       load: _load,
       builder: (context, all, _) {
         final rows = _shown;
@@ -410,7 +396,7 @@ class _AgentsReportState extends State<_AgentsReport> with AutomaticKeepAliveCli
             StatCard(label: 'Not checked in', value: number(duty('Not checked in')), icon: Icons.person_off_outlined, color: AppColors.amber, onTap: () => tap('Not checked in')),
           ]),
           const SizedBox(height: 14),
-          _Search('Name, mobile, code, district', (v) => setState(() => _search = v.trim().toLowerCase())),
+          _Search('Name, mobile, code, district', (text) => setState(() => _search = text.toLowerCase())),
           const SizedBox(height: 8),
           _Chips(const {null: 'Everyone', 'On duty': 'On duty', 'Checked out': 'Checked out', 'Not checked in': 'Not checked in'}, _duty, (v) => setState(() => _duty = v)),
           _Chips(const {null: 'All roles', 'field_agent': 'Field agents', 'field_supervisor': 'Supervisors'}, _role, (v) => setState(() => _role = v)),

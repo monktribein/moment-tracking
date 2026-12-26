@@ -1,3 +1,4 @@
+import 'package:app_kit/app_kit.dart';
 import 'package:flutter/material.dart';
 
 import '../core/api.dart';
@@ -182,7 +183,7 @@ class _ManagerSheetState extends State<_ManagerSheet> {
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
-            child: TextField(onChanged: (v) => setState(() => _q = v), decoration: const InputDecoration(hintText: 'Search people', prefixIcon: Icon(Icons.search))),
+            child: SearchField(onSearch: (text) => setState(() => _q = text), decoration: const InputDecoration(hintText: 'Search people', prefixIcon: Icon(Icons.search))),
           ),
           Expanded(
             child: ListView(children: [

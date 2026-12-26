@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
+import 'package:app_kit/app_kit.dart';
 import 'package:dio/dio.dart';
 import 'package:http_parser/http_parser.dart';
 
@@ -17,8 +19,12 @@ class ApiException implements Exception {
   /// The API's error code, if it sent one (e.g. 'MODULE_DISABLED').
   final String? code;
 
-  /// True when the request never reached the server (no internet, timeout).
+  /// True when no answer came (no internet, timeout). What was sent may still have reached the server.
   final bool offline;
+
+  /// There is a connection, but the server did not answer in time.
+  bool get timedOut => code == _timedOut;
+  static const _timedOut = 'TIMEOUT';
 
   /// The platform owner switched this module off for the company (HR, Sales, ...).
   bool get moduleDisabled => status == 403 && code == 'MODULE_DISABLED';
@@ -40,16 +46,21 @@ class Paged {
   final Map<String, dynamic> extra;
 
   bool get hasMore => page * limit < total;
+
+  /// The same list with other rows.
+  Paged withItems(List<Map<String, dynamic>> items, {Map<String, dynamic>? extra}) => Paged(items: items, page: page, limit: limit, total: total, extra: extra ?? this.extra);
 }
 
 /// The single HTTP client of an app. Adds the token, unwraps `{ success, data }`, turns
 /// failures into [ApiException], and reports a rejected token through [onUnauthorized].
+/// Reads are tried a second time after a weak moment; saves are done once however often they are sent.
 class ApiClient {
   ApiClient(this._store, {HttpClientAdapter? adapter}) {
     _dio = Dio(BaseOptions(
       baseUrl: EcoConfig.apiUrl,
       connectTimeout: const Duration(seconds: 15),
-      receiveTimeout: const Duration(seconds: 30),
+      // The free server sleeps when idle and may need most of a minute to wake.
+      receiveTimeout: const Duration(seconds: 70),
       sendTimeout: const Duration(seconds: 60),
       headers: {'Accept': 'application/json'},
     ));
@@ -73,6 +84,7 @@ class ApiClient {
 
   final TokenStore _store;
   late final Dio _dio;
+  final _saves = SaveOnce();
 
   /// Called when the server rejects the stored token (expired, logged out, deactivated).
   void Function()? onUnauthorized;
@@ -97,11 +109,12 @@ class ApiClient {
       switch (e.type) {
         case DioExceptionType.connectionError:
         case DioExceptionType.connectionTimeout:
+          return ApiException('No internet connection, or the server is not reachable. Check your network and try again.', offline: true);
         case DioExceptionType.sendTimeout:
         case DioExceptionType.receiveTimeout:
-          return ApiException('No internet connection, or the server is not reachable. Check your network and try again.', offline: true);
+          return ApiException('The server is taking too long. It may be waking up: try again in a minute.', offline: true, code: ApiException._timedOut);
         default:
-          if (e.error is SocketException) return ApiException('No internet connection. Check your network and try again.', offline: true);
+          if (e.response == null && e.error is IOException) return ApiException('The connection broke off. Check your network and try again.', offline: true);
           return ApiException(_messageOf(e.response?.data, e.response?.statusCode), status: e.response?.statusCode, code: _codeOf(e.response?.data));
       }
     }
@@ -121,29 +134,47 @@ class ApiClient {
 
   dynamic _data(Response<dynamic> res) => res.data is Map ? (res.data as Map)['data'] : res.data;
 
-  Options _opts({Map<String, String>? headers, bool auth = true}) => Options(headers: headers, extra: {'auth': auth});
+  /// The connection broke off, or the server was just restarting: the same read usually works a moment later.
+  static bool _passing(Object e) => e is DioException && (e.type == DioExceptionType.connectionError || (e.response == null && e.error is IOException) || e.response?.statusCode == 502 || e.response?.statusCode == 503);
 
-  Future<dynamic> get(String path, {Map<String, dynamic>? query}) async =>
-      _data(await _send(() => _dio.get(path, queryParameters: _clean(query))));
+  /// No answer, or the server broke off: the save may have been done or not.
+  static bool _unsure(Object e) => e is ApiException && (e.offline || e.status == null || e.status! >= 500 || e.code == 'SAVE_IN_PROGRESS');
 
-  Future<dynamic> post(String path, {Object? body, Map<String, dynamic>? query, Map<String, String>? headers, bool auth = true}) async =>
-      _data(await _send(() => _dio.post(path, data: body ?? <String, dynamic>{}, queryParameters: _clean(query), options: _opts(headers: headers, auth: auth))));
+  Future<Response<dynamic>> _read(String path, Map<String, dynamic>? query, [Options? options]) =>
+      _send(() => readTwice(() => _dio.get(path, queryParameters: _clean(query), options: options), dropped: _passing));
 
-  Future<dynamic> patch(String path, {Object? body}) async => _data(await _send(() => _dio.patch(path, data: body)));
+  /// A save of the signed-in person: done once, even when it is tapped twice or sent again after its answer was
+  /// lost. [what] is its content as text. A caller that has its own key in [headers] keeps it.
+  Future<dynamic> _save(String what, Future<Response<dynamic>> Function(Options options) send, {Map<String, String>? headers, bool auth = true}) async {
+    Future<dynamic> once([String? key]) async =>
+        _data(await _send(() => send(Options(headers: {...?headers, if (key != null) 'Idempotency-Key': key}, extra: {'auth': auth}))));
+    // Route points come every few seconds, and the server ignores those it has: they need no key.
+    final repeatable = what.startsWith('POST /v1/attendance/tracking/fixes ');
+    final token = !auth || repeatable || headers?['Idempotency-Key'] != null ? null : await _store.read();
+    return token == null ? once() : _saves.run<dynamic>('$token $what', once, unsure: _unsure);
+  }
 
-  Future<dynamic> put(String path, {Object? body}) async => _data(await _send(() => _dio.put(path, data: body ?? <String, dynamic>{})));
+  Future<dynamic> get(String path, {Map<String, dynamic>? query}) async => _data(await _read(path, query));
 
-  Future<dynamic> delete(String path) async => _data(await _send(() => _dio.delete(path)));
+  Future<dynamic> post(String path, {Object? body, Map<String, dynamic>? query, Map<String, String>? headers, bool auth = true}) => _save(
+        'POST $path ${_clean(query)} ${jsonEncode(body)}',
+        (options) => _dio.post(path, data: body ?? <String, dynamic>{}, queryParameters: _clean(query), options: options),
+        headers: headers,
+        auth: auth,
+      );
+
+  Future<dynamic> patch(String path, {Object? body}) => _save('PATCH $path ${jsonEncode(body)}', (options) => _dio.patch(path, data: body, options: options));
+
+  Future<dynamic> put(String path, {Object? body}) => _save('PUT $path ${jsonEncode(body)}', (options) => _dio.put(path, data: body ?? <String, dynamic>{}, options: options));
+
+  Future<dynamic> delete(String path) => _save('DELETE $path', (options) => _dio.delete(path, options: options));
 
   /// A text answer such as a CSV report.
-  Future<String> text(String path, {Map<String, dynamic>? query}) async {
-    final res = await _send(() => _dio.get<String>(path, queryParameters: _clean(query), options: Options(responseType: ResponseType.plain)));
-    return '${res.data ?? ''}';
-  }
+  Future<String> text(String path, {Map<String, dynamic>? query}) async => '${(await _read(path, query, Options(responseType: ResponseType.plain))).data ?? ''}';
 
   /// A paged list (`{ data: [...], meta: { page, limit, total } }`).
   Future<Paged> page(String path, {Map<String, dynamic>? query}) async {
-    final res = await _send(() => _dio.get(path, queryParameters: _clean(query)));
+    final res = await _read(path, query);
     final body = (res.data as Map).cast<String, dynamic>();
     final meta = (body['meta'] as Map?)?.cast<String, dynamic>() ?? {};
     final items = ((body['data'] as List?) ?? []).map((e) => (e as Map).cast<String, dynamic>()).toList();
@@ -159,12 +190,14 @@ class ApiClient {
   /// multipart/form-data with one JPG/PNG file in field `file`.
   Future<dynamic> upload(String path, File file, {Map<String, String> fields = const {}, Map<String, String>? headers}) async {
     final name = file.path.split(Platform.pathSeparator).last;
-    final isPng = name.toLowerCase().endsWith('.png');
-    final form = FormData.fromMap({
-      ...fields,
-      'file': await MultipartFile.fromFile(file.path, filename: name, contentType: MediaType('image', isPng ? 'png' : 'jpeg')),
-    });
-    return _data(await _send(() => _dio.post(path, data: form, options: _opts(headers: headers))));
+    final type = MediaType('image', name.toLowerCase().endsWith('.png') ? 'png' : 'jpeg');
+    final bytes = await file.readAsBytes();
+    return _save(
+      'POST $path $fields ${Object.hashAll(bytes)}',
+      // A form can be sent only once, so every try gets its own.
+      (options) => _dio.post(path, data: FormData.fromMap({...fields, 'file': MultipartFile.fromBytes(bytes, filename: name, contentType: type)}), options: options),
+      headers: headers,
+    );
   }
 
   /// Uploads a private image (`scope`: photo, receipt, warranty, proof) and returns its storage key.

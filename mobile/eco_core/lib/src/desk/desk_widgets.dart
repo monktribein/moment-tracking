@@ -1,5 +1,6 @@
 import 'dart:math';
 
+import 'package:app_kit/app_kit.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -78,31 +79,6 @@ class DeskBottomBar extends StatelessWidget {
       );
 }
 
-/// Grey cards in the shape of a list while the first page loads.
-class DeskSkeleton extends StatelessWidget {
-  const DeskSkeleton({super.key, this.rows = 7});
-
-  final int rows;
-
-  @override
-  Widget build(BuildContext context) {
-    Widget bar(double width, double height) => Container(width: width, height: height, decoration: BoxDecoration(color: const Color(0xFFE9EEF7), borderRadius: BorderRadius.circular(6)));
-    return Semantics(
-      label: 'Loading',
-      child: ListView(physics: const NeverScrollableScrollPhysics(), padding: const EdgeInsets.all(14), children: [
-        for (var i = 0; i < rows; i++)
-          EcoCard(
-            child: Row(children: [
-              bar(44, 44),
-              const SizedBox(width: 12),
-              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [bar(150, 13), const SizedBox(height: 9), bar(210, 11), const SizedBox(height: 9), bar(70, 16)])),
-            ]),
-          ),
-      ]),
-    );
-  }
-}
-
 /// A card with a heading, an optional link on the right, and content.
 class DeskPanel extends StatelessWidget {
   const DeskPanel({super.key, required this.title, required this.child, this.action, this.onAction});
@@ -140,7 +116,7 @@ class DeskStats extends StatelessWidget {
   Widget build(BuildContext context) => LayoutBuilder(builder: (context, box) {
         final columns = box.maxWidth > 620 ? 4 : 2;
         final width = (box.maxWidth - (columns - 1) * 8) / columns;
-        return Wrap(spacing: 8, children: [for (final t in tiles) SizedBox(width: width, height: 74, child: t)]);
+        return Wrap(spacing: 8, children: [for (final t in tiles) SizedBox(width: width, height: statHeight(context), child: t)]);
       });
 }
 
@@ -171,7 +147,9 @@ class _DeskBarsState extends State<DeskBars> {
     final top = rows.expand((r) => widget.series.map((s) => _v(r, s.key))).fold<num>(0, max);
     if (top == 0) return const _Quiet('No activity in this time');
     final at = min(_at ?? rows.length - 1, rows.length - 1);
-    final barArea = widget.height - 22;
+    // The names of the months under the bars.
+    final names = lineHeight(context, 11);
+    final barArea = widget.height - 6 - names;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Wrap(spacing: 14, runSpacing: 4, children: [
         Text(_when(rows[at]), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5)),
@@ -205,7 +183,7 @@ class _DeskBarsState extends State<DeskBars> {
                         ),
                     ]),
                     const SizedBox(height: 6),
-                    SizedBox(height: 16, child: Text(rows[i]['date'] != null ? '${rows[i]['date']}'.split('-').last : monthText(rows[i]['month']).substring(0, 3), style: TextStyle(fontSize: 11, fontWeight: i == at ? FontWeight.w800 : FontWeight.w500, color: i == at ? EcoColors.text : EcoColors.muted))),
+                    OneLine(rows[i]['date'] != null ? '${rows[i]['date']}'.split('-').last : monthText(rows[i]['month']).substring(0, 3), alignment: Alignment.center, style: TextStyle(fontSize: 11, fontWeight: i == at ? FontWeight.w800 : FontWeight.w500, color: i == at ? EcoColors.text : EcoColors.muted)),
                   ]),
                 ),
               ),
@@ -214,6 +192,20 @@ class _DeskBarsState extends State<DeskBars> {
       ),
     ]);
   }
+}
+
+/// The place of [DeskBars] that are still loading, as high as they will be.
+class DeskBarsPlace extends StatelessWidget {
+  const DeskBarsPlace({super.key, this.height = 150});
+
+  final double height;
+
+  @override
+  Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const LinePlace(12.5, width: 130),
+        const SizedBox(height: 12),
+        Skeleton(child: SkeletonBox(height: height, radius: 10)),
+      ]);
 }
 
 class _Quiet extends StatelessWidget {
@@ -383,7 +375,7 @@ class _PrivatePhotoState extends ConsumerState<PrivatePhoto> {
         context: context,
         barrierColor: Colors.black87,
         builder: (c) => Stack(children: [
-          Positioned.fill(child: InteractiveViewer(maxScale: 6, child: Image.network(url, fit: BoxFit.contain, errorBuilder: (_, __, ___) => const Icon(Icons.broken_image_outlined, color: Colors.white, size: 48)))),
+          Positioned.fill(child: ZoomPhoto(url)),
           SafeArea(child: Align(alignment: Alignment.topRight, child: IconButton(tooltip: 'Close', onPressed: () => Navigator.pop(c), icon: const Icon(Icons.close, color: Colors.white, size: 28)))),
         ]),
       );
@@ -408,7 +400,7 @@ class _PrivatePhotoState extends ConsumerState<PrivatePhoto> {
                   SizedBox(height: 180, child: ColoredBox(color: EcoColors.bg, child: child)),
                 ]),
               );
-          Widget failed(Object? e) => Center(
+          final failed = Center(
                 child: Column(mainAxisSize: MainAxisSize.min, children: [
                   const Icon(Icons.broken_image_outlined, color: EcoColors.muted, size: 32),
                   const SizedBox(height: 6),
@@ -416,9 +408,9 @@ class _PrivatePhotoState extends ConsumerState<PrivatePhoto> {
                   TextButton(onPressed: () => setState(() => _url = _load()), child: const Text('Try again')),
                 ]),
               );
-          if (snap.connectionState != ConnectionState.done) return frame(const Center(child: CircularProgressIndicator()));
-          if (snap.hasError) return frame(failed(snap.error));
-          return frame(Image.network(snap.data!, fit: BoxFit.cover, errorBuilder: (_, e, __) => failed(e)), onTap: () => _open(snap.data!));
+          if (snap.connectionState != ConnectionState.done) return frame(const Skeleton(label: 'Loading the photo', child: SkeletonBox(height: 180, radius: 0)));
+          if (snap.hasError) return frame(failed);
+          return frame(LayoutBuilder(builder: (_, box) => NetPhoto(snap.data!, width: box.maxWidth, height: 180, missing: failed)), onTap: () => _open(snap.data!));
         },
       );
 }

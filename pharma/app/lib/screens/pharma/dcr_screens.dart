@@ -18,7 +18,7 @@ class DcrDayScreen extends ConsumerStatefulWidget {
 
 class _DcrDayScreenState extends ConsumerState<DcrDayScreen> {
   final _loader = GlobalKey<LoaderState<Map<String, dynamic>>>();
-  DateTime _day = DateTime.now();
+  DateTime? _day;
   String _workType = 'field';
   final _area = TextEditingController();
   final _remarks = TextEditingController();
@@ -29,6 +29,12 @@ class _DcrDayScreenState extends ConsumerState<DcrDayScreen> {
     _area.dispose();
     _remarks.dispose();
     super.dispose();
+  }
+
+  /// A day together with its date, so that the report goes to the day whose visits are on the screen.
+  Future<Map<String, dynamic>> _load() async {
+    final date = _day == null ? todayIst() : apiDay(_day!);
+    return {...await PharmaApi(ref.read(apiClientProvider)).dcrDay(date: date), 'date': date};
   }
 
   Future<void> _submit(String date) async {
@@ -46,51 +52,45 @@ class _DcrDayScreenState extends ConsumerState<DcrDayScreen> {
     );
     if (!mounted) return;
     setState(() => _busy = false);
-    if (ok) _loader.currentState?.reload();
+    if (!ok) return;
+    // The page stays open for the next day.
+    _workType = 'field';
+    _area.clear();
+    _remarks.clear();
+    await _loader.currentState?.reload();
   }
 
   @override
   Widget build(BuildContext context) {
     final auth = ref.watch(authControllerProvider);
     final user = auth is SignedIn ? auth.user : null;
-    final api = PharmaApi(ref.read(apiClientProvider));
-    final date = apiDay(_day);
     final canRecord = user != null && user.can('pharma_visits.record') && user.hasModule(PharmaModule.visits);
     return Scaffold(
       appBar: AppBar(
         title: const Text('Daily Call Report'),
         actions: [
           IconButton(tooltip: 'My reports', icon: const Icon(Icons.history), onPressed: () => context.push('/dcr/history')),
-          TextButton.icon(
-            onPressed: () async {
-              final d = await showDatePicker(context: context, initialDate: _day, firstDate: DateTime.now().subtract(const Duration(days: 31)), lastDate: DateTime.now());
-              if (d != null) {
-                setState(() => _day = d);
-                _loader.currentState?.reload();
-              }
-            },
-            icon: const Icon(Icons.calendar_today, size: 18),
-            label: Text(date == todayIst() ? 'Today' : inDate(date)),
-          ),
+          DayButton(day: _day, daysBack: 31, onChanged: (d) => setState(() => _day = d)),
         ],
       ),
       body: user?.employeeId == null
           ? const EmptyView(text: 'Daily Call Reports are filed by field employees.')
           : Loader<Map<String, dynamic>>(
               key: _loader,
-              load: () => api.dcrDay(date: date),
-              builder: (context, d, reload) {
-                final counts = (d['counts'] as Map?) ?? {};
+              subject: _day,
+              load: _load,
+              skeleton: ListView(physics: const NeverScrollableScrollPhysics(), padding: const EdgeInsets.all(14), children: const [
+                _Counts(null),
+                SkeletonList(rows: 4, inList: true, radius: 16, gap: 12, padding: EdgeInsets.only(top: 20)),
+              ]),
+              builder: (context, d, _) {
+                final date = d['date'] as String;
                 final visits = ((d['visits'] as List?) ?? []).map((e) => (e as Map).cast<String, dynamic>()).toList();
                 final dcr = (d['dcr'] as Map?)?.cast<String, dynamic>();
                 final planned = (d['planned'] as Map?)?.cast<String, dynamic>();
                 final canSubmit = d['canSubmit'] == true;
                 return ListView(padding: const EdgeInsets.all(14), children: [
-                  GridView.count(crossAxisCount: 3, shrinkWrap: true, physics: const NeverScrollableScrollPhysics(), childAspectRatio: 1.25, crossAxisSpacing: 6, children: [
-                    _Count(label: 'Doctors', value: counts['doctorCalls'], color: EcoColors.blue),
-                    _Count(label: 'Chemists', value: counts['chemistCalls'], color: EcoColors.green),
-                    _Count(label: 'Stockists', value: counts['stockistCalls'], color: EcoColors.violet),
-                  ]),
+                  _Counts((d['counts'] as Map?) ?? const {}),
                   if (planned != null)
                     EcoCard(
                       color: const Color(0xFFEFF4FF),
@@ -101,14 +101,7 @@ class _DcrDayScreenState extends ConsumerState<DcrDayScreen> {
                     ),
                   SectionTitle('Visits',
                       action: canRecord && date == todayIst() && (dcr == null || dcr['status'] == 'rejected')
-                          ? TextButton.icon(
-                              onPressed: () async {
-                                await context.push('/visits/new');
-                                reload();
-                              },
-                              icon: const Icon(Icons.add_location_alt_outlined),
-                              label: const Text('Record visit'),
-                            )
+                          ? TextButton.icon(onPressed: () => context.push('/visits/new'), icon: const Icon(Icons.add_location_alt_outlined), label: const Text('Record visit'))
                           : null),
                   if (visits.isEmpty) const EmptyView(text: 'No visits recorded for this day', icon: Icons.location_off_outlined),
                   for (final v in visits) VisitTile(visit: v, showEmployee: false),
@@ -128,6 +121,7 @@ class _DcrDayScreenState extends ConsumerState<DcrDayScreen> {
                       ]),
                     ),
                   if (canSubmit) ...[
+                    const SizedBox(height: 8),
                     DropdownButtonFormField<String>(
                       value: _workType,
                       decoration: const InputDecoration(labelText: 'Work type'),
@@ -155,21 +149,28 @@ class _DcrDayScreenState extends ConsumerState<DcrDayScreen> {
   }
 }
 
-class _Count extends StatelessWidget {
-  const _Count({required this.label, required this.value, required this.color});
+/// The calls of a day by kind. Null while they are loading.
+class _Counts extends StatelessWidget {
+  const _Counts(this.counts);
 
-  final String label;
-  final Object? value;
-  final Color color;
+  final Map? counts;
 
   @override
-  Widget build(BuildContext context) => EcoCard(
-        padding: const EdgeInsets.all(10),
-        child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-          Text('${value ?? 0}', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800, color: color)),
-          Text(label, style: const TextStyle(color: EcoColors.muted, fontSize: 12)),
-        ]),
-      );
+  Widget build(BuildContext context) => Row(spacing: 8, children: [
+        for (final (label, key, color) in const [('Doctors', 'doctorCalls', EcoColors.blue), ('Chemists', 'chemistCalls', EcoColors.green), ('Stockists', 'stockistCalls', EcoColors.violet)])
+          Expanded(
+            child: EcoCard(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
+              child: Column(children: [
+                if (counts == null)
+                  const LinePlace(24, width: 26)
+                else
+                  OneLine('${counts![key] ?? 0}', alignment: Alignment.center, style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800, color: color)),
+                OneLine(label, alignment: Alignment.center, style: const TextStyle(color: EcoColors.muted, fontSize: 12)),
+              ]),
+            ),
+          ),
+      ]);
 }
 
 /// The caller's past reports and their status.
@@ -177,20 +178,14 @@ class DcrHistoryScreen extends ConsumerWidget {
   const DcrHistoryScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final auth = ref.watch(authControllerProvider);
-    final me = auth is SignedIn ? auth.user.employeeId : null;
-    final api = PharmaApi(ref.read(apiClientProvider));
-    return Scaffold(
-      appBar: AppBar(title: const Text('My reports')),
-      body: Loader<Paged>(
-        load: () => api.dcrs(employeeId: me),
-        isEmpty: (p) => p.items.isEmpty,
-        empty: const EmptyView(text: 'No reports yet', icon: Icons.fact_check_outlined),
-        builder: (context, p, reload) => ListView(padding: const EdgeInsets.all(10), children: [for (final r in p.items) DcrTile(dcr: r, showEmployee: false)]),
-      ),
-    );
-  }
+  Widget build(BuildContext context, WidgetRef ref) => Scaffold(
+        appBar: AppBar(title: const Text('My reports')),
+        body: PagedList(
+          load: (page) => PharmaApi(ref.read(apiClientProvider)).dcrs(employeeId: context.ecoUser.employeeId, page: page),
+          row: (_, r, __) => DcrTile(dcr: r, showEmployee: false),
+          empty: const EmptyView(text: 'No reports yet', hint: 'Your Daily Call Reports show here once you send them.', icon: Icons.fact_check_outlined),
+        ),
+      );
 }
 
 /// One DCR in a list.
@@ -206,18 +201,15 @@ class DcrTile extends StatelessWidget {
     final r = dcr;
     return EcoCard(
       onTap: onTap,
-      child: Row(children: [
-        const Icon(Icons.fact_check_outlined, color: EcoColors.blue),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(showEmployee ? '${r['employeeName']} · ${inDate(r['reportDate'])}' : inDate(r['reportDate']), style: const TextStyle(fontWeight: FontWeight.w700)),
-            Text('${words(r['workType'])}${r['area'] != null ? ' · ${r['area']}' : ''}', style: const TextStyle(color: EcoColors.muted, fontSize: 12)),
-            Text('Dr ${r['doctorCalls']} · Ch ${r['chemistCalls']} · St ${r['stockistCalls']}', style: const TextStyle(fontSize: 12)),
-          ]),
-        ),
-        StatusChip(r['status'] as String?, label: r['status'] == 'submitted' ? 'Waiting' : (r['status'] == 'rejected' ? 'Returned' : null)),
-      ]),
+      child: CardRow(
+        leading: const Icon(Icons.fact_check_outlined, color: EcoColors.blue),
+        lines: [
+          Text(showEmployee ? '${r['employeeName']} · ${inDate(r['reportDate'])}' : inDate(r['reportDate']), style: const TextStyle(fontWeight: FontWeight.w700)),
+          Text('${words(r['workType'])}${r['area'] != null ? ' · ${r['area']}' : ''}', style: const TextStyle(color: EcoColors.muted, fontSize: 12)),
+          Text('Dr ${r['doctorCalls']} · Ch ${r['chemistCalls']} · St ${r['stockistCalls']}', style: const TextStyle(fontSize: 12)),
+        ],
+        end: [StatusChip(r['status'] as String?, label: r['status'] == 'submitted' ? 'Waiting' : (r['status'] == 'rejected' ? 'Returned' : null))],
+      ),
     );
   }
 }

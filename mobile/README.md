@@ -9,6 +9,7 @@ Everything in this folder is Flutter (Dart). There is no Expo or React Native ap
 | `../pharma/app/` | **Eco Sor Pharma** (Android), kept with the rest of the pharma code in `pharma/` | Medical representatives and their managers in pharma companies |
 | `eco_customer/` | **Eco Sor** (Android and iOS) | Customers |
 | `eco_core/` | Package shared by the two Eco Sor apps | — |
+| `app_kit/` | Small parts every app uses: loading shapes, search box, photos, one save per press | — |
 | `distributor_app/` | **ES Distributor App** (Android), see its `README.md` | Distributors and dealers |
 | `admin_app/` | **Moment Admin** (Android), see its `README.md` | Company Super Admins and the platform owner |
 
@@ -33,7 +34,9 @@ deployed backend, `https://moment-tracking.onrender.com/api`. Build or run it wi
 Field agents sign in with their 10-digit mobile number and password. Their company's Super Admin
 creates the account, with its state and district, on the web dashboard. The app signs out by itself
 when the server rejects the session: expired, password reset, account or company suspended, or the
-platform owner switched the company's **Field tracking** module off.
+platform owner switched the company's **Field tracking** module off. The session token is kept in the
+phone's secure storage (Android Keystore / iOS Keychain); people who were signed in stay signed in after
+the update that moved it there.
 
 ## Screens
 
@@ -84,7 +87,7 @@ Two Flutter apps for the Eco Sor Business Operations Platform live next to the f
 | `../pharma/app/` | **Eco Sor Pharma**: the field force of pharma companies (MR, ASM, RSM, ZSM, NSM, HR): doctors, chemists, stockists, GPS visits, Daily Call Reports, tour plans, approvals, plus attendance, expenses and leave | Android (`com.ecosor.pharma`) |
 | `eco_customer/` | **Eco Sor**: customers register products, raise service requests and track them | Android and iOS (`com.ecosor.customer`) |
 
-The field-agent tracking app at the root of `mobile/` (`lib/`, `android/`, `ios/`, ...) is separate and unchanged. `mobile/analysis_options.yaml` excludes the three Eco Sor folders, so `flutter analyze` run in `mobile/` still checks only the field-agent app.
+The field-agent tracking app at the root of `mobile/` (`lib/`, `android/`, `ios/`, ...) is separate and unchanged. `mobile/analysis_options.yaml` excludes the three Eco Sor folders and `app_kit/`, so `flutter analyze` run in `mobile/` still checks only the field-agent app.
 
 ## Requirements
 
@@ -200,15 +203,16 @@ From check-in to check-out the Employee app records the person's route, also wit
 - Sign in with the 10-digit mobile number and password. Each app accepts only its own roles: staff use the Employee app, customers the Eco Sor app, distributors and dealers the distributor app, admins the admin app (both also have the web dashboard).
 - The platform owner decides per company which modules it has (Sales, Orders & payments, Service, HR, Field tracking). The Employee app hides the tiles and tabs of a module that is off (for example Attendance, Expenses and Leave when HR is off, which also stops route recording), and the server refuses those screens anyway. The customer app cannot be signed in to while Service is off, and the field-agent app while Field tracking is off.
 - The token is kept in the phone's secure storage (Android Keystore / iOS Keychain). The app signs out by itself when the token expires (`ECO_JWT_EXPIRES_IN` on the backend, 8 hours by default) or when the server rejects it (401).
-- Lists show a "No internet connection" state with **Try again**, and refresh with pull-to-refresh.
-- When a submit fails because the phone is offline, the form keeps what was entered. Pressing the button again sends the same `Idempotency-Key`, so new purchase requests, complaints, expense claims and call logs are never created twice. Photos already uploaded are not uploaded again. Repeated steps such as a check-in, a visit or service report, or a resubmission are recognised and not reported as errors.
+- While a page loads, grey shapes stand in the place of what comes, so nothing jumps. Lists load further rows by themselves while they are scrolled, show a "No internet connection" state with **Try again**, and refresh with pull-to-refresh. A failed refresh keeps what is on the screen, and after five minutes in the background the open page is loaded again quietly.
+- When a submit fails because the phone is offline, the form keeps what was entered. Every save carries an `Idempotency-Key`, and pressing the button again after a lost answer sends the same one, so nothing is created or decided twice. Photos already uploaded are not uploaded again. Repeated steps such as a check-in, a visit or service report, or a resubmission are recognised and not reported as errors.
 
 ## Checks
 
 ```bash
-cd mobile/eco_core     && flutter analyze && flutter test
-cd ../eco_employee     && flutter analyze
-cd ../eco_customer     && flutter analyze
+cd mobile/app_kit      && flutter analyze && flutter test
+cd ../eco_core         && flutter analyze && flutter test
+cd ../eco_employee     && flutter analyze && flutter test
+cd ../eco_customer     && flutter analyze && flutter test
 ```
 
 ## Screens

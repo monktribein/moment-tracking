@@ -1,3 +1,4 @@
+import 'package:app_kit/app_kit.dart';
 import 'package:flutter/material.dart';
 
 import '../data.dart';
@@ -20,7 +21,7 @@ class Header extends StatelessWidget {
   Widget _count(String label, OrderTab tab) => Expanded(
         child: Column(children: [
           Text(store.loaded ? '${store.orders.where(tab.holds).length}' : '–', style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w900)),
-          Text(label, style: const TextStyle(color: Colors.white70, fontSize: 12)),
+          Padding(padding: const EdgeInsets.symmetric(horizontal: 4), child: OneLine(label, alignment: Alignment.center, style: const TextStyle(color: Colors.white70, fontSize: 12))),
         ]),
       );
 
@@ -61,14 +62,16 @@ class Header extends StatelessWidget {
             decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(18)),
             child: Row(children: [_count('Placed', OrderTab.all), _count('Pending', OrderTab.pending), _count('Approved', OrderTab.approved), _count('Dispatched', OrderTab.dispatch)]),
           ),
-          if (store.orders.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(top: 10, left: 4),
-              child: Text(
-                '$_units units ordered  ·  last order ${day(store.orders.first['createdAt'])}',
-                style: const TextStyle(color: Colors.white70, fontSize: 12.5),
-              ),
+          // The line keeps its place while the orders load.
+          Padding(
+            padding: const EdgeInsets.only(top: 10, left: 4),
+            child: Text(
+              !store.loaded ? ' ' : store.orders.isEmpty ? 'No orders placed yet' : '$_units units ordered  ·  last order ${day(store.orders.first['createdAt'])}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(color: Colors.white70, fontSize: 12.5),
             ),
+          ),
         ]),
       );
 }
@@ -149,16 +152,17 @@ class _OrderScreenState extends State<OrderScreen> {
 
   Future<void> _load() async {
     final id = '${widget.order['id']}';
+    if (_error != null) setState(() => _error = null);
+    final record = widget.store.order(id);
+    final log = widget.store.history(id);
     try {
-      final record = await widget.store.order(id);
-      final log = await widget.store.history(id);
-      if (mounted) {
-        setState(() {
-          _record = record;
-          _log = log;
-          _error = null;
-        });
-      }
+      await Future.wait([record, log]);
+      final (r, l) = (await record, await log);
+      if (!mounted) return;
+      setState(() {
+        _record = r;
+        _log = l;
+      });
     } on ApiException catch (e) {
       if (mounted) setState(() => _error = e.message);
     }
@@ -171,24 +175,24 @@ class _OrderScreenState extends State<OrderScreen> {
       appBar: AppBar(title: Text('${widget.order['requestNo']}')),
       body: RefreshIndicator(
         onRefresh: _load,
-        child: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 32), children: [
-          if (record == null)
-            _error != null
-                ? Message(_error!, icon: Icons.cloud_off, onRetry: _load)
-                : const Padding(padding: EdgeInsets.only(top: 80), child: Center(child: CircularProgressIndicator()))
-          else
-            ..._content(record),
+        child: ListView(physics: const AlwaysScrollableScrollPhysics(), padding: const EdgeInsets.fromLTRB(16, 4, 16, 32), children: [
+          if (record != null && _error != null) StaleNote(_error!, onRetry: _load),
+          // The list told most of it already. Only the products and the history are still to come.
+          ..._content(record ?? widget.order, whole: record != null),
         ]),
       ),
     );
   }
 
-  List<Widget> _content(Json r) {
+  /// [whole] is false for what the list of orders knows.
+  List<Widget> _content(Json r, {required bool whole}) {
+    // An older server's list does not tell how the order was paid.
+    final known = whole || r.containsKey('payment');
     final payment = r['payment'] is Map ? Json.from(r['payment'] as Map) : null;
     final bill = Bill.of(r);
     final items = listOf(r['items']);
     return [
-      if (widget.store.mayOrder) OrderActions(store: widget.store, order: r, onChanged: _load),
+      if (widget.store.mayOrder && known) OrderActions(store: widget.store, order: r, ready: whole, onChanged: _load),
       Tile(
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
@@ -204,7 +208,7 @@ class _OrderScreenState extends State<OrderScreen> {
       ),
       if (r['shipment'] is Map) ...[const Heading('Delivery'), _Shipment(Json.from(r['shipment'] as Map))],
       const Heading('Payment'),
-      Tile(
+      if (!known) const LinesSkeleton(lines: 3) else Tile(
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           if (bill != null) ...[
             Row(children: [
@@ -230,8 +234,8 @@ class _OrderScreenState extends State<OrderScreen> {
           ],
         ]),
       ),
-      Heading('Products (${items.length})'),
-      Tile(
+      Heading('Products (${whole ? items.length : r['itemCount'] ?? items.length})'),
+      if (!whole) _error != null ? Message(_error!, icon: Icons.cloud_off, onRetry: _load) : LinesSkeleton(lines: ((r['itemCount'] as num?)?.toInt() ?? 1).clamp(1, 6)) else Tile(
         child: Column(children: [
           for (final (i, item) in items.indexed) ...[
             if (i > 0) const Divider(height: 22, color: Palette.line),

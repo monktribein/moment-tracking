@@ -1,3 +1,4 @@
+import 'package:app_kit/app_kit.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -126,6 +127,7 @@ class _MovementTrackingAppState extends State<MovementTrackingApp>
       title: 'Moment Field',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light,
+      builder: (_, child) => CentredApp(child: child!),
       home: Consumer<AuthService>(
         builder: (context, auth, _) {
           if (!auth.isInitialized) {

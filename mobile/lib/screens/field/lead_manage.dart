@@ -1,3 +1,4 @@
+import 'package:app_kit/app_kit.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -111,7 +112,7 @@ class _AgentPickerState extends State<_AgentPicker> {
   @override
   Widget build(BuildContext context) => Column(children: [
         const Text('Give this lead to', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17)),
-        Padding(padding: const EdgeInsets.fromLTRB(16, 12, 16, 4), child: TextField(onChanged: (v) => setState(() => _search = v.trim().toLowerCase()), decoration: const InputDecoration(hintText: 'Search agent', prefixIcon: Icon(Icons.search)))),
+        Padding(padding: const EdgeInsets.fromLTRB(16, 12, 16, 4), child: SearchField(onSearch: (v) => setState(() => _search = v.toLowerCase()), decoration: const InputDecoration(hintText: 'Search agent', prefixIcon: Icon(Icons.search)))),
         Expanded(
           child: AppLoader<List<TeamMember>>(
             load: widget.load,

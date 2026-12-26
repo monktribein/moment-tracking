@@ -1,3 +1,4 @@
+import 'package:app_kit/app_kit.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -86,7 +87,7 @@ class _FieldShellState extends State<FieldShell> {
     final order = [if (_supervisor) _teamTab, 0, 1, 2, 3];
 
     return Scaffold(
-      body: IndexedStack(index: _currentIndex, children: screens),
+      body: FadeTabs(index: _currentIndex, count: screens.length, builder: (i) => screens[i]),
       bottomNavigationBar: NavigationBar(
         selectedIndex: order.indexOf(_currentIndex),
         onDestinationSelected: (i) => _goToTab(order[i]),

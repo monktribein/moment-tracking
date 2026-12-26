@@ -1,3 +1,4 @@
+import 'package:app_kit/app_kit.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
@@ -31,7 +32,11 @@ class FieldProfileScreen extends StatefulWidget {
 
 class _FieldProfileScreenState extends State<FieldProfileScreen> {
   AttendanceRecord? _todayRecord;
-  bool _loading = false;
+
+  /// The server has said how today stands.
+  bool _known = false;
+  bool _loading = true;
+  bool _loadingLeads = true;
 
   /// Null until loaded, or when loading failed.
   List<Lead>? _leads;
@@ -47,8 +52,9 @@ class _FieldProfileScreenState extends State<FieldProfileScreen> {
       final leads = await context.read<ApiService>().fieldGetLeads();
       if (mounted) setState(() => _leads = leads);
     } catch (_) {
-      if (mounted) setState(() => _leads = null);
+      // What was loaded before stays.
     }
+    if (mounted) setState(() => _loadingLeads = false);
   }
 
   Widget _buildLeadsCard(String? agentId) {
@@ -61,7 +67,7 @@ class _FieldProfileScreenState extends State<FieldProfileScreen> {
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             const Text(
               'My Leads',
@@ -74,10 +80,20 @@ class _FieldProfileScreenState extends State<FieldProfileScreen> {
             const SizedBox(height: 4),
             Text(
               leads == null
-                  ? 'Leads could not be loaded yet.'
+                  ? _loadingLeads
+                        ? 'Loading your leads…'
+                        : 'Leads could not be loaded yet.'
                   : 'Added by me: $added  •  Completed by me: $completed',
               style: const TextStyle(fontSize: 13, color: AppColors.muted),
             ),
+            if (leads == null && _loadingLeads)
+              for (var i = 0; i < 5; i++)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Skeleton(child: SkeletonBox.circle(24)),
+                  title: LinePlace(16, width: i.isEven ? 170 : 140),
+                  subtitle: LinePlace(14, width: i.isEven ? 130 : 150),
+                ),
             for (final lead in (leads ?? const <Lead>[]).take(5))
               ListTile(
                 contentPadding: EdgeInsets.zero,
@@ -108,9 +124,12 @@ class _FieldProfileScreenState extends State<FieldProfileScreen> {
                 ),
               ),
             if (widget.onNavigateToLeads != null)
-              TextButton(
-                onPressed: widget.onNavigateToLeads,
-                child: const Text('View all leads'),
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: TextButton(
+                  onPressed: widget.onNavigateToLeads,
+                  child: const Text('View all leads'),
+                ),
               ),
           ],
         ),
@@ -126,12 +145,13 @@ class _FieldProfileScreenState extends State<FieldProfileScreen> {
       if (mounted) {
         setState(() {
           _todayRecord = record;
-          _loading = false;
+          _known = true;
         });
       }
     } catch (_) {
-      if (mounted) setState(() => _loading = false);
+      // What was loaded before stays; the times show a dash until there is any.
     }
+    if (mounted) setState(() => _loading = false);
   }
 
   String _formatTime(DateTime? dt) {
@@ -176,12 +196,18 @@ class _FieldProfileScreenState extends State<FieldProfileScreen> {
   @override
   Widget build(BuildContext context) {
     final user = context.watch<AuthService>().session;
-    final liveKm = context.watch<TrackingService>().todayKm;
+    // Null while nobody knows it yet.
+    final km =
+        context.watch<TrackingService>().todayKm ??
+        _todayRecord?.totalKm ??
+        (_known ? 0.0 : null);
     final isCheckedIn =
         _todayRecord?.checkedIn == true && _todayRecord?.checkedOut != true;
     final isCheckedOut = _todayRecord?.checkedOut == true;
 
-    final dutyStatusText = isCheckedIn
+    final dutyStatusText = !_known
+        ? '—'
+        : isCheckedIn
         ? 'ON DUTY'
         : isCheckedOut
         ? 'SHIFT COMPLETED'
@@ -224,300 +250,301 @@ class _FieldProfileScreenState extends State<FieldProfileScreen> {
             tooltip: 'Log Out',
           ),
         ],
+        bottom: RefreshLine(_loading),
       ),
-      body: _loading
-          ? const Center(child: CircularProgressIndicator())
-          : RefreshIndicator(
-              onRefresh: _loadProfileData,
-              child: SingleChildScrollView(
-                physics: const AlwaysScrollableScrollPhysics(),
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  children: [
-                    // ── Header Card ──────────────────────────────────────────
-                    Card(
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          vertical: 24,
-                          horizontal: 16,
-                        ),
-                        child: Column(
-                          children: [
-                            CircleAvatar(
-                              radius: 40,
-                              backgroundColor: AppColors.primaryLight,
-                              child: Text(
-                                initials,
-                                style: const TextStyle(
-                                  fontSize: 26,
-                                  fontWeight: FontWeight.w800,
-                                  color: AppColors.primary,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(height: 12),
-                            Text(
-                              user?.name ?? 'Field Staff',
-                              style: const TextStyle(
-                                fontSize: 20,
-                                fontWeight: FontWeight.w800,
-                                color: AppColors.text,
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              user?.phone ?? '',
-                              style: const TextStyle(
-                                fontSize: 14,
-                                color: AppColors.muted,
-                                fontWeight: FontWeight.w500,
-                              ),
-                            ),
-                            const SizedBox(height: 10),
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 10,
-                                    vertical: 4,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: AppColors.primaryLight,
-                                    borderRadius: BorderRadius.circular(12),
-                                  ),
-                                  child: Text(
-                                    user?.role
-                                            .replaceAll('_', ' ')
-                                            .toUpperCase() ??
-                                        'FIELD AGENT',
-                                    style: const TextStyle(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w800,
-                                      color: AppColors.primary,
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 10,
-                                    vertical: 4,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: dutyStatusBg,
-                                    borderRadius: BorderRadius.circular(12),
-                                  ),
-                                  child: Text(
-                                    dutyStatusText,
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w800,
-                                      color: dutyStatusColor,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-
-                    const SizedBox(height: 16),
-
-                    // ── Staff & Jurisdiction Details ─────────────────────────
-                    Card(
-                      child: Padding(
-                        padding: const EdgeInsets.all(16),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Row(
-                              children: [
-                                Icon(
-                                  Icons.badge,
-                                  size: 20,
-                                  color: AppColors.primary,
-                                ),
-                                SizedBox(width: 8),
-                                Text(
-                                  'Staff Information',
-                                  style: TextStyle(
-                                    fontSize: 15,
-                                    fontWeight: FontWeight.w700,
-                                    color: AppColors.text,
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const Divider(height: 24),
-                            _buildInfoRow(
-                              label: 'Assigned District',
-                              value: user?.district ?? 'Mathura',
-                              icon: Icons.location_city,
-                            ),
-                            _buildInfoRow(
-                              label: 'Assigned State',
-                              value: user?.state ?? 'Uttar Pradesh',
-                              icon: Icons.map,
-                            ),
-                            _buildInfoRow(
-                              label: 'Mobile Number',
-                              value: user?.phone ?? 'Not set',
-                              icon: Icons.phone_android,
-                              canCopy: true,
-                            ),
-                            if (user?.employeeCode != null &&
-                                user!.employeeCode!.isNotEmpty)
-                              _buildInfoRow(
-                                label: 'Employee Code',
-                                value: user.employeeCode!,
-                                icon: Icons.numbers,
-                              ),
-                            if (user?.email != null && user!.email!.isNotEmpty)
-                              _buildInfoRow(
-                                label: 'Email Address',
-                                value: user.email!,
-                                icon: Icons.email,
-                              ),
-                          ],
-                        ),
-                      ),
-                    ),
-
-                    const SizedBox(height: 16),
-
-                    // ── Today's Duty & Attendance Card ───────────────────────
-                    Card(
-                      child: Padding(
-                        padding: const EdgeInsets.all(16),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Row(
-                              children: [
-                                Icon(
-                                  Icons.timer_outlined,
-                                  size: 20,
-                                  color: AppColors.primary,
-                                ),
-                                SizedBox(width: 8),
-                                Text(
-                                  "Today's Duty",
-                                  style: TextStyle(
-                                    fontSize: 15,
-                                    fontWeight: FontWeight.w700,
-                                    color: AppColors.text,
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const Divider(height: 24),
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: _buildMetricTile(
-                                    label: 'Check-In',
-                                    value: _formatTime(
-                                      _todayRecord?.checkInTime,
-                                    ),
-                                    icon: Icons.login,
-                                    color: AppColors.success,
-                                  ),
-                                ),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: _buildMetricTile(
-                                    label: 'Check-Out',
-                                    value: _formatTime(
-                                      _todayRecord?.checkOutTime,
-                                    ),
-                                    icon: Icons.logout,
-                                    color: isCheckedOut
-                                        ? AppColors.primary
-                                        : AppColors.muted,
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 12),
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: _buildMetricTile(
-                                    label: 'Distance Covered',
-                                    value:
-                                        '${(liveKm ?? _todayRecord?.totalKm ?? 0.0).toStringAsFixed(2)} km',
-                                    icon: Icons.route,
-                                    color: AppColors.primary,
-                                  ),
-                                ),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: _buildMetricTile(
-                                    label: 'Shift Status',
-                                    value: dutyStatusText,
-                                    icon: Icons.work_outline,
-                                    color: dutyStatusColor,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-
-                    const SizedBox(height: 16),
-
-                    Card(
-                      clipBehavior: Clip.antiAlias,
-                      child: ListTile(
-                        leading: const CircleAvatar(
-                          backgroundColor: AppColors.primaryLight,
-                          child: Icon(Icons.calendar_month_outlined, color: AppColors.primary),
-                        ),
-                        title: const Text('My attendance', style: TextStyle(fontWeight: FontWeight.w700)),
-                        subtitle: const Text('Days, hours and distance by month'),
-                        trailing: const Icon(Icons.chevron_right),
-                        onTap: () => Navigator.push<void>(
-                          context,
-                          MaterialPageRoute(builder: (_) => WorkHistoryScreen(load: context.read<ApiService>().myHistory)),
-                        ),
-                      ),
-                    ),
-
-                    const SizedBox(height: 16),
-
-                    _buildLeadsCard(user?.id),
-
-                    const SizedBox(height: 16),
-
-                    // ── Sign Out Button ──────────────────────────────────────
-                    SizedBox(
-                      width: double.infinity,
-                      child: ElevatedButton.icon(
-                        onPressed: _handleLogout,
-                        icon: const Icon(Icons.logout),
-                        label: const Text('Log Out'),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: Colors.white,
-                          foregroundColor: AppColors.danger,
-                          side: const BorderSide(color: AppColors.danger),
-                          padding: const EdgeInsets.symmetric(vertical: 14),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(10),
+      body: RefreshIndicator(
+        onRefresh: _loadProfileData,
+        child: SingleChildScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            children: [
+              // ── Header Card ──────────────────────────────────────────
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    vertical: 24,
+                    horizontal: 16,
+                  ),
+                  child: Column(
+                    children: [
+                      CircleAvatar(
+                        radius: 40,
+                        backgroundColor: AppColors.primaryLight,
+                        child: Text(
+                          initials,
+                          style: const TextStyle(
+                            fontSize: 26,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.primary,
                           ),
                         ),
                       ),
-                    ),
-
-                    const SizedBox(height: 32),
-                  ],
+                      const SizedBox(height: 12),
+                      Text(
+                        user?.name ?? 'Field Staff',
+                        style: const TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.text,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        user?.phone ?? '',
+                        style: const TextStyle(
+                          fontSize: 14,
+                          color: AppColors.muted,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppColors.primaryLight,
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Text(
+                              user?.role
+                                      .replaceAll('_', ' ')
+                                      .toUpperCase() ??
+                                  'FIELD AGENT',
+                              style: const TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w800,
+                                color: AppColors.primary,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: dutyStatusBg,
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Text(
+                              dutyStatusText,
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w800,
+                                color: dutyStatusColor,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
                 ),
               ),
-            ),
+
+              const SizedBox(height: 16),
+
+              // ── Staff & Jurisdiction Details ─────────────────────────
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Row(
+                        children: [
+                          Icon(
+                            Icons.badge,
+                            size: 20,
+                            color: AppColors.primary,
+                          ),
+                          SizedBox(width: 8),
+                          Text(
+                            'Staff Information',
+                            style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.text,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const Divider(height: 24),
+                      _buildInfoRow(
+                        label: 'Assigned District',
+                        value: user?.district ?? 'Mathura',
+                        icon: Icons.location_city,
+                      ),
+                      _buildInfoRow(
+                        label: 'Assigned State',
+                        value: user?.state ?? 'Uttar Pradesh',
+                        icon: Icons.map,
+                      ),
+                      _buildInfoRow(
+                        label: 'Mobile Number',
+                        value: user?.phone ?? 'Not set',
+                        icon: Icons.phone_android,
+                        canCopy: true,
+                      ),
+                      if (user?.employeeCode != null &&
+                          user!.employeeCode!.isNotEmpty)
+                        _buildInfoRow(
+                          label: 'Employee Code',
+                          value: user.employeeCode!,
+                          icon: Icons.numbers,
+                        ),
+                      if (user?.email != null && user!.email!.isNotEmpty)
+                        _buildInfoRow(
+                          label: 'Email Address',
+                          value: user.email!,
+                          icon: Icons.email,
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+
+              const SizedBox(height: 16),
+
+              // ── Today's Duty & Attendance Card ───────────────────────
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Row(
+                        children: [
+                          Icon(
+                            Icons.timer_outlined,
+                            size: 20,
+                            color: AppColors.primary,
+                          ),
+                          SizedBox(width: 8),
+                          Text(
+                            "Today's Duty",
+                            style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.text,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const Divider(height: 24),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: _buildMetricTile(
+                              label: 'Check-In',
+                              value: _formatTime(
+                                _todayRecord?.checkInTime,
+                              ),
+                              icon: Icons.login,
+                              color: AppColors.success,
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: _buildMetricTile(
+                              label: 'Check-Out',
+                              value: _formatTime(
+                                _todayRecord?.checkOutTime,
+                              ),
+                              icon: Icons.logout,
+                              color: isCheckedOut
+                                  ? AppColors.primary
+                                  : AppColors.muted,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: _buildMetricTile(
+                              label: 'Distance Covered',
+                              value:
+                                  km == null
+                                  ? '—'
+                                  : '${km.toStringAsFixed(2)} km',
+                              icon: Icons.route,
+                              color: AppColors.primary,
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: _buildMetricTile(
+                              label: 'Shift Status',
+                              value: dutyStatusText,
+                              icon: Icons.work_outline,
+                              color: dutyStatusColor,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+
+              const SizedBox(height: 16),
+
+              Card(
+                clipBehavior: Clip.antiAlias,
+                child: ListTile(
+                  leading: const CircleAvatar(
+                    backgroundColor: AppColors.primaryLight,
+                    child: Icon(Icons.calendar_month_outlined, color: AppColors.primary),
+                  ),
+                  title: const Text('My attendance', style: TextStyle(fontWeight: FontWeight.w700)),
+                  subtitle: const Text('Days, hours and distance by month'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => Navigator.push<void>(
+                    context,
+                    MaterialPageRoute(builder: (_) => WorkHistoryScreen(load: context.read<ApiService>().myHistory)),
+                  ),
+                ),
+              ),
+
+              const SizedBox(height: 16),
+
+              _buildLeadsCard(user?.id),
+
+              const SizedBox(height: 16),
+
+              // ── Sign Out Button ──────────────────────────────────────
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton.icon(
+                  onPressed: _handleLogout,
+                  icon: const Icon(Icons.logout),
+                  label: const Text('Log Out'),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.white,
+                    foregroundColor: AppColors.danger,
+                    side: const BorderSide(color: AppColors.danger),
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
+                ),
+              ),
+
+              const SizedBox(height: 32),
+            ],
+          ),
+        ),
+      ),
     );
   }
 
@@ -592,9 +619,11 @@ class _FieldProfileScreenState extends State<FieldProfileScreen> {
             children: [
               Icon(icon, size: 16, color: color),
               const SizedBox(width: 6),
-              Text(
-                label,
-                style: const TextStyle(fontSize: 11, color: AppColors.muted),
+              Expanded(
+                child: OneLine(
+                  label,
+                  style: const TextStyle(fontSize: 11, color: AppColors.muted),
+                ),
               ),
             ],
           ),

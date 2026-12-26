@@ -20,8 +20,8 @@ Future<void> main() async {
       )),
     ],
     child: const EcoCustomerApp(),
-  )); 
-}       
+  ));
+}
 
 class EcoCustomerApp extends ConsumerWidget {
   const EcoCustomerApp({super.key});
@@ -34,6 +34,7 @@ class EcoCustomerApp extends ConsumerWidget {
       // A push that arrives while the app is open shows here.
       scaffoldMessengerKey: ecoMessengerKey,
       theme: ecoTheme(),
+      builder: (_, child) => CentredApp(child: child!),
       routerConfig: ref.watch(routerProvider),
     );
   }

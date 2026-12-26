@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:app_kit/app_kit.dart';
 import 'package:flutter/material.dart';
 import 'package:share_plus/share_plus.dart';
 
@@ -151,6 +152,7 @@ class PayrollSettingsScreen extends StatelessWidget {
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(title: const Text('Payroll rules')),
         body: Loader<Json>(
+          skeleton: const SkeletonPage(blocks: 1, lines: 7, radius: 18),
           load: () => context.api.getMap('/v1/settings/payroll'),
           builder: (context, data, reload) {
             // Keys may arrive with or without the "payroll." prefix.

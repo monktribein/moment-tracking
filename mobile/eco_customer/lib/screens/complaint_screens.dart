@@ -79,13 +79,11 @@ class _RaiseComplaintScreenState extends ConsumerState<RaiseComplaintScreen> {
 
   Future<void> _load() async {
     try {
-      final products = await _api.page(
-        '/v1/customer-products',
-        query: {'limit': 100},
-      );
-      final me =
-          ((await _api.get('/v1/customers/me')) as Map).cast<String, dynamic>();
-      _products = products.items;
+      final products = _api.page('/v1/customer-products', query: {'limit': 100});
+      final mine = _api.get('/v1/customers/me');
+      await Future.wait([products, mine]);
+      final me = (await mine) as Map;
+      _products = (await products).items;
       _productId =
           widget.productId ??
           (_products.length == 1 ? _products.first['id'] as String : null);
@@ -143,38 +141,29 @@ class _RaiseComplaintScreenState extends ConsumerState<RaiseComplaintScreen> {
 
   @override
   Widget build(BuildContext context) {
-    if (_loading) {
-      return const Scaffold(body: Center(child: CircularProgressIndicator()));
-    }
-    if (_error != null) {
-      return Scaffold(
-        appBar: AppBar(),
-        body: ErrorView(
-          error: _error!,
-          onRetry:
-              () => setState(() {
-                _loading = true;
-                _error = null;
-                _load();
-              }),
-        ),
-      );
-    }
-    if (_products.isEmpty) {
+    if (_loading || _error != null || _products.isEmpty) {
       return Scaffold(
         appBar: AppBar(title: const Text('Raise service request')),
-        body: EmptyView(
-          text: 'Register your product first',
-          hint: 'Service requests are raised for a registered Eco Sor product.',
-          icon: Icons.inventory_2_outlined,
-        ),
-        bottomNavigationBar: Padding(
-          padding: const EdgeInsets.all(16),
-          child: ElevatedButton(
-            onPressed: () => context.pushReplacement('/products/new'),
-            child: const Text('Register product'),
-          ),
-        ),
+        body: _loading
+            ? const FormSkeleton()
+            : _error != null
+                ? InTheMiddle(ErrorView(
+                    error: _error!,
+                    onRetry: () => setState(() {
+                      _loading = true;
+                      _error = null;
+                      _load();
+                    }),
+                  ))
+                : const EmptyView(text: 'Register your product first', hint: 'Service requests are raised for a registered Eco Sor product.', icon: Icons.inventory_2_outlined),
+        bottomNavigationBar: _loading || _error != null
+            ? null
+            : SafeArea(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: ElevatedButton(onPressed: () => context.pushReplacement('/products/new'), child: const Text('Register product')),
+                ),
+              ),
       );
     }
     final p = _product;
@@ -296,58 +285,42 @@ class ComplaintDoneScreen extends ConsumerWidget {
         title: const Text('Request submitted'),
         automaticallyImplyLeading: false,
       ),
+      // The request is registered, also when its number cannot be loaded now.
       body: Loader<Map>(
-        load: () async => (await api.get('/v1/complaints/$id')) as Map,
-        builder:
-            (context, c, _) => ListView(
-              padding: const EdgeInsets.all(24),
-              children: [
-                const Icon(
-                  Icons.check_circle,
-                  color: EcoColors.green,
-                  size: 84,
-                ),
-                const SizedBox(height: 12),
-                const Text(
-                  'Your service request is registered',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
-                ),
-                const SizedBox(height: 10),
-                Text(
-                  '${c['complaintNo']}',
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    fontSize: 28,
-                    fontWeight: FontWeight.w900,
-                    color: EcoColors.blue,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                const Text(
-                  'Keep this number. The dealer assigns a field agent and keeps you updated on WhatsApp.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(color: EcoColors.muted),
-                ),
-                const SizedBox(height: 24),
-                ElevatedButton(
-                  onPressed: () => context.pushReplacement('/complaints/$id'),
-                  child: const Text('Track request'),
-                ),
-                const SizedBox(height: 8),
-                OutlinedButton(
-                  onPressed: () => context.go('/'),
-                  child: const Text('Back to home'),
-                ),
-              ],
-            ),
+        load: () async => (await api.get('/v1/complaints/$id').catchError((_) => const {})) as Map,
+        skeleton: _body(context, null),
+        builder: (context, c, _) => _body(context, c),
       ),
     );
   }
+
+  /// [c] is null while it is loading.
+  Widget _body(BuildContext context, Map? c) => ListView(padding: const EdgeInsets.all(24), children: [
+        const Icon(Icons.check_circle, color: EcoColors.green, size: 84),
+        const SizedBox(height: 12),
+        const Text('Your service request is registered', textAlign: TextAlign.center, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+        const SizedBox(height: 10),
+        Text('${c?['complaintNo'] ?? ''}', textAlign: TextAlign.center, style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w900, color: EcoColors.blue)),
+        const SizedBox(height: 8),
+        Text(
+          c != null && c['complaintNo'] == null ? 'You find it under My requests. The dealer assigns a field agent and keeps you updated on WhatsApp.' : 'Keep this number. The dealer assigns a field agent and keeps you updated on WhatsApp.',
+          textAlign: TextAlign.center,
+          style: const TextStyle(color: EcoColors.muted),
+        ),
+        const SizedBox(height: 24),
+        ElevatedButton(onPressed: () => context.pushReplacement('/complaints/$id'), child: const Text('Track request')),
+        const SizedBox(height: 8),
+        OutlinedButton(onPressed: () => context.go('/'), child: const Text('Back to home')),
+      ]);
 }
 
-const _openStatuses = ['open', 'assigned', 'reopened'];
-const _progressStatuses = ['in_progress', 'pending', 'resolved'];
+/// The tabs of "My requests": the statuses in each, and what to say when there is none.
+const _requestTabs = [
+  (label: 'All', statuses: <String>{}, empty: 'No requests yet'),
+  (label: 'Open', statuses: {'open', 'assigned', 'reopened'}, empty: 'No open request'),
+  (label: 'In Progress', statuses: {'in_progress', 'pending', 'resolved'}, empty: 'No request in progress'),
+  (label: 'Closed', statuses: {'closed'}, empty: 'No closed request'),
+];
 
 /// My requests with status tabs (design: All / Open / In Progress / Closed).
 class MyRequestsScreen extends ConsumerWidget {
@@ -355,115 +328,65 @@ class MyRequestsScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final api = ref.read(apiClientProvider);
     return DefaultTabController(
-      length: 4,
+      length: _requestTabs.length,
       child: Scaffold(
         appBar: AppBar(
           title: const Text('My requests'),
-          bottom: const TabBar(
+          bottom: TabBar(
             // Four tabs: less padding so "In Progress" is not cut off.
-            labelPadding: EdgeInsets.symmetric(horizontal: 4),
+            labelPadding: const EdgeInsets.symmetric(horizontal: 4),
             labelColor: Colors.white,
             unselectedLabelColor: Colors.white70,
             indicatorColor: EcoColors.orange,
-            tabs: [
-              Tab(text: 'All'),
-              Tab(text: 'Open'),
-              Tab(text: 'In Progress'),
-              Tab(text: 'Closed'),
-            ],
+            tabs: [for (final t in _requestTabs) fitTab(t.label)],
           ),
         ),
         floatingActionButton: FloatingActionButton.extended(
+          heroTag: null,
           backgroundColor: EcoColors.orange,
           foregroundColor: Colors.white,
           onPressed: () => context.push('/complaints/new'),
           icon: const Icon(Icons.add),
           label: const Text('New request'),
         ),
-        body: TabBarView(
-          children: [
-            for (final keep in <bool Function(String)>[
-              (_) => true,
-              _openStatuses.contains,
-              _progressStatuses.contains,
-              (s) => s == 'closed',
-            ])
-              Loader<Paged>(
-                load: () => api.page('/v1/complaints', query: {'limit': 100}),
-                isEmpty:
-                    (p) => p.items.where((c) => keep('${c['status']}')).isEmpty,
-                empty: const EmptyView(
-                  text: 'No requests here',
-                  icon: Icons.assignment_outlined,
-                ),
-                builder:
-                    (context, p, reload) => ListView(
-                      padding: const EdgeInsets.fromLTRB(14, 14, 14, 90),
-                      children: [
-                        for (final c in p.items.where(
-                          (c) => keep('${c['status']}'),
-                        ))
-                          EcoCard(
-                            onTap: () async {
-                              await context.push('/complaints/${c['id']}');
-                              await reload();
-                            },
-                            child: Row(
-                              children: [
-                                CircleAvatar(
-                                  backgroundColor:
-                                      c['status'] == 'closed'
-                                          ? const Color(0xFFE8F5EC)
-                                          : const Color(0xFFFFF1E6),
-                                  child: Icon(
-                                    c['status'] == 'closed'
-                                        ? Icons.check
-                                        : Icons.build,
-                                    color:
-                                        c['status'] == 'closed'
-                                            ? EcoColors.green
-                                            : EcoColors.orange,
-                                  ),
-                                ),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        '${c['complaintNo']}',
-                                        style: const TextStyle(
-                                          fontWeight: FontWeight.w800,
-                                        ),
-                                      ),
-                                      Text(
-                                        _categoryLabel(c),
-                                        style: const TextStyle(
-                                          fontWeight: FontWeight.w600,
-                                        ),
-                                      ),
-                                      Text(
-                                        '${words(c['productCategory'])} ${c['model']} · ${inDate(c['createdAt'])}',
-                                        style: const TextStyle(
-                                          color: EcoColors.muted,
-                                          fontSize: 12,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                StatusChip('${c['status']}'),
-                              ],
-                            ),
-                          ),
-                      ],
-                    ),
+        body: Loader<Paged>(
+          load: () => ref.read(apiClientProvider).page('/v1/complaints', query: {'limit': 100}),
+          builder: (_, p, reload) => TabBarView(children: [
+            for (final t in _requestTabs)
+              TabRows(
+                reload: reload,
+                empty: EmptyView(text: t.empty, hint: t.statuses.isEmpty ? 'Tap "New request" when a product needs service.' : null, icon: Icons.assignment_outlined),
+                rows: [for (final c in p.items) if (t.statuses.isEmpty || t.statuses.contains('${c['status']}')) _RequestCard(c)],
               ),
-          ],
+          ]),
         ),
+      ),
+    );
+  }
+}
+
+class _RequestCard extends StatelessWidget {
+  const _RequestCard(this.c);
+
+  final Map<String, dynamic> c;
+
+  @override
+  Widget build(BuildContext context) {
+    final closed = c['status'] == 'closed';
+    return EcoCard(
+      onTap: () => context.push('/complaints/${c['id']}'),
+      child: CardRow(
+        leading: CircleAvatar(
+          backgroundColor: closed ? const Color(0xFFE8F5EC) : const Color(0xFFFFF1E6),
+          child: Icon(closed ? Icons.check : Icons.build, color: closed ? EcoColors.green : EcoColors.orange),
+        ),
+        lines: [
+          Text('${c['complaintNo']}', style: const TextStyle(fontWeight: FontWeight.w800)),
+          Text(_categoryLabel(c), style: const TextStyle(fontWeight: FontWeight.w600)),
+          Text('${words(c['productCategory'])} ${c['model']} · ${inDate(c['createdAt'])}', style: const TextStyle(color: EcoColors.muted, fontSize: 12)),
+        ],
+        end: [StatusChip('${c['status']}')],
       ),
     );
   }
@@ -507,6 +430,7 @@ class ComplaintDetailScreen extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(title: const Text('Request details')),
       body: Loader<Map<String, dynamic>>(
+        skeleton: ecoPage,
         load:
             () async =>
                 ((await api.get('/v1/complaints/$id')) as Map)

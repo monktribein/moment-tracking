@@ -11,7 +11,7 @@ import 'screens/support_profile_screens.dart';
 import 'screens/visit_review_screens.dart';
 
 /// Bottom navigation like the design: Home · My Products · Requests · Profile.
-const _tabs = [
+const _tabs = <EcoTab>[
   (path: '/', label: 'Home', icon: Icons.home_rounded),
   (path: '/products', label: 'My Products', icon: Icons.inventory_2_outlined),
   (path: '/requests', label: 'Requests', icon: Icons.assignment_outlined),
@@ -45,7 +45,7 @@ final routerProvider = Provider<GoRouter>((ref) {
             title: 'Sign in to your Eco Sor account',
             message: auth is SignedOut ? auth.message : null,
             onForgot: () => context.push('/forgot'),
-            footer: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+            footer: Wrap(alignment: WrapAlignment.center, crossAxisAlignment: WrapCrossAlignment.center, children: [
               const Text('New customer?'),
               TextButton(onPressed: () => context.push('/register'), child: const Text('Create an account')),
             ]),
@@ -54,26 +54,14 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(path: '/register', builder: (_, __) => const RegisterScreen()),
       GoRoute(path: '/forgot', builder: (_, __) => const ForgotPasswordScreen()),
-      ShellRoute(
-        builder: (context, state, child) {
-          // state.uri is the current location; a ShellRoute's own matchedLocation is not the tab's.
-          var index = _tabs.indexWhere((t) => t.path == state.uri.path);
-          if (index < 0) index = 0;
-          return Scaffold(
-            body: child,
-            bottomNavigationBar: NavigationBar(
-              selectedIndex: index,
-              onDestinationSelected: (i) => context.go(_tabs[i].path),
-              destinations: [for (final t in _tabs) NavigationDestination(icon: Icon(t.icon), label: t.label)],
-            ),
-          );
+      ecoTabs(
+        tabs: (_) => _tabs,
+        pages: {
+          '/': (_) => const HomeScreen(),
+          '/products': (_) => const MyProductsScreen(),
+          '/requests': (_) => const MyRequestsScreen(),
+          '/profile': (_) => const ProfileScreen(),
         },
-        routes: [
-          GoRoute(path: '/', builder: (_, __) => const HomeScreen()),
-          GoRoute(path: '/products', builder: (_, __) => const MyProductsScreen()),
-          GoRoute(path: '/requests', builder: (_, __) => const MyRequestsScreen()),
-          GoRoute(path: '/profile', builder: (_, __) => const ProfileScreen()),
-        ],
       ),
       GoRoute(path: '/products/new', builder: (_, __) => const RegisterProductScreen()),
       GoRoute(path: '/scan', builder: (_, __) => const ScanSerialScreen()),

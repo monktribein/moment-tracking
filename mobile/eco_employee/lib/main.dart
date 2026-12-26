@@ -44,6 +44,7 @@ class EcoEmployeeApp extends ConsumerWidget {
       scaffoldMessengerKey: ecoMessengerKey,
       theme: ecoTheme(),
       routerConfig: ref.watch(routerProvider),
+      builder: (_, child) => CentredApp(child: child!),
     );
   }
 }

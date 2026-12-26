@@ -1,6 +1,6 @@
 import 'dart:async';
-import 'dart:math';
 
+import 'package:app_kit/app_kit.dart';
 import 'package:flutter/material.dart';
 
 import '../core/api.dart';
@@ -30,11 +30,12 @@ class RecordAction {
   final Json Function(Json row)? row;
 }
 
-/// Runs an action with its form or confirmation. Returns true when it was done.
-Future<bool> runAction(BuildContext context, RecordAction action, Json row) async {
+/// Runs an action with its form or confirmation. Returns true when it was done. [sent] is called when nothing
+/// more is asked of the person, so the screen can show the result at once; [refused] when the server said no.
+Future<bool> runAction(BuildContext context, RecordAction action, Json row, {VoidCallback? sent, VoidCallback? refused}) async {
   final api = context.api;
   if (action.fields != null) {
-    return await push<bool>(
+    final done = await push<bool>(
           context,
           FormScreen(
             title: action.label,
@@ -45,9 +46,12 @@ Future<bool> runAction(BuildContext context, RecordAction action, Json row) asyn
           ),
         ) ??
         false;
+    if (done && context.mounted) sent?.call();
+    return done;
   }
   if (action.confirmText != null && !await confirm(context, action.label, action.confirmText!, ok: action.label, danger: action.danger)) return false;
   if (!context.mounted) return false;
+  sent?.call();
   try {
     final result = await action.run(api, row, const {});
     if (!context.mounted) return true;
@@ -55,13 +59,11 @@ Future<bool> runAction(BuildContext context, RecordAction action, Json row) asyn
     if (context.mounted) toast(context, '${action.label}: done');
     return true;
   } catch (e) {
+    refused?.call();
     if (context.mounted) toast(context, '$e', error: true);
     return false;
   }
 }
-
-/// Servers use it to ignore a repeated tap on money and order actions.
-Map<String, String> idempotency() => {'Idempotency-Key': 'adm-${DateTime.now().microsecondsSinceEpoch}-${Random().nextInt(1 << 32)}'};
 
 class ListFilter {
   const ListFilter(this.key, this.label, this.options, {this.initial, this.allLabel});
@@ -150,11 +152,16 @@ class _ResourceScreenState extends State<ResourceScreen> {
   final _scroll = ScrollController();
   final _filters = <String, String>{};
   final _rows = <Json>[];
-  Timer? _debounce;
   String _search = '';
+
+  /// Bumped to give the search box a fresh, empty start.
+  int _cleared = 0;
   int _page = 0;
   int _total = 0;
   bool _loading = true;
+
+  /// The rows on the screen answer an earlier search or filter.
+  bool _outdated = false;
   bool _more = false;
   String? _error;
   int _generation = 0;
@@ -170,21 +177,24 @@ class _ResourceScreenState extends State<ResourceScreen> {
     _scroll.addListener(() {
       if (_scroll.position.pixels > _scroll.position.maxScrollExtent - 300) _loadMore();
     });
-    _reload(spinner: false);
+    _reload();
   }
 
   @override
   void dispose() {
-    _debounce?.cancel();
     _scroll.dispose();
     super.dispose();
   }
 
   Map<String, dynamic> _query(int page) => {...r.query, ..._filters, if (r.paged) 'page': page, if (r.paged) 'limit': _limit, if (r.searchable && r.paged) 'search': _search};
 
-  Future<void> _reload({bool spinner = true}) async {
+  /// The rows on the screen stay until the new ones are there; pale when they answer another question ([changed]).
+  Future<void> _reload({bool changed = false}) async {
     final generation = ++_generation;
-    if (spinner) setState(() => _loading = true);
+    setState(() {
+      _loading = true;
+      _outdated = _outdated || changed;
+    });
     try {
       final page = await context.api.list(r.path, query: _query(1));
       if (!mounted || generation != _generation) return;
@@ -195,16 +205,31 @@ class _ResourceScreenState extends State<ResourceScreen> {
         _total = page.total;
         _page = 1;
         _loading = false;
+        _outdated = false;
         _more = false;
         _error = null;
       });
     } catch (e) {
       if (!mounted || generation != _generation) return;
+      final keep = _rows.isNotEmpty && !_outdated;
       setState(() {
         _loading = false;
-        _error = '$e';
+        _more = false;
+        if (!keep) _error = '$e';
       });
+      if (keep) toast(context, '$e', error: true);
     }
+  }
+
+  bool get _narrowed => _search.isNotEmpty || _filters.isNotEmpty;
+
+  void _showAll() {
+    setState(() {
+      _search = '';
+      _filters.clear();
+      _cleared++;
+    });
+    _reload(changed: true);
   }
 
   Future<void> _loadMore() async {
@@ -236,13 +261,19 @@ class _ResourceScreenState extends State<ResourceScreen> {
 
   Future<void> _open(Json row) async {
     await push<void>(context, RecordScreen(resource: r, row: row));
-    if (mounted) await _reload(spinner: false);
+    if (mounted) await _reload();
   }
 
   List<Json> get _visible {
     // Lists the server returns whole are searched on the phone.
     if (r.paged || !r.searchable || _search.isEmpty) return _rows;
     return _rows.where((x) => '${r.name(x)} ${r.subtitle?.call(x) ?? ''}'.toLowerCase().contains(_search.toLowerCase())).toList();
+  }
+
+  Widget _empty() {
+    final things = r.title.toLowerCase();
+    if (_narrowed) return EmptyState('No $things match', icon: Icons.search_off, action: 'Show all', onAction: _showAll);
+    return EmptyState(r.emptyText ?? 'No $things yet', icon: r.icon, action: r.create == null ? null : r.createLabel ?? 'Add', onAction: _create);
   }
 
   @override
@@ -262,20 +293,19 @@ class _ResourceScreenState extends State<ResourceScreen> {
               ],
             ),
         ],
+        bottom: RefreshLine(_loading && _rows.isNotEmpty),
       ),
       floatingActionButton: r.create == null ? null : FloatingActionButton.extended(heroTag: null, onPressed: _create, icon: const Icon(Icons.add), label: Text(r.createLabel ?? 'Add')),
       body: Column(children: [
         if (r.searchable)
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 6),
-            child: TextField(
-              textInputAction: TextInputAction.search,
+            child: SearchField(
+              key: ValueKey(_cleared),
               decoration: InputDecoration(hintText: 'Search ${r.title.toLowerCase()}', prefixIcon: const Icon(Icons.search), isDense: true),
-              onChanged: (v) {
-                setState(() => _search = v.trim());
-                if (!r.paged) return;
-                _debounce?.cancel();
-                _debounce = Timer(const Duration(milliseconds: 450), _reload);
+              onSearch: (text) {
+                setState(() => _search = text);
+                if (r.paged) _reload(changed: true);
               },
             ),
           ),
@@ -293,7 +323,7 @@ class _ResourceScreenState extends State<ResourceScreen> {
                     selected: (_filters[f.key] ?? '') == o.value,
                     onSelected: (_) {
                       o.value.isEmpty ? _filters.remove(f.key) : _filters[f.key] = o.value;
-                      _reload();
+                      _reload(changed: true);
                     },
                   ),
                 ),
@@ -301,21 +331,25 @@ class _ResourceScreenState extends State<ResourceScreen> {
           ),
         Expanded(
           child: RefreshIndicator(
-            onRefresh: () => _reload(spinner: false),
-            child: _loading
-                ? const Center(child: CircularProgressIndicator())
+            onRefresh: _reload,
+            child: _loading && rows.isEmpty
+                ? const SkeletonList(rows: 8, lines: 2, radius: 18)
                 : _error != null
                     ? ListView(children: [EmptyState(_error!, icon: Icons.cloud_off, action: 'Try again', onAction: _reload)])
                     : rows.isEmpty
-                        ? ListView(children: [EmptyState(r.emptyText ?? 'No ${r.title.toLowerCase()} yet', icon: r.icon)])
-                        : ListView.builder(
-                            controller: _scroll,
-                            physics: const AlwaysScrollableScrollPhysics(),
-                            padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
-                            itemCount: rows.length + (_more ? 1 : 0),
-                            itemBuilder: (_, i) => i >= rows.length
-                                ? const Padding(padding: EdgeInsets.all(12), child: Center(child: CircularProgressIndicator()))
-                                : RecordTile(resource: r, row: rows[i], onTap: () => _open(rows[i])),
+                        ? ListView(children: [_empty()])
+                        : AnimatedOpacity(
+                            opacity: _outdated ? 0.45 : 1,
+                            duration: const Duration(milliseconds: 150),
+                            child: ListView.builder(
+                              controller: _scroll,
+                              physics: const AlwaysScrollableScrollPhysics(),
+                              padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
+                              itemCount: rows.length + (_more ? 1 : 0),
+                              itemBuilder: (_, i) => i >= rows.length
+                                  ? const SkeletonList(rows: 1, lines: 2, radius: 18, inList: true, padding: EdgeInsets.zero)
+                                  : RecordTile(resource: r, row: rows[i], onTap: () => _open(rows[i])),
+                            ),
                           ),
           ),
         ),
@@ -352,11 +386,20 @@ class RecordTile extends StatelessWidget {
             if (status != null || trailing.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.only(top: 8),
-                child: Row(children: [
-                  if (status != null) StatusPill(status),
-                  const SizedBox(width: 8),
-                  Expanded(child: Text(trailing, textAlign: TextAlign.end, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5))),
-                ]),
+                // With large letters both may not fit on one line: then the text goes under the status.
+                child: SizedBox(
+                  width: double.infinity,
+                  child: Wrap(
+                    alignment: status == null ? WrapAlignment.end : WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: [
+                      if (status != null) StatusPill(status),
+                      if (trailing.isNotEmpty) Text(trailing, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5)),
+                    ],
+                  ),
+                ),
               ),
           ]),
         ),
@@ -380,6 +423,9 @@ class RecordScreen extends StatefulWidget {
 class _RecordScreenState extends State<RecordScreen> {
   late Json _row = widget.row;
   bool _loading = false;
+
+  /// An action is on its way to the server.
+  bool _sending = false;
   int _version = 0;
 
   @override
@@ -402,7 +448,10 @@ class _RecordScreenState extends State<RecordScreen> {
   }
 
   Future<void> _run(RecordAction action) async {
-    if (!await runAction(context, action, _row) || !mounted) return;
+    final done = await runAction(context, action, _row, sent: () => setState(() => _sending = true));
+    if (!mounted) return;
+    setState(() => _sending = false);
+    if (!done) return;
     // Without a detail endpoint the list row is stale now: go back to the refreshed list.
     if (action.closes || widget.resource.detail == null) {
       Navigator.pop(context);
@@ -419,7 +468,7 @@ class _RecordScreenState extends State<RecordScreen> {
     final status = r.status?.call(_row);
     final sub = r.subtitle?.call(_row) ?? '';
     return Scaffold(
-      appBar: AppBar(title: Text(r.title), bottom: _loading ? const PreferredSize(preferredSize: Size.fromHeight(2), child: LinearProgressIndicator(minHeight: 2)) : null),
+      appBar: AppBar(title: Text(r.title), bottom: RefreshLine(_loading || _sending)),
       body: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 32), children: [
         AppCard(
           child: Row(children: [
@@ -435,7 +484,7 @@ class _RecordScreenState extends State<RecordScreen> {
           ]),
         ),
         if (r.header != null) r.header!(context, _row),
-        if (actions.isNotEmpty) ActionBar(actions, _run),
+        if (actions.isNotEmpty) ActionBar(actions, _sending ? null : _run),
         ...detailSections(context, _row),
         if (r.extra != null) KeyedSubtree(key: ValueKey(_version), child: r.extra!(context, _row)),
       ]),
@@ -447,13 +496,15 @@ class ActionBar extends StatelessWidget {
   const ActionBar(this.actions, this.onRun, {super.key});
 
   final List<RecordAction> actions;
-  final void Function(RecordAction action) onRun;
+
+  /// Null while an action is on its way.
+  final void Function(RecordAction action)? onRun;
 
   @override
   Widget build(BuildContext context) => Wrap(spacing: 8, runSpacing: 8, children: [
         for (final a in actions)
           FilledButton.tonalIcon(
-            onPressed: () => onRun(a),
+            onPressed: onRun == null ? null : () => onRun!(a),
             icon: Icon(a.icon, size: 18),
             label: Text(a.label),
             style: FilledButton.styleFrom(
@@ -506,10 +557,7 @@ List<Widget> detailSections(BuildContext context, Json row, {String title = 'Det
               '$item'.startsWith('http')
                   ? InkWell(
                       onTap: () => openLink(context, '$item'),
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(10),
-                        child: Image.network('$item', width: 84, height: 84, fit: BoxFit.cover, errorBuilder: (_, _, _) => const Icon(Icons.image_not_supported)),
-                      ),
+                      child: NetPhoto('$item', width: 84, height: 84, radius: 10),
                     )
                   : Chip(label: Text(words(item))),
           ]),

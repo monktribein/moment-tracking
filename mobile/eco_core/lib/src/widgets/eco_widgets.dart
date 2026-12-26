@@ -1,3 +1,6 @@
+import 'dart:math';
+
+import 'package:app_kit/app_kit.dart';
 import 'package:flutter/material.dart';
 
 import '../api/api_client.dart';
@@ -46,11 +49,15 @@ class GreetingHeader extends StatelessWidget {
     super.key,
     required this.name,
     required this.subtitle,
+    this.waiting = false,
     this.trailing,
   });
 
   final String name;
   final String subtitle;
+
+  /// The figures in [subtitle] are still loading: it keeps its place but does not show.
+  final bool waiting;
   final Widget? trailing;
 
   @override
@@ -104,9 +111,12 @@ class GreetingHeader extends StatelessWidget {
                   ),
                   overflow: TextOverflow.ellipsis,
                 ),
-                Text(
-                  subtitle,
-                  style: const TextStyle(color: Colors.white70, fontSize: 13),
+                Visibility.maintain(
+                  visible: !waiting,
+                  child: Text(
+                    subtitle,
+                    style: const TextStyle(color: Colors.white70, fontSize: 13),
+                  ),
                 ),
               ],
             ),
@@ -134,6 +144,8 @@ class IconTile extends StatelessWidget {
   final Color color;
   final VoidCallback onTap;
   final int? badge;
+
+  static const _letters = TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: EcoColors.text);
 
   @override
   Widget build(BuildContext context) {
@@ -194,11 +206,7 @@ class IconTile extends StatelessWidget {
                 label,
                 textAlign: TextAlign.center,
                 maxLines: 2,
-                style: const TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: EcoColors.text,
-                ),
+                style: _letters,
               ),
             ],
           ),
@@ -207,6 +215,69 @@ class IconTile extends StatelessWidget {
     );
   }
 }
+
+/// The [IconTile]s of a home screen side by side: [columns] on a phone, more where there is room. All are as
+/// high as the largest letters need, so no line is cut off. Where the longest word does not fit into a tile,
+/// the labels of all tiles are drawn smaller, so that no word is broken in the middle.
+class TileGrid extends StatelessWidget {
+  const TileGrid(this.tiles, {super.key, this.columns = 3});
+
+  final List<Widget> tiles;
+  final int columns;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(builder: (context, box) {
+        const gap = 12.0;
+        final across = max(columns, box.maxWidth ~/ 170);
+        final width = (box.maxWidth - gap * (across - 1)) / across;
+        // The tile's own padding and border take 14, and a little is left over for rounding.
+        final scaler = fitWords(context, [for (final t in tiles) if (t is IconTile) ...t.label.split(' ')], style: IconTile._letters, room: width - 15);
+        // Icon, gaps and two lines of the label.
+        final height = 76 + scaler.scale(IconTile._letters.fontSize!) * 1.5 * 2;
+        return MediaQuery(
+          data: MediaQuery.of(context).copyWith(textScaler: scaler),
+          child: Wrap(spacing: gap, runSpacing: gap, children: [for (final t in tiles) SizedBox(width: width, height: height, child: t)]),
+        );
+      });
+}
+
+/// The content of a card: a picture, lines, and at the right end a status or an amount. With large letters the
+/// end goes under the lines, so that their words keep the room they need.
+class CardRow extends StatelessWidget {
+  const CardRow({super.key, this.leading, required this.lines, required this.end, this.atTop = false});
+
+  final Widget? leading;
+  final List<Widget> lines;
+
+  /// Below each other at the right, or side by side under the lines.
+  final List<Widget> end;
+
+  /// The picture and the end stand beside the first line, not in the middle.
+  final bool atTop;
+
+  @override
+  Widget build(BuildContext context) {
+    final large = MediaQuery.textScalerOf(context).scale(10) > 12;
+    return Row(crossAxisAlignment: large || atTop ? CrossAxisAlignment.start : CrossAxisAlignment.center, children: [
+      if (leading != null) ...[leading!, const SizedBox(width: 10)],
+      Expanded(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          ...lines,
+          if (large) Padding(padding: const EdgeInsets.only(top: 6), child: Wrap(spacing: 10, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: end)),
+        ]),
+      ),
+      if (!large) ...[
+        const SizedBox(width: 8),
+        Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+          for (var i = 0; i < end.length; i++) ...[if (i > 0) const SizedBox(height: 4), end[i]],
+        ]),
+      ],
+    ]);
+  }
+}
+
+/// The height of a [StatTile] in a row of them: it grows with the letters.
+double statHeight(BuildContext context) => 32 + MediaQuery.textScalerOf(context).scale(28) * 1.5;
 
 /// A small figure card (e.g. "Assigned 12").
 class StatTile extends StatelessWidget {
@@ -220,13 +291,16 @@ class StatTile extends StatelessWidget {
   });
 
   final String label;
-  final String value;
+
+  /// Null while it is loading.
+  final String? value;
   final IconData icon;
   final Color color;
   final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
+    final value = this.value;
     return EcoCard(
       onTap: onTap,
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
@@ -247,22 +321,11 @@ class StatTile extends StatelessWidget {
               mainAxisAlignment: MainAxisAlignment.center,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(color: EcoColors.muted, fontSize: 11),
-                ),
-                Text(
-                  value,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w800,
-                    color: EcoColors.text,
-                  ),
-                ),
+                OneLine(label, style: const TextStyle(color: EcoColors.muted, fontSize: 11)),
+                if (value == null)
+                  const LinePlace(18, width: 34)
+                else
+                  OneLine(value, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: EcoColors.text)),
               ],
             ),
           ),
@@ -435,7 +498,7 @@ class EmptyView extends StatelessWidget {
   );
 }
 
-/// Error with a retry button; a clear "no internet" state when the device is offline.
+/// Error with a retry button; says clearly when the phone is offline or the server is slow.
 class ErrorView extends StatelessWidget {
   const ErrorView({super.key, required this.error, this.onRetry});
 
@@ -444,7 +507,9 @@ class ErrorView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final offline = error is ApiException && (error as ApiException).offline;
+    final e = error;
+    final slow = e is ApiException && e.timedOut;
+    final offline = e is ApiException && e.offline;
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(28),
@@ -452,13 +517,13 @@ class ErrorView extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             Icon(
-              offline ? Icons.wifi_off_rounded : Icons.error_outline,
+              slow ? Icons.hourglass_bottom_rounded : (offline ? Icons.wifi_off_rounded : Icons.error_outline),
               size: 52,
               color: offline ? EcoColors.amber : EcoColors.red,
             ),
             const SizedBox(height: 10),
             Text(
-              offline ? 'No internet connection' : 'Something went wrong',
+              slow ? 'The server is slow' : (offline ? 'No internet connection' : 'Something went wrong'),
               style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16),
             ),
             const SizedBox(height: 4),
@@ -482,80 +547,23 @@ class ErrorView extends StatelessWidget {
   }
 }
 
-/// Loads data once (and on pull-to-refresh), with loading, error and empty states.
-class Loader<T> extends StatefulWidget {
-  const Loader({
-    super.key,
-    required this.load,
-    required this.builder,
-    this.isEmpty,
-    this.empty,
-  });
-
-  final Future<T> Function() load;
-  final Widget Function(
-    BuildContext context,
-    T data,
-    Future<void> Function() reload,
-  )
-  builder;
-  final bool Function(T data)? isEmpty;
-  final Widget? empty;
-
-  @override
-  State<Loader<T>> createState() => LoaderState<T>();
+/// What to tell someone whose save did not go through. Nothing they typed is lost, and pressing the button again
+/// does not save it twice.
+String saveProblem(Object error) {
+  if (error is! ApiException) return error.toString().replaceFirst('Exception: ', '');
+  if (error.timedOut) return 'No answer from the server. Your entry is kept: press the button again in a minute.';
+  return error.offline ? 'No internet. Your entry is kept: press the button again when you are online.' : error.message;
 }
 
-class LoaderState<T> extends State<Loader<T>> {
-  T? _data;
-  Object? _error;
-  bool _loading = true;
-
-  @override
-  void initState() {
-    super.initState();
-    reload();
-  }
-
-  Future<void> reload() async {
-    setState(() {
-      _loading = _data == null;
-      _error = null;
-    });
-    try {
-      final d = await widget.load();
-      if (mounted) setState(() => _data = d);
-    } catch (e) {
-      if (mounted) setState(() => _error = e);
-    } finally {
-      if (mounted) setState(() => _loading = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    if (_loading)
-      return const Center(
-        child: Padding(
-          padding: EdgeInsets.all(32),
-          child: CircularProgressIndicator(),
-        ),
-      );
-    if (_error != null && _data == null)
-      return ErrorView(error: _error!, onRetry: reload);
-    final data = _data as T;
-    final empty = widget.isEmpty?.call(data) ?? false;
-    return RefreshIndicator(
-      onRefresh: reload,
-      child: empty
-          ? ListView(
-              physics: const AlwaysScrollableScrollPhysics(),
-              children: [
-                widget.empty ?? const EmptyView(text: 'Nothing here yet'),
-              ],
-            )
-          : widget.builder(context, data, reload),
-    );
+/// Runs [work], showing errors as a snack bar; returns true on success.
+Future<bool> runSubmit(BuildContext context, Future<void> Function() work, {String? success}) async {
+  try {
+    await work();
+    if (success != null && context.mounted) showSnack(context, success);
+    return true;
+  } catch (e) {
+    if (context.mounted) showSnack(context, saveProblem(e), error: true);
+    return false;
   }
 }
 
@@ -735,6 +743,9 @@ class StarRating extends StatelessWidget {
   }
 }
 
+/// A tab whose name gets smaller instead of being cut off (small phone, large letters).
+Tab fitTab(String name) => Tab(child: FittedBox(fit: BoxFit.scaleDown, child: Text(name)));
+
 /// One step of a [StatusTracker].
 typedef TrackerStep = ({String label, IconData icon});
 
@@ -772,11 +783,15 @@ class StatusTracker extends StatelessWidget {
               Expanded(child: Container(height: 3, color: i == steps.length - 1 ? Colors.transparent : (i < current ? EcoColors.green : EcoColors.border))),
             ]),
             const SizedBox(height: 6),
-            Text(
-              steps[i].label,
-              textAlign: TextAlign.center,
-              maxLines: 2,
-              style: TextStyle(fontSize: 11, height: 1.2, fontWeight: i == current ? FontWeight.w800 : FontWeight.w600, color: i <= current ? EcoColors.text : EcoColors.muted),
+            // Five names stand side by side: much larger letters would break them in the middle of a word.
+            MediaQuery.withClampedTextScaling(
+              maxScaleFactor: 1.15,
+              child: Text(
+                steps[i].label,
+                textAlign: TextAlign.center,
+                maxLines: 2,
+                style: TextStyle(fontSize: 11, height: 1.2, fontWeight: i == current ? FontWeight.w800 : FontWeight.w600, color: i <= current ? EcoColors.text : EcoColors.muted),
+              ),
             ),
           ]),
         ),
@@ -802,9 +817,9 @@ class SummaryStrip extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
             decoration: BoxDecoration(color: items[i].color.withValues(alpha: 0.10), borderRadius: BorderRadius.circular(14)),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(items[i].label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: items[i].color, fontSize: 11.5, fontWeight: FontWeight.w700)),
+              OneLine(items[i].label, style: TextStyle(color: items[i].color, fontSize: 11.5, fontWeight: FontWeight.w700)),
               const SizedBox(height: 4),
-              FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text(items[i].value, maxLines: 1, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: EcoColors.text))),
+              OneLine(items[i].value, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: EcoColors.text)),
             ]),
           ),
         ),

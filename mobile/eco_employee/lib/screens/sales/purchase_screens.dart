@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:eco_core/eco_core.dart';
@@ -16,96 +17,50 @@ const paymentMethods = {
 };
 
 /// My purchase requests.
-class RequestsScreen extends ConsumerStatefulWidget {
+class RequestsScreen extends ConsumerWidget {
   const RequestsScreen({super.key});
 
   @override
-  ConsumerState<RequestsScreen> createState() => _RequestsScreenState();
-}
-
-class _RequestsScreenState extends ConsumerState<RequestsScreen> {
-  final _loader = GlobalKey<LoaderState<Paged>>();
-
-  @override
-  Widget build(BuildContext context) {
-    final api = ref.read(apiClientProvider);
+  Widget build(BuildContext context, WidgetRef ref) {
     return Scaffold(
       appBar: AppBar(title: const Text('My orders')),
       floatingActionButton: FloatingActionButton.extended(
+        heroTag: null,
         backgroundColor: EcoColors.orange,
         foregroundColor: Colors.white,
-        onPressed: () async {
-          await context.push('/requests/new');
-          await _loader.currentState?.reload();
-        },
+        onPressed: () => context.push('/requests/new'),
         icon: const Icon(Icons.add_shopping_cart),
         label: const Text('New order'),
       ),
-      body: Loader<Paged>(
-        key: _loader,
-        load: () => api.page('/v1/purchase-requests', query: {'limit': 50}),
-        isEmpty: (p) => p.items.isEmpty,
-        empty: const EmptyView(
-          text: 'No purchase requests yet',
-          icon: Icons.shopping_cart_outlined,
-        ),
-        builder:
-            (context, p, reload) => ListView(
-              padding: const EdgeInsets.fromLTRB(14, 14, 14, 90),
-              children: [
-                for (final r in p.items)
-                  EcoCard(
-                    onTap: () async {
-                      await context.push('/requests/${r['id']}');
-                      await reload();
-                    },
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                '${r['requestNo']}',
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w800,
-                                ),
-                              ),
-                              Text(
-                                '${r['distributorName']}',
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                              Text(
-                                '${inDateTime(r['createdAt'])} · ${r['totalQuantity'] ?? 0} units',
-                                style: const TextStyle(
-                                  color: EcoColors.muted,
-                                  fontSize: 12,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.end,
-                          children: [
-                            StatusChip('${r['status']}'),
-                            const SizedBox(height: 4),
-                            Text(
-                              'Payment: ${words(r['paymentStatus'])}',
-                              style: const TextStyle(
-                                fontSize: 11,
-                                color: EcoColors.muted,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-              ],
-            ),
+      body: PagedList(
+        load: (page) => ref.read(apiClientProvider).page('/v1/purchase-requests', query: {'page': page, 'limit': 50}),
+        padding: const EdgeInsets.fromLTRB(14, 14, 14, 90),
+        empty: const EmptyView(text: 'No purchase requests yet', hint: 'Tap "New order" to order for one of your distributors.', icon: Icons.shopping_cart_outlined),
+        row: (context, r, _) => _OrderCard(r),
+      ),
+    );
+  }
+}
+
+class _OrderCard extends StatelessWidget {
+  const _OrderCard(this.r);
+
+  final Map<String, dynamic> r;
+
+  @override
+  Widget build(BuildContext context) {
+    return EcoCard(
+      onTap: () => context.push('/requests/${r['id']}'),
+      child: CardRow(
+        lines: [
+          Text('${r['requestNo']}', style: const TextStyle(fontWeight: FontWeight.w800)),
+          Text('${r['distributorName']}', style: const TextStyle(fontWeight: FontWeight.w600)),
+          Text('${inDateTime(r['createdAt'])} · ${r['totalQuantity'] ?? 0} units', style: const TextStyle(color: EcoColors.muted, fontSize: 12)),
+        ],
+        end: [
+          StatusChip('${r['status']}'),
+          Text('Payment: ${words(r['paymentStatus'])}', style: const TextStyle(fontSize: 11, color: EcoColors.muted)),
+        ],
       ),
     );
   }
@@ -118,12 +73,13 @@ class _Line {
 }
 
 /// New purchase request (or a correction): distributor → products → payment & proof → submit.
-/// Each step that already reached the server is not repeated on retry, and the same
-/// Idempotency-Key is sent, so a retry after "no internet" never creates a second request.
+/// Each step that already reached the server is repeated on retry only when it was changed since, and the
+/// same Idempotency-Key is sent, so a retry after "no internet" never creates a second request.
 class NewRequestScreen extends ConsumerStatefulWidget {
-  const NewRequestScreen({super.key, this.distributorId, this.correctId});
+  const NewRequestScreen({super.key, this.distributor, this.correctId});
 
-  final String? distributorId;
+  /// Whom the order is for, when the page before knows it: at least `id` and `firmName`.
+  final Map<String, dynamic>? distributor;
   final String? correctId;
 
   @override
@@ -132,9 +88,8 @@ class NewRequestScreen extends ConsumerStatefulWidget {
 
 class _NewRequestScreenState extends ConsumerState<NewRequestScreen> {
   final _key = SubmitKey();
-  int _step = 0;
-  Map<String, dynamic>? _distributor;
-  List<Map<String, dynamic>> _products = [];
+  late int _step = widget.distributor == null && !_correcting ? 0 : 1;
+  late Map<String, dynamic>? _distributor = widget.distributor;
   final List<_Line> _lines = [];
   final _amount = TextEditingController();
   final _utr = TextEditingController();
@@ -143,10 +98,13 @@ class _NewRequestScreenState extends ConsumerState<NewRequestScreen> {
   DateTime _paidOn = DateTime.now();
   File? _proof;
   String? _createdId;
-  bool _paid = false;
+
+  /// The products and remarks, and the payment, as the server has them.
+  String? _sentOrder;
+  String? _sentPayment;
   bool _busy = false;
-  bool _loading = true;
-  String? _loadError;
+  late bool _loading = _correcting;
+  Object? _loadError;
   String? _rejection;
 
   ApiClient get _api => ref.read(apiClientProvider);
@@ -155,51 +113,32 @@ class _NewRequestScreenState extends ConsumerState<NewRequestScreen> {
   @override
   void initState() {
     super.initState();
-    _init();
+    if (_correcting) _loadOrder();
   }
 
-  Future<void> _init() async {
+  @override
+  void dispose() {
+    for (final c in [_amount, _utr, _remarks]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  /// The order that was sent back for a correction.
+  Future<void> _loadOrder() async {
     try {
-      final products = await _api.page(
-        '/v1/products',
-        query: {'limit': 100, 'sort': 'name', 'order': 'asc'},
-      );
-      _products = products.items.where((p) => p['isActive'] == true).toList();
-      if (_correcting) {
-        final r =
-            ((await _api.get('/v1/purchase-requests/${widget.correctId}'))
-                    as Map)
-                .cast<String, dynamic>();
-        _createdId = r['id'] as String;
-        _distributor = {
-          'id': r['distributorId'],
-          'firmName': r['distributorName'],
-        };
-        _rejection = (r['payment'] as Map?)?['rejectionReason'] as String?;
-        _remarks.text = (r['remarks'] ?? '').toString();
-        for (final i in (r['items'] as List)) {
-          final p = _products.firstWhere(
-            (p) => p['id'] == i['productId'],
-            orElse:
-                () => {
-                  'id': i['productId'],
-                  'name': (i['productSnapshot'] as Map?)?['name'] ?? 'Product',
-                  'model': '',
-                  'sku': '',
-                },
-          );
-          _lines.add(_Line(p, (i['quantity'] as num).toInt()));
-        }
-        _step = 1;
-      } else if (widget.distributorId != null) {
-        _distributor =
-            ((await _api.get('/v1/distributors/${widget.distributorId}'))
-                    as Map)
-                .cast<String, dynamic>();
-        _step = 1;
+      final r = ((await _api.get('/v1/purchase-requests/${widget.correctId}')) as Map).cast<String, dynamic>();
+      if (!mounted) return;
+      _createdId = r['id'] as String;
+      _distributor = {'id': r['distributorId'], 'firmName': r['distributorName']};
+      _rejection = (r['payment'] as Map?)?['rejectionReason'] as String?;
+      _remarks.text = (r['remarks'] ?? '').toString();
+      for (final i in (r['items'] as List)) {
+        final p = i['productSnapshot'] as Map? ?? const {};
+        _lines.add(_Line({'id': i['productId'], 'name': p['name'] ?? 'Product', 'model': p['model'], 'sku': p['sku']}, (i['quantity'] as num).toInt()));
       }
     } catch (e) {
-      _loadError = e.toString();
+      _loadError = e;
     }
     if (mounted) setState(() => _loading = false);
   }
@@ -207,88 +146,28 @@ class _NewRequestScreenState extends ConsumerState<NewRequestScreen> {
   int get _units => _lines.fold(0, (s, l) => s + l.qty);
 
   Future<void> _pickDistributor() async {
-    final list = await _api.page(
-      '/v1/distributors',
-      query: {
-        'limit': 100,
-        'active': 'true',
-        'sort': 'firmName',
-        'order': 'asc',
-      },
+    final d = await pickDeskRecord(
+      context,
+      DeskPick('/v1/distributors', query: const {'active': 'true', 'sort': 'firmName', 'order': 'asc'}, label: (x) => '${x['firmName']}', subtitle: (x) => '${x['city'] ?? ''}'),
+      'Distributor',
     );
-    if (!mounted) return;
-    final d = await showModalBottomSheet<Map<String, dynamic>>(
-      context: context,
-      isScrollControlled: true,
-      builder:
-          (c) => DraggableScrollableSheet(
-            expand: false,
-            initialChildSize: 0.8,
-            builder:
-                (_, scroll) => ListView(
-                  controller: scroll,
-                  children: [
-                    const ListTile(
-                      title: Text(
-                        'Choose distributor',
-                        style: TextStyle(fontWeight: FontWeight.w700),
-                      ),
-                      subtitle: Text('Only distributors assigned to you'),
-                    ),
-                    for (final x in list.items)
-                      ListTile(
-                        title: Text('${x['firmName']}'),
-                        subtitle: Text('${x['city'] ?? ''}'),
-                        onTap: () => Navigator.pop(c, x),
-                      ),
-                  ],
-                ),
-          ),
-    );
-    if (d != null) setState(() => _distributor = d);
+    if (d == null || !mounted || d['id'] == _distributor?['id']) return;
+    setState(() {
+      _distributor = d;
+      // What was sent before was for someone else: this is another order.
+      _key.reset();
+      _createdId = _sentOrder = _sentPayment = null;
+    });
   }
 
   Future<void> _addProduct() async {
-    final p = await showModalBottomSheet<Map<String, dynamic>>(
-      context: context,
-      isScrollControlled: true,
-      builder:
-          (c) => DraggableScrollableSheet(
-            expand: false,
-            initialChildSize: 0.8,
-            builder:
-                (_, scroll) => ListView(
-                  controller: scroll,
-                  children: [
-                    const ListTile(
-                      title: Text(
-                        'Add product',
-                        style: TextStyle(fontWeight: FontWeight.w700),
-                      ),
-                    ),
-                    for (final x in _products.where(
-                      (x) => !_lines.any((l) => l.product['id'] == x['id']),
-                    ))
-                      ListTile(
-                        leading: Icon(
-                          x['category'] == 'battery'
-                              ? Icons.battery_charging_full
-                              : Icons.electrical_services,
-                          color: EcoColors.blue,
-                        ),
-                        title: Text('${x['name']}'),
-                        subtitle: Text([x['model'], x['sku']].whereType<Object>().join(' · ')),
-                        trailing: const Icon(
-                          Icons.add_circle,
-                          color: EcoColors.blue,
-                        ),
-                        onTap: () => Navigator.pop(c, x),
-                      ),
-                  ],
-                ),
-          ),
+    final p = await pickDeskRecord(
+      context,
+      DeskPick('/v1/products', query: const {'active': 'true', 'sort': 'name', 'order': 'asc'}, label: (x) => '${x['name']}', subtitle: (x) => [x['model'], x['sku']].whereType<Object>().join(' · ')),
+      'Product',
+      except: {for (final l in _lines) l.product['id']},
     );
-    if (p != null) setState(() => _lines.add(_Line(p, 1)));
+    if (p != null && mounted) setState(() => _lines.add(_Line(p, 1)));
   }
 
   String? _paymentProblem() {
@@ -314,44 +193,32 @@ class _NewRequestScreenState extends ConsumerState<NewRequestScreen> {
       return;
     }
     setState(() => _busy = true);
-    final items = [
-      for (final l in _lines) {'productId': l.product['id'], 'quantity': l.qty},
-    ];
+    final remarks = _remarks.text.trim();
+    final order = {
+      'items': [for (final l in _lines) {'productId': l.product['id'], 'quantity': l.qty}],
+      'remarks': remarks,
+    };
+    final payment = {'amount': _amount.text.trim(), 'method': _method, 'paymentDate': apiDay(_paidOn), 'utr': _utr.text.trim()};
+    final orderNow = jsonEncode(order), paymentNow = '$payment ${_proof!.path}';
     String? doneId;
     await runSubmit(context, () async {
       if (_createdId == null) {
-        final r =
-            (await _api.post(
-                  '/v1/purchase-requests',
-                  headers: {'Idempotency-Key': _key.value},
-                  body: {
-                    'distributorId': _distributor!['id'],
-                    'items': items,
-                    'source': 'android',
-                    if (_remarks.text.trim().isNotEmpty)
-                      'remarks': _remarks.text.trim(),
-                  },
-                ))
-                as Map;
+        final r = (await _api.post(
+          '/v1/purchase-requests',
+          headers: {'Idempotency-Key': _key.value},
+          body: {'distributorId': _distributor!['id'], 'items': order['items'], 'source': 'android', if (remarks.isNotEmpty) 'remarks': remarks},
+        )) as Map;
         _createdId = (r['request'] as Map)['id'] as String;
-      } else if (_correcting && !_paid) {
-        await _api.patch(
-          '/v1/purchase-requests/$_createdId/draft',
-          body: {'items': items, 'remarks': _remarks.text.trim()},
-        );
+        // An earlier try did reach the server, perhaps with other products.
+        if (r['replayed'] != true) _sentOrder = orderNow;
       }
-      if (!_paid) {
-        await _api.upload(
-          '/v1/purchase-requests/$_createdId/payment-proof',
-          _proof!,
-          fields: {
-            'amount': _amount.text.trim(),
-            'method': _method,
-            'paymentDate': apiDay(_paidOn),
-            'utr': _utr.text.trim(),
-          },
-        );
-        _paid = true;
+      if (_sentOrder != orderNow) {
+        await _api.patch('/v1/purchase-requests/$_createdId/draft', body: order);
+        _sentOrder = orderNow;
+      }
+      if (_sentPayment != paymentNow) {
+        await _api.upload('/v1/purchase-requests/$_createdId/payment-proof', _proof!, fields: payment);
+        _sentPayment = paymentNow;
       }
       try {
         // Submit is a no-op when repeated; resubmit is not, so its retry is recognised here.
@@ -375,7 +242,7 @@ class _NewRequestScreenState extends ConsumerState<NewRequestScreen> {
 
   bool get _canGoBackStep {
     if (_step == 2) return true;
-    if (_step == 1 && !_correcting && widget.distributorId == null) return true;
+    if (_step == 1 && !_correcting && widget.distributor == null) return true;
     return false;
   }
 
@@ -383,7 +250,7 @@ class _NewRequestScreenState extends ConsumerState<NewRequestScreen> {
     if (_busy) return;
     if (_step == 2) {
       setState(() => _step = 1);
-    } else if (_step == 1 && !_correcting && widget.distributorId == null) {
+    } else if (_step == 1 && !_correcting && widget.distributor == null) {
       setState(() => _step = 0);
     } else {
       context.pop();
@@ -392,21 +259,24 @@ class _NewRequestScreenState extends ConsumerState<NewRequestScreen> {
 
   @override
   Widget build(BuildContext context) {
-    if (_loading) {
-      return const Scaffold(body: Center(child: CircularProgressIndicator()));
-    }
-    if (_loadError != null) {
+    if (_loading || _loadError != null) {
       return Scaffold(
-        appBar: AppBar(),
-        body: ErrorView(
-          error: _loadError!,
-          onRetry:
-              () => setState(() {
-                _loading = true;
-                _loadError = null;
-                _init();
-              }),
-        ),
+        appBar: AppBar(title: const Text('Correct request')),
+        body:
+            _loading
+                ? const FormSkeleton()
+                : InTheMiddle(
+                  ErrorView(
+                    error: _loadError!,
+                    onRetry: () {
+                      setState(() {
+                        _loading = true;
+                        _loadError = null;
+                      });
+                      _loadOrder();
+                    },
+                  ),
+                ),
       );
     }
     return PopScope(
@@ -625,10 +495,9 @@ class _NewRequestScreenState extends ConsumerState<NewRequestScreen> {
                     max: 1,
                     label: 'Proof',
                     onChanged:
-                        (f) => setState(() {
-                          _proof = f.isEmpty ? null : f.first;
-                          _paid = false;
-                        }),
+                        (f) => setState(
+                          () => _proof = f.isEmpty ? null : f.first,
+                        ),
                   ),
                   const SizedBox(height: 14),
                   ElevatedButton(
@@ -661,58 +530,33 @@ class RequestDoneScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final api = ref.read(apiClientProvider);
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Request submitted'),
-        automaticallyImplyLeading: false,
-      ),
+      appBar: AppBar(title: const Text('Request submitted'), automaticallyImplyLeading: false),
+      // The request is sent, also when its number cannot be loaded now.
       body: Loader<Map>(
-        load: () async => (await api.get('/v1/purchase-requests/$id')) as Map,
-        builder:
-            (context, r, _) => ListView(
-              padding: const EdgeInsets.all(24),
-              children: [
-                const Icon(
-                  Icons.check_circle,
-                  color: EcoColors.green,
-                  size: 80,
-                ),
-                const SizedBox(height: 12),
-                const Text(
-                  'Purchase request submitted',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  '${r['requestNo']}',
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    fontSize: 26,
-                    fontWeight: FontWeight.w900,
-                    color: EcoColors.blue,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                const Text(
-                  'The payment is verified with the bank before the order is approved.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(color: EcoColors.muted),
-                ),
-                const SizedBox(height: 24),
-                ElevatedButton(
-                  onPressed: () => context.pushReplacement('/requests/$id'),
-                  child: const Text('View request'),
-                ),
-                const SizedBox(height: 8),
-                OutlinedButton(
-                  onPressed: () => context.go('/'),
-                  child: const Text('Back to home'),
-                ),
-              ],
-            ),
+        load: () async => (await api.get('/v1/purchase-requests/$id').catchError((_) => const {})) as Map,
+        skeleton: _body(context, null),
+        builder: (context, r, _) => _body(context, r),
       ),
     );
   }
+
+  /// [r] is null while it is loading.
+  Widget _body(BuildContext context, Map? r) => ListView(
+    padding: const EdgeInsets.all(24),
+    children: [
+      const Icon(Icons.check_circle, color: EcoColors.green, size: 80),
+      const SizedBox(height: 12),
+      const Text('Purchase request submitted', textAlign: TextAlign.center, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+      const SizedBox(height: 8),
+      Text('${r?['requestNo'] ?? ''}', textAlign: TextAlign.center, style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w900, color: EcoColors.blue)),
+      const SizedBox(height: 8),
+      const Text('The payment is verified with the bank before the order is approved.', textAlign: TextAlign.center, style: TextStyle(color: EcoColors.muted)),
+      const SizedBox(height: 24),
+      ElevatedButton(onPressed: () => context.pushReplacement('/requests/$id'), child: const Text('View request')),
+      const SizedBox(height: 8),
+      OutlinedButton(onPressed: () => context.go('/'), child: const Text('Back to home')),
+    ],
+  );
 }
 
 /// Request detail with payment and status timeline; correction when the payment was rejected.
@@ -726,15 +570,12 @@ class RequestDetailScreen extends ConsumerWidget {
     final api = ref.read(apiClientProvider);
     return Scaffold(
       appBar: AppBar(title: const Text('Request detail')),
-      body: Loader<Map<String, dynamic>>(
-        load:
-            () async => {
-              'r': await api.get('/v1/purchase-requests/$id'),
-              'h': await api.get('/v1/purchase-requests/$id/history'),
-            },
+      body: Loader<List<dynamic>>(
+        skeleton: ecoPage,
+        load: () => Future.wait([api.get('/v1/purchase-requests/$id'), api.get('/v1/purchase-requests/$id/history')]),
         builder: (context, d, reload) {
-          final r = (d['r'] as Map).cast<String, dynamic>();
-          final log = ((d['h'] as Map)['statusLog'] as List? ?? []).cast<Map>();
+          final r = (d[0] as Map).cast<String, dynamic>();
+          final log = ((d[1] as Map)['statusLog'] as List? ?? []).cast<Map>();
           final p = r['payment'] as Map?;
           final status = '${r['status']}';
           return ListView(
@@ -789,10 +630,7 @@ class RequestDetailScreen extends ConsumerWidget {
                 ),
                 const SizedBox(height: 8),
                 ElevatedButton.icon(
-                  onPressed: () async {
-                    await context.push('/requests/$id/correct');
-                    await reload();
-                  },
+                  onPressed: () => context.push('/requests/$id/correct'),
                   icon: const Icon(Icons.edit),
                   label: const Text('Correct & resubmit'),
                 ),

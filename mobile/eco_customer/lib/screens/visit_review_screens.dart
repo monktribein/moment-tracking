@@ -18,29 +18,19 @@ class VisitReviewsScreen extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(title: const Text('Visit reviews')),
       body: Loader<List<Map<String, dynamic>>>(
-        load: () async => (await api.page('/v1/visit-reviews')).items.cast<Map<String, dynamic>>(),
+        load: () async => (await api.page('/v1/visit-reviews', query: {'limit': 100})).items,
         isEmpty: (rows) => rows.isEmpty,
         empty: const EmptyView(icon: Icons.rate_review_outlined, text: 'No visits to review', hint: 'When a field agent visits you, the visit shows up here for your review.'),
-        builder: (context, rows, reload) {
+        builder: (context, rows, _) {
           final waiting = rows.where((r) => r['status'] != 'done').toList();
           final done = rows.where((r) => r['status'] == 'done').toList();
-          return RefreshIndicator(
-            onRefresh: reload,
-            child: ListView(padding: const EdgeInsets.all(14), children: [
-              _Explain(waiting: waiting.length),
-              if (waiting.isNotEmpty) ...[
-                const SectionTitle('Waiting for your review'),
-                for (final r in waiting) _VisitTile(row: r, onTap: () async {
-                  await context.push('/visit-reviews/${r['id']}');
-                  await reload();
-                }),
-              ],
-              if (done.isNotEmpty) ...[
-                const SectionTitle('Reviewed'),
-                for (final r in done) _VisitTile(row: r, onTap: () => context.push('/visit-reviews/${r['id']}')),
-              ],
-            ]),
-          );
+          return ListView(padding: const EdgeInsets.all(14), children: [
+            _Explain(waiting: waiting.length),
+            if (waiting.isNotEmpty) const SectionTitle('Waiting for your review'),
+            for (final r in waiting) _VisitTile(row: r, onTap: () => context.push('/visit-reviews/${r['id']}')),
+            if (done.isNotEmpty) const SectionTitle('Reviewed'),
+            for (final r in done) _VisitTile(row: r, onTap: () => context.push('/visit-reviews/${r['id']}')),
+          ]);
         },
       ),
     );
@@ -131,6 +121,7 @@ class VisitReviewScreen extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(title: const Text('Review the visit')),
       body: Loader<Map<String, dynamic>>(
+        skeleton: ecoPage,
         load: () async => ((await api.get('/v1/visit-reviews/$id')) as Map).cast<String, dynamic>(),
         builder: (context, row, reload) => ListView(padding: const EdgeInsets.all(14), children: [
           _VisitHeader(row: row),

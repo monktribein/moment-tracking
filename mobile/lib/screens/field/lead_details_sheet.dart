@@ -1,3 +1,4 @@
+import 'package:app_kit/app_kit.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
@@ -99,20 +100,7 @@ class LeadPhotoStrip extends StatelessWidget {
           InkWell(
             onTap: () =>
                 launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(8),
-              child: Image.network(
-                url,
-                width: 88,
-                height: 88,
-                fit: BoxFit.cover,
-                errorBuilder: (_, _, _) => const SizedBox(
-                  width: 88,
-                  height: 88,
-                  child: Icon(Icons.broken_image, color: AppColors.muted),
-                ),
-              ),
-            ),
+            child: NetPhoto(url, width: 88, height: 88, radius: 8),
           ),
       ],
     );

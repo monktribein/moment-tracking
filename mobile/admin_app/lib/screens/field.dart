@@ -150,6 +150,7 @@ class AgentScreen extends StatelessWidget {
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(title: Text(name)),
         body: Loader<(Json, List<Json>)>(
+          skeleton: const TilesSkeleton(),
           load: () async {
             final api = context.api;
             final attendance = api.getMap('$_a/attendance/agent/$id', query: {'limit': 31});
@@ -229,6 +230,17 @@ class AgentScreen extends StatelessWidget {
       );
 }
 
+/// All field staff: the server gives at most 100 a page.
+Future<List<Json>> fieldStaff(Api api) async {
+  final staff = <Json>[];
+  for (var page = 1; page <= 50; page++) {
+    final res = await api.list('$_a/users', query: {'page': page, 'limit': 100});
+    staff.addAll(res.items);
+    if (res.items.isEmpty || staff.length >= res.total) break;
+  }
+  return staff;
+}
+
 /// Today's attendance of all field staff.
 class FieldAttendanceScreen extends StatelessWidget {
   const FieldAttendanceScreen({super.key});
@@ -237,10 +249,13 @@ class FieldAttendanceScreen extends StatelessWidget {
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(title: const Text('Field attendance')),
         body: Loader<(List<Json>, Json)>(
+          skeleton: const TilesSkeleton(),
           load: () async {
             final api = context.api;
-            final staff = (await api.list('$_a/users', query: {'limit': 100})).items;
-            return (staff, await api.getMap('$_a/attendance/summary'));
+            final summary = api.getMap('$_a/attendance/summary');
+            // A failure is reported when it is awaited below, not while the staff still loads.
+            summary.ignore();
+            return (await fieldStaff(api), await summary);
           },
           builder: (context, data, _) {
             final (staff, summary) = data;
@@ -299,12 +314,10 @@ class _RegionsScreenState extends State<RegionsScreen> {
 
   Future<void> _remove(Json r) async {
     if (!await confirm(context, 'Remove region', '${r['district']}, ${r['state']}', ok: 'Remove', danger: true) || !mounted) return;
-    try {
-      await context.api.delete('$_a/regions', query: {'state': r['state'], 'district': r['district']});
-      await _loader.currentState?.reload();
-    } catch (e) {
-      if (mounted) toast(context, '$e', error: true);
-    }
+    await _loader.currentState?.optimistic(
+      (rows) => [for (final x in rows) if (x != r) x],
+      () => context.api.delete('$_a/regions', query: {'state': r['state'], 'district': r['district']}),
+    );
   }
 
   @override

@@ -9,71 +9,55 @@ import '../../util/location.dart';
 import '../../widgets/voice_field.dart';
 
 /// My visits: today, upcoming and done.
-class VisitsScreen extends ConsumerStatefulWidget {
+class VisitsScreen extends ConsumerWidget {
   const VisitsScreen({super.key});
 
   @override
-  ConsumerState<VisitsScreen> createState() => _VisitsScreenState();
-}
-
-class _VisitsScreenState extends ConsumerState<VisitsScreen> {
-  @override
-  Widget build(BuildContext context) {
-    final api = ref.read(apiClientProvider);
-    final today = todayIst();
+  Widget build(BuildContext context, WidgetRef ref) {
     return DefaultTabController(
       length: 3,
       child: Scaffold(
         appBar: AppBar(
           title: const Text('Field visits'),
-          bottom: const TabBar(labelColor: Colors.white, unselectedLabelColor: Colors.white70, indicatorColor: EcoColors.orange, tabs: [Tab(text: 'Today'), Tab(text: 'Upcoming'), Tab(text: 'Done')]),
+          bottom: TabBar(labelColor: Colors.white, unselectedLabelColor: Colors.white70, indicatorColor: EcoColors.orange, tabs: [fitTab('Today'), fitTab('Upcoming'), fitTab('Done')]),
         ),
         body: TabBarView(children: [
-          _VisitList(load: () => api.page('/v1/sales/visits', query: {'from': today, 'to': today, 'limit': 50, 'sort': 'visitDate', 'order': 'asc'})),
-          _VisitList(load: () => api.page('/v1/sales/visits', query: {'status': 'scheduled', 'limit': 50, 'sort': 'visitDate', 'order': 'asc'})),
-          _VisitList(load: () => api.page('/v1/sales/visits', query: {'to': today, 'limit': 50, 'sort': 'visitDate', 'order': 'desc'}), doneOnly: true),
+          _VisitList(() => {'from': todayIst(), 'to': todayIst(), 'order': 'asc'}, empty: 'No visits today'),
+          _VisitList(() => {'status': 'scheduled', 'order': 'asc'}, empty: 'No visits planned'),
+          _VisitList(() => {'to': todayIst(), 'order': 'desc'}, empty: 'No finished visits', doneOnly: true),
         ]),
       ),
     );
   }
 }
 
-class _VisitList extends StatelessWidget {
-  const _VisitList({required this.load, this.doneOnly = false});
+class _VisitList extends ConsumerWidget {
+  const _VisitList(this.query, {required this.empty, this.doneOnly = false});
 
-  final Future<Paged> Function() load;
+  /// Asked at every load: this page can stay open overnight, and then today is another day.
+  final Map<String, dynamic> Function() query;
+  final String empty;
   final bool doneOnly;
 
   @override
-  Widget build(BuildContext context) {
-    return Loader<Paged>(
-      load: load,
-      isEmpty: (p) => p.items.where(_keep).isEmpty,
-      empty: const EmptyView(text: 'No visits here', hint: 'Your manager assigns visits from the dashboard.', icon: Icons.location_off_outlined),
-      builder: (context, p, reload) => ListView(padding: const EdgeInsets.all(14), children: [
-        for (final v in p.items.where(_keep))
-          EcoCard(
-            onTap: () async {
-              await context.push('/visits/${v['id']}');
-              await reload();
-            },
-            child: Row(children: [
-              const CircleAvatar(backgroundColor: Color(0xFFE8F5EC), child: Icon(Icons.location_on, color: EcoColors.green)),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text('${v['distributorName']}', style: const TextStyle(fontWeight: FontWeight.w700)),
-                  Text('${inDate(v['visitDate'])} · ${v['purpose'] ?? 'Visit'}', style: const TextStyle(color: EcoColors.muted)),
-                ]),
-              ),
-              StatusChip('${v['status']}'),
-            ]),
-          ),
-      ]),
+  Widget build(BuildContext context, WidgetRef ref) {
+    return PagedList(
+      load: (page) => ref.read(apiClientProvider).page('/v1/sales/visits', query: {...query(), 'sort': 'visitDate', 'page': page, 'limit': 50}),
+      keep: doneOnly ? (v) => const {'report_submitted', 'completed'}.contains(v['status']) : null,
+      empty: EmptyView(text: empty, hint: 'Your manager assigns visits from the dashboard.', icon: Icons.location_off_outlined),
+      row: (context, v, _) => EcoCard(
+        onTap: () => context.push('/visits/${v['id']}'),
+        child: CardRow(
+          leading: const CircleAvatar(backgroundColor: Color(0xFFE8F5EC), child: Icon(Icons.location_on, color: EcoColors.green)),
+          lines: [
+            Text('${v['distributorName']}', style: const TextStyle(fontWeight: FontWeight.w700)),
+            Text('${inDate(v['visitDate'])} · ${v['purpose'] ?? 'Visit'}', style: const TextStyle(color: EcoColors.muted)),
+          ],
+          end: [StatusChip('${v['status']}')],
+        ),
+      ),
     );
   }
-
-  bool _keep(Map<String, dynamic> v) => !doneOnly || ['report_submitted', 'completed'].contains(v['status']);
 }
 
 /// Visit detail: GPS check-in (once, at the distributor) and the visit report.
@@ -139,15 +123,11 @@ class _VisitDetailScreenState extends ConsumerState<VisitDetailScreen> {
   }
 
   Future<void> _addNeed() async {
-    final api = ref.read(apiClientProvider);
-    final products = await api.page('/v1/products', query: {'limit': 100, 'sort': 'name', 'order': 'asc'});
-    if (!mounted) return;
-    final picked = await showModalBottomSheet<Map<String, dynamic>>(
-      context: context,
-      builder: (c) => ListView(children: [
-        const ListTile(title: Text('Product requirement', style: TextStyle(fontWeight: FontWeight.w700))),
-        for (final p in products.items) ListTile(title: Text('${p['name']}'), subtitle: Text('${p['model']} · ${p['sku']}'), onTap: () => Navigator.pop(c, p)),
-      ]),
+    final picked = await pickDeskRecord(
+      context,
+      DeskPick('/v1/products', query: const {'active': 'true', 'sort': 'name', 'order': 'asc'}, label: (p) => '${p['name']}', subtitle: (p) => [p['model'], p['sku']].whereType<Object>().join(' · ')),
+      'Product',
+      except: {for (final n in _needs) n.productId},
     );
     if (picked == null || !mounted) return;
     final qty = TextEditingController(text: '1');
@@ -159,7 +139,7 @@ class _VisitDetailScreenState extends ConsumerState<VisitDetailScreen> {
         actions: [FilledButton(onPressed: () => Navigator.pop(c, int.tryParse(qty.text)), child: const Text('Add'))],
       ),
     );
-    if (n != null && n > 0) setState(() => _needs.add((productId: picked['id'] as String, name: picked['name'] as String, qty: n)));
+    if (n != null && n > 0 && mounted) setState(() => _needs.add((productId: picked['id'] as String, name: picked['name'] as String, qty: n)));
   }
 
   @override
@@ -169,6 +149,7 @@ class _VisitDetailScreenState extends ConsumerState<VisitDetailScreen> {
       appBar: AppBar(title: const Text('Field visit')),
       body: Loader<Map<String, dynamic>>(
         key: _loader,
+        skeleton: ecoPage,
         load: () async => ((await api.get('/v1/sales/visits/${widget.id}')) as Map).cast<String, dynamic>(),
         builder: (context, v, reload) {
           final status = '${v['status']}';
@@ -251,7 +232,7 @@ class _VisitDetailScreenState extends ConsumerState<VisitDetailScreen> {
             if (status != 'cancelled')
               Padding(
                 padding: const EdgeInsets.only(top: 8),
-                child: OutlinedButton.icon(onPressed: () => context.push('/requests/new?distributor=${v['distributorId']}'), icon: const Icon(Icons.add_shopping_cart), label: const Text('Create purchase request')),
+                child: OutlinedButton.icon(onPressed: () => context.push('/requests/new', extra: {'id': v['distributorId'], 'firmName': v['distributorName']}), icon: const Icon(Icons.add_shopping_cart), label: const Text('Create purchase request')),
               ),
           ]);
         },

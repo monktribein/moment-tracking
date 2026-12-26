@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:app_kit/app_kit.dart';
 import 'package:flutter/material.dart';
 
 import '../../theme/app_theme.dart';
@@ -11,29 +12,29 @@ class LeadPhotoStrip extends StatelessWidget {
 
   final List<String> images;
 
-  static Widget? _picture(String src, {BoxFit fit = BoxFit.cover}) {
+  /// The width and height of a small picture in the row.
+  static const double _small = 92;
+
+  static Widget? _picture(String src, {bool large = false}) {
     if (src.startsWith('data:image/')) {
       final comma = src.indexOf(',');
       if (comma < 0) return null;
       try {
-        return Image.memory(
+        final picture = Image.memory(
           base64Decode(src.substring(comma + 1)),
-          fit: fit,
+          fit: large ? BoxFit.contain : BoxFit.cover,
           gaplessPlayback: true,
           errorBuilder: (_, _, _) => const _Broken(),
         );
+        return large ? InteractiveViewer(child: picture) : picture;
       } catch (_) {
         return null;
       }
     }
-    if (src.startsWith('http')) {
-      return Image.network(
-        src,
-        fit: fit,
-        errorBuilder: (_, _, _) => const _Broken(),
-      );
-    }
-    return null;
+    if (!src.startsWith('http')) return null;
+    return large
+        ? ZoomPhoto(src, color: AppColors.primary)
+        : NetPhoto(src, width: _small, height: _small);
   }
 
   @override
@@ -62,7 +63,7 @@ class LeadPhotoStrip extends StatelessWidget {
         ),
         const SizedBox(height: 8),
         SizedBox(
-          height: 92,
+          height: _small,
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
             itemCount: shown.length,
@@ -72,16 +73,14 @@ class LeadPhotoStrip extends StatelessWidget {
                 context: context,
                 builder: (ctx) => Dialog(
                   insetPadding: const EdgeInsets.all(16),
-                  child: InteractiveViewer(
-                    child: _picture(shown[i], fit: BoxFit.contain)!,
-                  ),
+                  child: _picture(shown[i], large: true),
                 ),
               ),
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(10),
                 child: SizedBox(
-                  width: 92,
-                  height: 92,
+                  width: _small,
+                  height: _small,
                   child: _picture(shown[i]),
                 ),
               ),

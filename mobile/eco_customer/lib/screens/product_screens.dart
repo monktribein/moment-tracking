@@ -14,153 +14,98 @@ const warrantyLabels = {
   'not_eligible': 'Not covered',
 };
 
+/// The tabs of "My products": warranty status, and what to say when there is none.
+const _productTabs = [
+  (label: 'All', status: null, empty: 'No products yet'),
+  (label: 'Under warranty', status: 'eligible', empty: 'No product under warranty'),
+  (label: 'Review pending', status: 'pending', empty: 'No warranty is being reviewed'),
+  (label: 'Not covered', status: 'not_eligible', empty: 'No product without warranty'),
+];
+
 /// My products with their warranty status (design: tabs and product cards).
 class MyProductsScreen extends ConsumerWidget {
   const MyProductsScreen({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final api = ref.read(apiClientProvider);
     return DefaultTabController(
-      length: 4,
+      length: _productTabs.length,
       child: Scaffold(
         appBar: AppBar(
           title: const Text('My products'),
-          bottom: const TabBar(
+          bottom: TabBar(
             isScrollable: true,
             labelColor: Colors.white,
             unselectedLabelColor: Colors.white70,
             indicatorColor: EcoColors.orange,
-            tabs: [
-              Tab(text: 'All'),
-              Tab(text: 'Under warranty'),
-              Tab(text: 'Review pending'),
-              Tab(text: 'Not covered'),
-            ],
+            tabs: [for (final t in _productTabs) Tab(text: t.label)],
           ),
         ),
         floatingActionButton: FloatingActionButton.extended(
+          heroTag: null,
           backgroundColor: EcoColors.orange,
           foregroundColor: Colors.white,
           onPressed: () => context.push('/products/new'),
           icon: const Icon(Icons.add),
           label: const Text('Register product'),
         ),
-        body: TabBarView(
-          children: [
-            for (final status in [null, 'eligible', 'pending', 'not_eligible'])
-              _ProductList(
-                load:
-                    () => api.page(
-                      '/v1/customer-products',
-                      query: {'limit': 100, 'warrantyStatus': status},
-                    ),
+        body: Loader<Paged>(
+          load: () => ref.read(apiClientProvider).page('/v1/customer-products', query: {'limit': 100}),
+          builder: (_, p, reload) => TabBarView(children: [
+            for (final t in _productTabs)
+              TabRows(
+                reload: reload,
+                empty: EmptyView(
+                  text: t.empty,
+                  hint: t.status == null ? 'Register your Eco Sor inverter or battery to raise service requests.' : null,
+                  icon: Icons.inventory_2_outlined,
+                ),
+                rows: [for (final x in p.items) if (t.status == null || x['warrantyStatus'] == t.status) _ProductCard(x)],
               ),
-          ],
+          ]),
         ),
       ),
     );
   }
 }
 
-class _ProductList extends StatelessWidget {
-  const _ProductList({required this.load});
+class _ProductCard extends StatelessWidget {
+  const _ProductCard(this.x);
 
-  final Future<Paged> Function() load;
+  final Map<String, dynamic> x;
 
   @override
-  Widget build(BuildContext context) {
-    return Loader<Paged>(
-      load: load,
-      isEmpty: (p) => p.items.isEmpty,
-      empty: const EmptyView(
-        text: 'No products here',
-        hint:
-            'Register your Eco Sor inverter or battery to raise service requests.',
-        icon: Icons.inventory_2_outlined,
-      ),
-      builder:
-          (context, p, reload) => ListView(
-            padding: const EdgeInsets.fromLTRB(14, 14, 14, 90),
-            children: [
-              for (final x in p.items)
-                EcoCard(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Container(
-                            width: 56,
-                            height: 56,
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFEAF0FF),
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            child: Icon(
-                              x['category'] == 'battery'
-                                  ? Icons.battery_charging_full
-                                  : Icons.electrical_services,
-                              color: EcoColors.blue,
-                              size: 30,
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  '${words(x['category'])} · ${x['model']}',
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.w800,
-                                    fontSize: 15,
-                                  ),
-                                ),
-                                Text(
-                                  'S/N: ${x['serialNo']}',
-                                  style: const TextStyle(
-                                    color: EcoColors.muted,
-                                  ),
-                                ),
-                                if (x['purchaseDate'] != null)
-                                  Text(
-                                    'Purchased: ${inDate(x['purchaseDate'])}',
-                                    style: const TextStyle(
-                                      color: EcoColors.muted,
-                                    ),
-                                  ),
-                                const SizedBox(height: 6),
-                                StatusChip(
-                                  '${x['warrantyStatus']}',
-                                  label:
-                                      warrantyLabels['${x['warrantyStatus']}'],
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      Align(
-                        alignment: Alignment.centerRight,
-                        child: TextButton.icon(
-                          onPressed:
-                              () => context.push(
-                                '/complaints/new?product=${x['id']}',
-                              ),
-                          icon: const Icon(Icons.build_outlined),
-                          label: const Text('Raise service request'),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-            ],
+  Widget build(BuildContext context) => EcoCard(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Container(
+              width: 56,
+              height: 56,
+              decoration: BoxDecoration(color: const Color(0xFFEAF0FF), borderRadius: BorderRadius.circular(12)),
+              child: Icon(x['category'] == 'battery' ? Icons.battery_charging_full : Icons.electrical_services, color: EcoColors.blue, size: 30),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('${words(x['category'])} · ${x['model']}', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+                Text('S/N: ${x['serialNo']}', style: const TextStyle(color: EcoColors.muted)),
+                if (x['purchaseDate'] != null) Text('Purchased: ${inDate(x['purchaseDate'])}', style: const TextStyle(color: EcoColors.muted)),
+                const SizedBox(height: 6),
+                StatusChip('${x['warrantyStatus']}', label: warrantyLabels['${x['warrantyStatus']}']),
+              ]),
+            ),
+          ]),
+          const SizedBox(height: 8),
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton.icon(
+              onPressed: () => context.push('/complaints/new?product=${x['id']}'),
+              icon: const Icon(Icons.build_outlined),
+              label: const Text('Raise service request'),
+            ),
           ),
-    );
-  }
+        ]),
+      );
 }
 
 /// Register a product: type, model, serial number (typed or scanned), purchase date, seller, proof.
@@ -297,6 +242,7 @@ class _RegisterProductScreenState extends ConsumerState<RegisterProductScreen> {
                 if (d != null) setState(() => _purchased = d);
               },
             ),
+            const SizedBox(height: 12),
             DropdownButtonFormField<String?>(
               initialValue: _distributorId,
               isExpanded: true,

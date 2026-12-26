@@ -1,5 +1,6 @@
-import 'dart:async';
+import 'dart:math';
 
+import 'package:app_kit/app_kit.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -10,6 +11,7 @@ import '../theme/eco_theme.dart';
 import '../util/device.dart';
 import '../util/format.dart';
 import '../widgets/eco_widgets.dart';
+import '../widgets/loading.dart';
 import 'desk_widgets.dart';
 
 /// Forms of the work desk: a list of [DeskField]s becomes a full-screen form.
@@ -174,8 +176,7 @@ class _DeskFormScreenState extends State<DeskFormScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _busy = false);
-      final offline = e is ApiException && e.offline;
-      showSnack(context, offline ? 'No internet. Your entry is kept: press the button again when you are online.' : '$e', error: true);
+      showSnack(context, saveProblem(e), error: true);
     }
   }
 
@@ -225,40 +226,27 @@ class _DeskFormScreenState extends State<DeskFormScreen> {
     );
   }
 
-  InputDecoration _decoration(DeskField f, {Widget? suffix}) => InputDecoration(
+  InputDecoration _decoration(DeskField f) => InputDecoration(
         labelText: f.required ? '${f.label} *' : f.label,
         helperText: f.help,
         helperMaxLines: 3,
         errorText: _errors[f.key],
         errorMaxLines: 2,
-        suffixIcon: suffix,
         counterText: '',
         alignLabelWithHint: true,
       );
 
-  Widget _tap(DeskField f, String? text, IconData icon, VoidCallback onTap) => InkWell(
-        borderRadius: BorderRadius.circular(12),
-        onTap: () {
-          FocusScope.of(context).unfocus();
-          onTap();
-        },
-        child: InputDecorator(
-          isEmpty: text == null,
-          decoration: _decoration(
-            f,
-            suffix: text != null && !f.required
-                ? IconButton(
-                    tooltip: 'Clear',
-                    icon: const Icon(Icons.close, size: 18),
-                    onPressed: () {
-                      _labels.remove(f.key);
-                      _set(f, null);
-                    },
-                  )
-                : Icon(icon, size: 20, color: EcoColors.muted),
-          ),
-          child: text == null ? null : Text(text, maxLines: 1, overflow: TextOverflow.ellipsis),
-        ),
+  Widget _tap(DeskField f, String? text, IconData icon, VoidCallback onTap) => TapField(
+        decoration: _decoration(f),
+        text: text,
+        icon: icon,
+        onTap: onTap,
+        onClear: f.required
+            ? null
+            : () {
+                _labels.remove(f.key);
+                _set(f, null);
+              },
       );
 
   Widget _heading(DeskField f) => Padding(
@@ -370,104 +358,139 @@ class _DeskFormScreenState extends State<DeskFormScreen> {
   }
 }
 
-/// A searchable bottom sheet to choose one record.
-Future<Json?> pickDeskRecord(BuildContext context, DeskPick source, String title) => showModalBottomSheet<Json>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      showDragHandle: true,
-      builder: (_) => _PickSheet(source: source, title: title),
-    );
+/// Looks like a text field, but is tapped to choose something.
+class TapField extends StatelessWidget {
+  const TapField({super.key, required this.decoration, required this.text, this.icon = Icons.expand_more, required this.onTap, this.onClear});
+
+  final InputDecoration decoration;
+
+  /// What was chosen, null for nothing yet.
+  final String? text;
+  final IconData icon;
+  final VoidCallback onTap;
+
+  /// Takes the choice back; null where something has to be chosen.
+  final VoidCallback? onClear;
+
+  @override
+  Widget build(BuildContext context) => InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: () {
+          FocusScope.of(context).unfocus();
+          onTap();
+        },
+        child: InputDecorator(
+          isEmpty: text == null,
+          decoration: decoration.copyWith(
+            suffixIcon: text != null && onClear != null
+                ? IconButton(tooltip: 'Clear', icon: const Icon(Icons.close, size: 18), onPressed: onClear)
+                : Icon(icon, size: 20, color: EcoColors.muted),
+          ),
+          child: text == null ? null : Text(text!, style: Theme.of(context).textTheme.bodyLarge, maxLines: 1, overflow: TextOverflow.ellipsis),
+        ),
+      );
+}
+
+/// A searchable bottom sheet to choose one record, but none of [except].
+Future<Json?> pickDeskRecord(BuildContext context, DeskPick source, String title, {Set<Object?> except = const {}}) =>
+    _showPicker(context, _PickSheet(source: source, title: title, except: except));
+
+/// The same to tick several: gives their names by their ids, or null when it was closed without "Done".
+Future<Map<String, String>?> pickDeskRecords(BuildContext context, DeskPick source, String title, {Map<String, String> chosen = const {}}) =>
+    _showPicker(context, _PickSheet(source: source, title: title, chosen: chosen));
+
+Future<T?> _showPicker<T>(BuildContext context, Widget sheet) =>
+    showModalBottomSheet<T>(context: context, isScrollControlled: true, useSafeArea: true, showDragHandle: true, builder: (_) => sheet);
 
 class _PickSheet extends ConsumerStatefulWidget {
-  const _PickSheet({required this.source, required this.title});
+  const _PickSheet({required this.source, required this.title, this.except = const {}, this.chosen});
 
   final DeskPick source;
   final String title;
+  final Set<Object?> except;
+
+  /// What is ticked at the start, when several can be chosen.
+  final Map<String, String>? chosen;
 
   @override
   ConsumerState<_PickSheet> createState() => _PickSheetState();
 }
 
 class _PickSheetState extends ConsumerState<_PickSheet> {
-  List<Json>? _rows;
-  Object? _error;
+  late final Map<String, String>? _ticked = widget.chosen == null ? null : {...widget.chosen!};
   String _search = '';
-  Timer? _debounce;
-  int _ticket = 0;
 
-  @override
-  void initState() {
-    super.initState();
-    _load();
-  }
-
-  @override
-  void dispose() {
-    _debounce?.cancel();
-    super.dispose();
-  }
-
-  Future<void> _load() async {
-    final mine = ++_ticket;
+  Future<Paged> _load(int page) {
     final s = widget.source;
-    try {
-      final page = await ref.read(apiClientProvider).page(s.path, query: {...s.query, if (s.paged) 'limit': 100, if (s.paged) 'search': _search});
-      if (mounted && mine == _ticket) {
-        setState(() {
-          _rows = page.items;
-          _error = null;
-        });
-      }
-    } catch (e) {
-      if (mounted && mine == _ticket) setState(() => _error = e);
-    }
+    return ref.read(apiClientProvider).page(s.path, query: {...s.query, if (s.paged) ...{'page': page, 'limit': 50, 'search': _search}});
   }
+
+  bool _offered(Json r) {
+    final s = widget.source;
+    if (widget.except.contains(r['id'])) return false;
+    // Lists that come whole are searched on the phone; the server searched the others.
+    return s.paged || '${s.label(r)} ${s.subtitle?.call(r) ?? ''}'.toLowerCase().contains(_search.toLowerCase());
+  }
+
+  Widget _row(Json r) {
+    final ticked = _ticked, id = '${r['id']}', label = widget.source.label(r), sub = widget.source.subtitle?.call(r) ?? '';
+    final picture = DeskAvatar(label, size: 40), title = Text(label, style: const TextStyle(fontWeight: FontWeight.w700)), subtitle = sub.isEmpty ? null : Text(sub);
+    if (ticked == null) return ListTile(leading: picture, title: title, subtitle: subtitle, onTap: () => Navigator.pop(context, r));
+    return CheckboxListTile(
+      secondary: picture,
+      title: title,
+      subtitle: subtitle,
+      value: ticked.containsKey(id),
+      onChanged: (on) => setState(() => on == true ? ticked[id] = label : ticked.remove(id)),
+    );
+  }
+
+  /// What is ticked, the latest first. It has its place from the start, so that the first tick does not move the
+  /// rows away from under the finger.
+  Widget _choice(Map<String, String> ticked) => SizedBox(
+        height: max(48, lineHeight(context, 14) + 20),
+        child: ticked.isEmpty
+            ? const Padding(padding: EdgeInsets.only(left: 18), child: Align(alignment: Alignment.centerLeft, child: Text('Nothing chosen yet', style: TextStyle(color: EcoColors.muted))))
+            : ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 13), children: [
+                for (final e in ticked.entries.toList().reversed)
+                  Padding(padding: const EdgeInsets.symmetric(horizontal: 3), child: Center(child: InputChip(label: Text(e.value), onDeleted: () => setState(() => ticked.remove(e.key))))),
+              ]),
+      );
 
   @override
   Widget build(BuildContext context) {
-    final s = widget.source;
-    final needle = _search.toLowerCase();
-    // Lists that come whole are searched on the phone; the server searched the others.
-    final rows = s.paged ? _rows : _rows?.where((r) => needle.isEmpty || '${s.label(r)} ${s.subtitle?.call(r) ?? ''}'.toLowerCase().contains(needle)).toList();
+    final s = widget.source, ticked = _ticked;
     return Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
       child: SizedBox(
         height: MediaQuery.sizeOf(context).height * 0.72,
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Padding(padding: const EdgeInsets.fromLTRB(18, 0, 18, 10), child: Text('Choose ${widget.title.toLowerCase()}', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800))),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(18, 0, 16, 10),
+            child: Row(children: [
+              Expanded(child: Text('Choose ${widget.title.toLowerCase()}', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800))),
+              if (ticked != null) FilledButton(onPressed: () => Navigator.pop(context, ticked), child: Text('Done (${ticked.length})')),
+            ]),
+          ),
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-            child: TextField(
+            child: SearchField(
+              wait: Duration(milliseconds: s.paged ? 400 : 200),
               decoration: const InputDecoration(hintText: 'Search', prefixIcon: Icon(Icons.search)),
-              onChanged: (v) {
-                setState(() => _search = v.trim());
-                if (!s.paged) return;
-                _debounce?.cancel();
-                _debounce = Timer(const Duration(milliseconds: 400), _load);
-              },
+              onSearch: (v) => setState(() => _search = v),
             ),
           ),
+          if (ticked != null) _choice(ticked),
           Expanded(
-            child: _error != null
-                ? SingleChildScrollView(child: ErrorView(error: _error!, onRetry: _load))
-                : rows == null
-                    ? const Center(child: CircularProgressIndicator())
-                    : rows.isEmpty
-                        ? const SingleChildScrollView(child: EmptyView(text: 'Nothing found', icon: Icons.search_off))
-                        : ListView.builder(
-                            itemCount: rows.length,
-                            itemBuilder: (_, i) {
-                              final label = s.label(rows[i]);
-                              final sub = s.subtitle?.call(rows[i]) ?? '';
-                              return ListTile(
-                                leading: DeskAvatar(label, size: 40),
-                                title: Text(label, style: const TextStyle(fontWeight: FontWeight.w700)),
-                                subtitle: sub.isEmpty ? null : Text(sub),
-                                onTap: () => Navigator.pop(context, rows[i]),
-                              );
-                            },
-                          ),
+            child: PagedList(
+              subject: s.paged ? _search : null,
+              load: _load,
+              keep: _offered,
+              row: (_, r, __) => _row(r),
+              padding: EdgeInsets.zero,
+              skeleton: const SkeletonList(rows: 9, gap: 2, padding: EdgeInsets.symmetric(horizontal: 4)),
+              empty: EmptyView(text: _search.isEmpty ? 'Nothing to choose from yet' : 'Nothing matches "$_search"', icon: Icons.search_off),
+            ),
           ),
         ]),
       ),

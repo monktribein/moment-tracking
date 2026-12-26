@@ -45,6 +45,8 @@ class PlanDay {
 
   int get calls => doctorIds.length + chemistIds.length + stockistIds.length;
 
+  PlanDay copy() => PlanDay(date: date, workType: workType, area: area, doctorIds: {...doctorIds}, chemistIds: {...chemistIds}, stockistIds: {...stockistIds}, jointEmployeeId: jointEmployeeId, notes: notes);
+
   Map<String, dynamic> toApi() => {
         'date': date,
         'workType': workType,
@@ -66,115 +68,92 @@ class TourPlanScreen extends ConsumerStatefulWidget {
 }
 
 class _TourPlanScreenState extends ConsumerState<TourPlanScreen> {
-  String _monthKey = _month(DateTime.now());
+  String _monthKey = todayIst().substring(0, 7);
+
+  /// The plan of this month: null while it is loading, and when that failed. What was planned for another month
+  /// must not be saved or sent as this one.
   Map<String, dynamic>? _plan;
-  final Map<String, PlanDay> _days = {};
-  List<Map<String, dynamic>> _doctors = [], _chemists = [], _stockists = [], _partners = [];
-  bool _loading = true, _busy = false, _dirty = false;
+  final _days = <String, PlanDay>{};
+
+  /// Names by id: of those in the plan, and of those chosen here.
+  final _names = <String, String>{};
+  bool _busy = false, _dirty = false;
   Object? _error;
+  int _ticket = 0;
 
   PharmaApi get _api => PharmaApi(ref.read(apiClientProvider));
-
-  EcoUser? get _user {
-    final a = ref.read(authControllerProvider);
-    return a is SignedIn ? a.user : null;
-  }
 
   @override
   void initState() {
     super.initState();
-    _loadLists();
     _load();
   }
 
-  Future<void> _loadLists() async {
-    try {
-      final u = _user;
-      final doctors = u?.hasModule(PharmaModule.doctors) ?? false ? (await _api.parties(PartyKind.doctor, limit: 100)).items : <Map<String, dynamic>>[];
-      final trade = u?.hasModule(PharmaModule.trade) ?? false;
-      final chemists = trade ? (await _api.parties(PartyKind.chemist, limit: 100)).items : <Map<String, dynamic>>[];
-      final stockists = trade ? (await _api.parties(PartyKind.stockist, limit: 100)).items : <Map<String, dynamic>>[];
-      final partners = await _api.jointPartners();
-      if (mounted) {
-        setState(() {
-          _doctors = doctors;
-          _chemists = chemists;
-          _stockists = stockists;
-          _partners = partners;
-        });
-      }
-    } catch (_) {
-      // Shown as empty pickers; the plan itself still loads.
-    }
-  }
-
   Future<void> _load() async {
+    final ticket = ++_ticket;
     setState(() {
-      _loading = true;
+      _plan = null;
+      _days.clear();
+      _dirty = false;
       _error = null;
     });
     try {
       final plan = await _api.myTourPlan(_monthKey);
-      _days
-        ..clear()
-        ..addEntries(((plan['days'] as List?) ?? []).map((e) => PlanDay.fromApi((e as Map).cast<String, dynamic>())).map((d) => MapEntry(d.date, d)));
-      _plan = plan;
-      _dirty = false;
+      if (mounted && ticket == _ticket) _show(plan);
     } catch (e) {
-      _error = e;
+      if (mounted && ticket == _ticket) setState(() => _error = e);
     }
-    if (mounted) setState(() => _loading = false);
   }
 
-  Future<bool> _save() async {
-    setState(() => _busy = true);
-    final days = _days.values.toList()..sort((a, b) => a.date.compareTo(b.date));
-    final ok = await runSubmit(context, () async {
-      _plan = await _api.saveTourPlan(_monthKey, [for (final d in days) d.toApi()]);
-    }, success: 'Tour plan saved');
-    if (mounted) {
-      setState(() {
-        _busy = false;
-        if (ok) _dirty = false;
+  void _show(Map<String, dynamic> plan) => setState(() {
+        _plan = plan;
+        _dirty = false;
+        _names.addAll(((plan['names'] as Map?) ?? const {}).cast<String, String>());
+        _days.clear();
+        for (final d in (plan['days'] as List?) ?? const []) {
+          final day = PlanDay.fromApi((d as Map).cast<String, dynamic>());
+          _days[day.date] = day;
+          if (d['jointEmployeeName'] != null) _names['${d['jointEmployeeId']}'] = '${d['jointEmployeeName']}';
+        }
       });
-    }
+
+  Future<bool> _send(Future<Map<String, dynamic>> Function() work, {required bool editable, required String success}) async {
+    setState(() => _busy = true);
+    // The answer does not say whether the plan can still be changed: a saved one can, a submitted one cannot.
+    final ok = await runSubmit(context, () async {
+      final plan = await work();
+      if (mounted) _show({...plan, 'editable': editable});
+    }, success: success);
+    if (mounted) setState(() => _busy = false);
     return ok;
+  }
+
+  Future<bool> _save() {
+    final days = _days.values.toList()..sort((a, b) => a.date.compareTo(b.date));
+    return _send(() => _api.saveTourPlan(_monthKey, [for (final d in days) d.toApi()]), editable: true, success: 'Tour plan saved');
   }
 
   Future<void> _submit() async {
     if (_dirty && !await _save()) return;
     final id = _plan?['id'] as String?;
     if (id == null || !mounted) return;
-    setState(() => _busy = true);
-    final ok = await runSubmit(context, () => _api.submitTourPlan(id), success: 'Sent to your manager for approval');
-    if (!mounted) return;
-    setState(() => _busy = false);
-    if (ok) await _load();
+    await _send(() => _api.submitTourPlan(id), editable: false, success: 'Sent to your manager for approval');
   }
 
-  String _name(String id) {
-    for (final r in [..._doctors, ..._chemists, ..._stockists, ..._partners]) {
-      if (r['id'] == id) return (r['name'] ?? r['firmName'] ?? '') as String;
-    }
-    return ((_plan?['names'] as Map?)?[id] as String?) ?? '—';
+  Future<void> _choose(String month) async {
+    if (_busy || month == _monthKey) return;
+    if (_dirty && !await confirmDialog(context, title: 'Leave without saving?', message: 'Your changes to this month are not saved yet.', confirm: 'Leave')) return;
+    if (!mounted) return;
+    _monthKey = month;
+    await _load();
   }
 
   Future<void> _editDay(String date) async {
     final current = _days[date];
     final result = await Navigator.of(context).push<Object>(MaterialPageRoute(
-      builder: (_) => _DayEditor(
-        day: current != null
-            ? PlanDay(date: date, workType: current.workType, area: current.area, doctorIds: {...current.doctorIds}, chemistIds: {...current.chemistIds}, stockistIds: {...current.stockistIds}, jointEmployeeId: current.jointEmployeeId, notes: current.notes)
-            : PlanDay(date: date),
-        canClear: current != null,
-        doctors: _doctors,
-        chemists: _chemists,
-        stockists: _stockists,
-        partners: _partners,
-        name: _name,
-      ),
+      builder: (_) => _DayEditor(day: current?.copy() ?? PlanDay(date: date), canClear: current != null, names: _names),
     ));
-    if (result == null) return;
+    if (result == null || !mounted) return;
     setState(() {
       if (result is PlanDay) {
         _days[date] = result;
@@ -185,19 +164,55 @@ class _TourPlanScreenState extends ConsumerState<TourPlanScreen> {
     });
   }
 
+  Widget _day(String date, Map<String, dynamic>? actual, bool editable) {
+    final d = _days[date];
+    return EcoCard(
+      onTap: editable && !_busy ? () => _editDay(date) : null,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      child: Row(children: [
+        SizedBox(
+          width: 44,
+          child: Column(children: [
+            Text(date.substring(8), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 17)),
+            Text(_weekday(date), style: const TextStyle(color: EcoColors.muted, fontSize: 11)),
+          ]),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: d == null
+              ? Text(editable ? 'Tap to plan' : 'Not planned', style: const TextStyle(color: EcoColors.muted))
+              : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('${words(d.workType)}${d.area.isNotEmpty ? ' · ${d.area}' : ''}', style: const TextStyle(fontWeight: FontWeight.w700)),
+                  if (d.calls > 0)
+                    Text(
+                      [if (d.doctorIds.isNotEmpty) '${d.doctorIds.length} doctors', if (d.chemistIds.isNotEmpty) '${d.chemistIds.length} chemists', if (d.stockistIds.isNotEmpty) '${d.stockistIds.length} stockists'].join(', '),
+                      style: const TextStyle(color: EcoColors.muted, fontSize: 12),
+                    ),
+                  if (d.jointEmployeeId != null) Text('With ${_names[d.jointEmployeeId] ?? '—'}', style: const TextStyle(color: EcoColors.muted, fontSize: 12)),
+                ]),
+        ),
+        if (actual != null && (actual['planned'] as num? ?? 0) > 0)
+          Text('${actual['met']}/${actual['planned']}', style: TextStyle(fontWeight: FontWeight.w800, color: actual['met'] == actual['planned'] ? EcoColors.green : EcoColors.amber)),
+        if (editable) const Icon(Icons.chevron_right),
+      ]),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final thisMonth = _month(DateTime.now());
-    final nextMonth = _month(DateTime(DateTime.now().year, DateTime.now().month + 1, 1));
+    final today = DateTime.parse(todayIst());
     final plan = _plan;
     final editable = plan?['editable'] == true;
     final status = (plan?['status'] as String?) ?? 'draft';
     final adherence = (plan?['adherence'] as Map?)?.cast<String, dynamic>();
     final byDate = {for (final a in ((adherence?['days'] as List?) ?? [])) (a as Map)['date'] as String: a.cast<String, dynamic>()};
+    final dates = _daysOf(_monthKey);
     return Scaffold(
       appBar: AppBar(title: const Text('Tour plan')),
-      bottomNavigationBar: editable
-          ? SafeArea(
+      // It stays while a month is loading, so that the page does not jump.
+      bottomNavigationBar: plan != null && !editable
+          ? null
+          : SafeArea(
               child: Padding(
                 padding: const EdgeInsets.all(10),
                 child: Row(children: [
@@ -206,34 +221,24 @@ class _TourPlanScreenState extends ConsumerState<TourPlanScreen> {
                   Expanded(child: FilledButton(onPressed: _busy || _days.isEmpty ? null : _submit, child: Text(_busy ? 'Please wait…' : 'Submit'))),
                 ]),
               ),
-            )
-          : null,
-      body: Column(children: [
+            ),
+      body: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(14, 10, 14, 0),
-          child: Row(children: [
-            for (final m in [thisMonth, nextMonth])
-              Padding(
-                padding: const EdgeInsets.only(right: 8),
-                child: ChoiceChip(
-                  label: Text(_monthLabel(m)),
-                  selected: _monthKey == m,
-                  onSelected: (_) async {
-                    if (_dirty && !await confirmDialog(context, title: 'Leave without saving?', message: 'Your changes to this month are not saved yet.', confirm: 'Leave')) return;
-                    setState(() => _monthKey = m);
-                    await _load();
-                  },
-                ),
-              ),
+          child: Wrap(spacing: 8, runSpacing: 4, children: [
+            for (final m in [_month(today), _month(DateTime(today.year, today.month + 1))]) ChoiceChip(label: Text(_monthLabel(m)), selected: _monthKey == m, onSelected: (_) => _choose(m)),
           ]),
         ),
-        if (plan != null)
+        if (_error == null)
           Padding(
             padding: const EdgeInsets.fromLTRB(14, 8, 14, 0),
             child: Row(children: [
-              StatusChip(status, label: status == 'submitted' ? 'Waiting for approval' : (status == 'rejected' ? 'Returned' : null)),
+              if (plan == null)
+                Skeleton(child: SkeletonBox(width: 58, height: 8 + lineHeight(context, 12), radius: 20))
+              else
+                StatusChip(status, label: status == 'submitted' ? 'Waiting for approval' : (status == 'rejected' ? 'Returned' : null)),
               const SizedBox(width: 8),
-              if (plan['reviewNote'] != null) Expanded(child: Text('“${plan['reviewNote']}”', style: const TextStyle(color: EcoColors.muted), overflow: TextOverflow.ellipsis)),
+              if (plan?['reviewNote'] != null) Expanded(child: Text('“${plan!['reviewNote']}”', style: const TextStyle(color: EcoColors.muted), overflow: TextOverflow.ellipsis)),
             ]),
           ),
         if (adherence != null && adherence['planned'] != null)
@@ -245,50 +250,11 @@ class _TourPlanScreenState extends ConsumerState<TourPlanScreen> {
             ),
           ),
         Expanded(
-          child: _loading
-              ? const Center(child: CircularProgressIndicator())
-              : _error != null
-                  ? ErrorView(error: _error!, onRetry: _load)
-                  : ListView(
-                      padding: const EdgeInsets.all(10),
-                      children: [
-                        for (final date in _daysOf(_monthKey))
-                          Builder(builder: (context) {
-                            final d = _days[date];
-                            final a = byDate[date];
-                            return EcoCard(
-                              onTap: editable ? () => _editDay(date) : null,
-                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                              child: Row(children: [
-                                SizedBox(
-                                  width: 44,
-                                  child: Column(children: [
-                                    Text(date.substring(8), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 17)),
-                                    Text(_weekday(date), style: const TextStyle(color: EcoColors.muted, fontSize: 11)),
-                                  ]),
-                                ),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: d == null
-                                      ? Text(editable ? 'Tap to plan' : 'Not planned', style: const TextStyle(color: EcoColors.muted))
-                                      : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                                          Text('${words(d.workType)}${d.area.isNotEmpty ? ' · ${d.area}' : ''}', style: const TextStyle(fontWeight: FontWeight.w700)),
-                                          if (d.calls > 0)
-                                            Text(
-                                              [if (d.doctorIds.isNotEmpty) '${d.doctorIds.length} doctors', if (d.chemistIds.isNotEmpty) '${d.chemistIds.length} chemists', if (d.stockistIds.isNotEmpty) '${d.stockistIds.length} stockists'].join(', '),
-                                              style: const TextStyle(color: EcoColors.muted, fontSize: 12),
-                                            ),
-                                          if (d.jointEmployeeId != null) Text('With ${_name(d.jointEmployeeId!)}', style: const TextStyle(color: EcoColors.muted, fontSize: 12)),
-                                        ]),
-                                ),
-                                if (a != null && (a['planned'] as num? ?? 0) > 0)
-                                  Text('${a['met']}/${a['planned']}', style: TextStyle(fontWeight: FontWeight.w800, color: a['met'] == a['planned'] ? EcoColors.green : EcoColors.amber)),
-                                if (editable) const Icon(Icons.chevron_right),
-                              ]),
-                            );
-                          }),
-                      ],
-                    ),
+          child: _error != null
+              ? InTheMiddle(ErrorView(error: _error!, onRetry: _load))
+              : plan == null
+                  ? const SkeletonList(rows: 9, lines: 1, picture: false, radius: 16, gap: 12, padding: EdgeInsets.fromLTRB(14, 16, 14, 0))
+                  : ListView.builder(padding: const EdgeInsets.fromLTRB(14, 10, 14, 10), itemCount: dates.length, itemBuilder: (_, i) => _day(dates[i], byDate[dates[i]], editable)),
         ),
       ]),
     );
@@ -298,12 +264,13 @@ class _TourPlanScreenState extends ConsumerState<TourPlanScreen> {
 /// Edits one day: work type, area, the doctors, chemists and stockists to call on, joint working.
 /// Pops a [PlanDay], or the string 'clear' to remove the day.
 class _DayEditor extends StatefulWidget {
-  const _DayEditor({required this.day, required this.canClear, required this.doctors, required this.chemists, required this.stockists, required this.partners, required this.name});
+  const _DayEditor({required this.day, required this.canClear, required this.names});
 
   final PlanDay day;
   final bool canClear;
-  final List<Map<String, dynamic>> doctors, chemists, stockists, partners;
-  final String Function(String id) name;
+
+  /// Names by id. Those of what is chosen here are added.
+  final Map<String, String> names;
 
   @override
   State<_DayEditor> createState() => _DayEditorState();
@@ -321,25 +288,23 @@ class _DayEditorState extends State<_DayEditor> {
     super.dispose();
   }
 
-  Widget _picker(String title, PartyKind kind, List<Map<String, dynamic>> rows, Set<String> ids) {
+  Widget _picker(PartyKind kind, Set<String> ids) {
     return EcoCard(
       onTap: () async {
-        final picked = await pickMany(context, title: title, rows: rows, label: kind.nameOf, subtitle: kind.subtitleOf, selected: ids);
-        if (picked != null) {
-          setState(() {
-            ids
-              ..clear()
-              ..addAll(picked);
-          });
-        }
+        final picked = await pickDeskRecords(context, PharmaApi.pick(kind), kind.plural, chosen: {for (final id in ids) id: widget.names[id] ?? '—'});
+        if (picked == null || !mounted) return;
+        widget.names.addAll(picked);
+        setState(() => ids
+          ..clear()
+          ..addAll(picked.keys));
       },
       child: Row(children: [
         Icon(kind.icon, color: kind.color),
         const SizedBox(width: 10),
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('$title (${ids.length})', style: const TextStyle(fontWeight: FontWeight.w700)),
-            Text(ids.isEmpty ? 'Tap to choose' : ids.map(widget.name).join(', '), style: const TextStyle(color: EcoColors.muted, fontSize: 12), maxLines: 2, overflow: TextOverflow.ellipsis),
+            Text('${kind.plural} (${ids.length})', style: const TextStyle(fontWeight: FontWeight.w700)),
+            Text(ids.isEmpty ? 'Tap to choose' : ids.map((id) => widget.names[id] ?? '—').join(', '), style: const TextStyle(color: EcoColors.muted, fontSize: 12), maxLines: 2, overflow: TextOverflow.ellipsis),
           ]),
         ),
         const Icon(Icons.chevron_right),
@@ -347,12 +312,20 @@ class _DayEditorState extends State<_DayEditor> {
     );
   }
 
+  Future<void> _pickPartner() async {
+    final partner = await pickDeskRecord(context, PharmaApi.partners, 'Who comes along');
+    if (partner == null || !mounted) return;
+    widget.names[partner['id'] as String] = '${partner['name']}';
+    setState(() => _d.jointEmployeeId = partner['id'] as String);
+  }
+
   @override
   Widget build(BuildContext context) {
+    final me = context.ecoUser;
     return Scaffold(
       appBar: AppBar(
         title: Text('${_weekday(_d.date)} ${inDate(_d.date)}'),
-        actions: [if (widget.canClear) TextButton(onPressed: () => Navigator.pop(context, 'clear'), child: const Text('Clear day'))],
+        actions: [if (widget.canClear) TextButton(style: TextButton.styleFrom(foregroundColor: Colors.white), onPressed: () => Navigator.pop(context, 'clear'), child: const Text('Clear day'))],
       ),
       body: ListView(padding: const EdgeInsets.all(14), children: [
         DropdownButtonFormField<String>(
@@ -364,19 +337,14 @@ class _DayEditorState extends State<_DayEditor> {
         const SizedBox(height: 10),
         TextField(controller: _area, maxLength: 200, decoration: const InputDecoration(labelText: 'Area', hintText: 'e.g. Saket, South Delhi')),
         if (_d.workType == 'field') ...[
-          if (widget.doctors.isNotEmpty) _picker('Doctors', PartyKind.doctor, widget.doctors, _d.doctorIds),
-          if (widget.chemists.isNotEmpty) _picker('Chemists', PartyKind.chemist, widget.chemists, _d.chemistIds),
-          if (widget.stockists.isNotEmpty) _picker('Stockists', PartyKind.stockist, widget.stockists, _d.stockistIds),
+          for (final (kind, ids) in [(PartyKind.doctor, _d.doctorIds), (PartyKind.chemist, _d.chemistIds), (PartyKind.stockist, _d.stockistIds)])
+            if (me.hasModule(kind.module) && me.can('${kind.permission}.view')) _picker(kind, ids),
           const SizedBox(height: 10),
-          DropdownButtonFormField<String?>(
-            value: widget.partners.any((p) => p['id'] == _d.jointEmployeeId) ? _d.jointEmployeeId : null,
-            isExpanded: true,
+          TapField(
             decoration: const InputDecoration(labelText: 'Joint working with'),
-            items: [
-              const DropdownMenuItem<String?>(value: null, child: Text('Nobody')),
-              for (final p in widget.partners) DropdownMenuItem<String?>(value: p['id'] as String, child: Text('${p['name']}${p['role'] != null ? ' (${'${p['role']}'.toUpperCase()})' : ''}')),
-            ],
-            onChanged: (v) => setState(() => _d.jointEmployeeId = v),
+            text: _d.jointEmployeeId == null ? null : widget.names[_d.jointEmployeeId] ?? '—',
+            onTap: _pickPartner,
+            onClear: () => setState(() => _d.jointEmployeeId = null),
           ),
         ],
         const SizedBox(height: 10),
@@ -412,7 +380,8 @@ class TourPlanReviewScreen extends ConsumerWidget {
       appBar: AppBar(title: const Text('Tour plan')),
       body: Loader<Map<String, dynamic>>(
         load: () => api.tourPlan(id),
-        builder: (context, p, reload) {
+        skeleton: ecoPage,
+        builder: (context, p, _) {
           final names = ((p['names'] as Map?) ?? {}).cast<String, dynamic>();
           String name(Object? i) => (names['$i'] as String?) ?? '—';
           final days = ((p['days'] as List?) ?? []).map((e) => (e as Map).cast<String, dynamic>()).toList();
@@ -442,30 +411,7 @@ class TourPlanReviewScreen extends ConsumerWidget {
                   if (d['jointEmployeeName'] != null) Text('Joint working with ${d['jointEmployeeName']}', style: const TextStyle(color: EcoColors.muted, fontSize: 12)),
                 ]),
               ),
-            if (waiting) ...[
-              const SizedBox(height: 10),
-              Row(children: [
-                Expanded(
-                  child: OutlinedButton(
-                    onPressed: () async {
-                      final note = await askNote(context, title: 'Return this plan', label: 'What needs changing', confirm: 'Return');
-                      if (note == null || !context.mounted) return;
-                      if (await runSubmit(context, () => api.rejectTourPlan(id, note), success: 'Plan returned') && context.mounted) Navigator.pop(context, true);
-                    },
-                    child: const Text('Return'),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: FilledButton(
-                    onPressed: () async {
-                      if (await runSubmit(context, () => api.approveTourPlan(id), success: 'Plan approved') && context.mounted) Navigator.pop(context, true);
-                    },
-                    child: const Text('Approve'),
-                  ),
-                ),
-              ]),
-            ],
+            if (waiting) ReviewButtons(what: 'plan', approve: () => api.approveTourPlan(id), reject: (note) => api.rejectTourPlan(id, note)),
           ]);
         },
       ),

@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'dart:convert';
 
+import 'package:app_kit/app_kit.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
@@ -13,13 +15,21 @@ typedef Json = Map<String, dynamic>;
 const apiUrl = String.fromEnvironment('API_URL', defaultValue: 'https://moment-tracking.onrender.com/api');
 
 class ApiException implements Exception {
-  const ApiException(this.message, [this.status = 0]);
+  const ApiException(this.message, [this.status = 0, this.code]);
 
   final String message;
   final int status;
 
+  /// The server's own word for the problem, when it has one.
+  final String? code;
+
   @override
   String toString() => message;
+}
+
+/// The connection broke off or was never there.
+class _Unreachable extends ApiException {
+  const _Unreachable() : super('Could not reach the server. Check your internet and try again.');
 }
 
 /// Where the sign-in token is kept (the Android Keystore; a fake in tests).
@@ -59,41 +69,59 @@ class SecureNumberBook implements NumberBook {
 class Api {
   Api({this.baseUrl = apiUrl, http.Client? client}) : _client = client ?? http.Client();
 
+  /// The free server sleeps when idle and may need most of a minute to wake.
+  static const timeout = Duration(seconds: 70);
+
   final String baseUrl;
   final http.Client _client;
   String? token;
   void Function(String reason)? onUnauthorized;
+  final _saves = SaveOnce();
 
-  Future<dynamic> get(String path, [Map<String, String>? query]) => _send('GET', path, query: query);
-  Future<dynamic> post(String path, [Json? body, Map<String, String>? headers]) => _send('POST', path, body: body, headers: headers);
-  Future<dynamic> patch(String path, Json body) => _send('PATCH', path, body: body);
+  /// No answer, or the server broke off: the save may have been done or not.
+  static bool _unsure(Object e) => e is ApiException && (e.status == 0 || e.status >= 500 || e.code == 'SAVE_IN_PROGRESS');
+
+  /// A weak moment of the connection, or the server was just restarting: worth a second try.
+  static bool _passing(Object e) => e is _Unreachable || (e is ApiException && (e.status == 502 || e.status == 503));
+
+  Future<dynamic> get(String path, [Map<String, String>? query]) => readTwice(() => _finish(http.Request('GET', Uri.parse('$baseUrl$path').replace(queryParameters: query))), dropped: _passing);
+  Future<dynamic> post(String path, [Json? body, Map<String, String>? headers]) => _write('POST', path, body, headers);
+  Future<dynamic> patch(String path, Json body) => _write('PATCH', path, body);
 
   /// A form with one photo.
-  Future<dynamic> upload(String path, Map<String, String> fields, List<int> bytes, String name) {
-    final request = http.MultipartRequest('POST', Uri.parse('$baseUrl$path'))
-      ..fields.addAll(fields)
-      ..files.add(http.MultipartFile.fromBytes('file', bytes, filename: name, contentType: MediaType('image', name.toLowerCase().endsWith('.png') ? 'png' : 'jpeg')));
-    return _finish(request);
+  Future<dynamic> upload(String path, Map<String, String> fields, List<int> bytes, String name) => _save('POST $path $fields $name ${Object.hashAll(bytes)}', (key) => _finish(http.MultipartRequest('POST', Uri.parse('$baseUrl$path'))
+    ..headers.addAll(key)
+    ..fields.addAll(fields)
+    ..files.add(http.MultipartFile.fromBytes('file', bytes, filename: name, contentType: MediaType('image', name.toLowerCase().endsWith('.png') ? 'png' : 'jpeg')))));
+
+  Future<dynamic> _write(String method, String path, Json? body, [Map<String, String>? headers]) {
+    final text = body == null ? null : jsonEncode(body);
+    return _save('$method $path $text', given: headers, (key) {
+      final request = http.Request(method, Uri.parse('$baseUrl$path'))..headers.addAll(key);
+      if (text != null) {
+        request.headers['Content-Type'] = 'application/json';
+        request.body = text;
+      }
+      return _finish(request);
+    });
   }
 
-  Future<dynamic> _send(String method, String path, {Map<String, String>? query, Json? body, Map<String, String>? headers}) {
-    final request = http.Request(method, Uri.parse('$baseUrl$path').replace(queryParameters: query));
-    if (body != null) {
-      request.headers['Content-Type'] = 'application/json';
-      request.body = jsonEncode(body);
-    }
-    if (headers != null) request.headers.addAll(headers);
-    return _finish(request);
+  /// A save of the signed-in person: done once, even when it is tapped twice or sent again after its answer was lost.
+  /// [what] is its content as text. A caller that has its own key ([given]) keeps it.
+  Future<dynamic> _save(String what, Future<dynamic> Function(Map<String, String> headers) send, {Map<String, String>? given}) {
+    if (token == null || given != null) return send({...?given});
+    return _saves.run<dynamic>('$token $what', (key) => send({'Idempotency-Key': key}), unsure: _unsure);
   }
 
   Future<dynamic> _finish(http.BaseRequest request) async {
     if (token != null) request.headers['Authorization'] = 'Bearer $token';
     final http.Response response;
     try {
-      // The server may be asleep and need most of a minute to wake.
-      response = await http.Response.fromStream(await _client.send(request).timeout(const Duration(seconds: 70)));
+      response = await _client.send(request).then(http.Response.fromStream).timeout(timeout);
+    } on TimeoutException {
+      throw const ApiException('The server is taking too long. It may be waking up: try again in a minute.');
     } catch (_) {
-      throw const ApiException('Could not reach the server. Check your internet and try again.');
+      throw const _Unreachable();
     }
     dynamic decoded;
     try {
@@ -105,7 +133,7 @@ class Api {
     final raw = decoded is Map ? decoded['message'] : null;
     final message = raw is List ? raw.join('\n') : '${raw ?? 'Something went wrong (${response.statusCode})'}';
     if (response.statusCode == 401 && token != null) onUnauthorized?.call(message);
-    throw ApiException(message, response.statusCode);
+    throw ApiException(message, response.statusCode, decoded is Map ? decoded['code']?.toString() : null);
   }
 }
 
@@ -277,8 +305,8 @@ enum PayState {
   final String hint;
 }
 
-/// The money side of one order, read from its full record. Null: nothing is
-/// owed (a draft, or a rejected or cancelled order without a payment).
+/// The money side of one order. Null: nothing is owed (a draft, or a rejected
+/// or cancelled order without a payment).
 class Bill {
   const Bill(this.order, this.state, this.payment);
 
@@ -308,8 +336,11 @@ class OrderStore extends ChangeNotifier with ProductList {
   /// Set at sign-in: the server lets this login place and change orders.
   bool mayOrder = false;
 
-  /// Payments are read order by order, so only the newest ones are checked.
+  /// An older server's list has no payments and deliveries. They are read order by order then, for the newest ones only.
   static const billLimit = 40;
+
+  /// The list says how each order was paid and where it is.
+  bool _complete = false;
 
   List<Json> orders = [];
   bool loading = false;
@@ -318,9 +349,14 @@ class OrderStore extends ChangeNotifier with ProductList {
 
   List<Bill> bills = [];
   bool billsLoading = false;
+  bool billsLoaded = false;
   String? billsError;
   bool _billsWanted = false;
-  /// The list has no delivery: it is read from the full record of each order that may have been sent.
+
+  /// Only the payments of the newest orders were read.
+  bool billsPartial = false;
+
+  /// From an older server: deliveries read from the full record of each order that may have been sent.
   /// Kept over a refresh, so a delivered order is read only once.
   final _shipments = <String, Json>{};
   bool deliveriesLoading = false;
@@ -363,7 +399,8 @@ class OrderStore extends ChangeNotifier with ProductList {
       }
       if (generation != _generation) return;
       _records.clear();
-      orders = [for (final o in all) _withShipment(o)];
+      _complete = all.every((o) => o.containsKey('payment') && o.containsKey('shipment'));
+      orders = _complete ? all : [for (final o in all) _withShipment(o)];
       loaded = true;
     } on ApiException catch (e) {
       if (generation != _generation) return;
@@ -394,6 +431,12 @@ class OrderStore extends ChangeNotifier with ProductList {
 
   /// Finds out which of the approved and sent orders were delivered.
   Future<void> loadDeliveries() async {
+    if (_complete) {
+      deliveriesLoaded = true;
+      deliveriesPartial = false;
+      deliveriesError = null;
+      return notifyListeners();
+    }
     final generation = _generation;
     final open = [
       for (final o in orders)
@@ -424,8 +467,17 @@ class OrderStore extends ChangeNotifier with ProductList {
   Future<void> loadBills() async {
     _billsWanted = true;
     if (!loaded) return;
+    if (_complete) {
+      bills = [for (final o in orders) ?Bill.of(o)];
+      billsLoading = false;
+      billsLoaded = true;
+      billsPartial = false;
+      billsError = null;
+      return notifyListeners();
+    }
     final generation = _generation;
     billsLoading = true;
+    billsPartial = orders.length > billLimit;
     billsError = null;
     notifyListeners();
     try {
@@ -441,6 +493,7 @@ class OrderStore extends ChangeNotifier with ProductList {
         if (generation != _generation) return;
       }
       bills = found;
+      billsLoaded = true;
     } on ApiException catch (e) {
       if (generation != _generation) return;
       _records.clear();

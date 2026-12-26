@@ -1,3 +1,4 @@
+import 'package:app_kit/app_kit.dart';
 import 'package:flutter/material.dart';
 
 import '../core/api.dart';
@@ -249,7 +250,7 @@ class _RoleScreenState extends State<RoleScreen> {
           if (admin)
             const EmptyState('The admin role always has every permission', icon: Icons.verified_user_outlined)
           else ...[
-            TextField(decoration: const InputDecoration(hintText: 'Find a permission', prefixIcon: Icon(Icons.search), isDense: true), onChanged: (v) => setState(() => _search = v.trim())),
+            SearchField(decoration: const InputDecoration(hintText: 'Find a permission', prefixIcon: Icon(Icons.search), isDense: true), onSearch: (text) => setState(() => _search = text)),
             if (shown.isEmpty) const EmptyState('No permission matches', icon: Icons.search_off),
             for (final g in shown.entries) ...[
               SectionHeader(

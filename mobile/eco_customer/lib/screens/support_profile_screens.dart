@@ -49,6 +49,7 @@ class ProfileScreen extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(title: const Text('Profile')),
       body: Loader<Map<String, dynamic>>(
+        skeleton: ecoPage,
         load: () async => ((await api.get('/v1/customers/me')) as Map).cast<String, dynamic>(),
         builder: (context, me, reload) => ListView(padding: const EdgeInsets.all(14), children: [
           EcoCard(

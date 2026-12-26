@@ -29,7 +29,7 @@ class AttendanceScreen extends ConsumerStatefulWidget {
 }
 
 class _AttendanceScreenState extends ConsumerState<AttendanceScreen> {
-  final _loader = GlobalKey<LoaderState<Map<String, dynamic>>>();
+  final _days = GlobalKey<PagedListState>();
   bool _busy = false;
 
   Future<void> _mark(bool checkIn) async {
@@ -57,32 +57,37 @@ class _AttendanceScreenState extends ConsumerState<AttendanceScreen> {
     // Checked in: start recording. Check-out failed: still on duty, so keep recording.
     if (checkIn == ok) await tracker.startShift();
     if (mounted) setState(() => _busy = false);
-    await _loader.currentState?.reload();
+    await _days.currentState?.reload();
+  }
+
+  /// One page of the history. The first one brings today along.
+  Future<Paged> _load(int page) async {
+    final api = ref.read(apiClientProvider);
+    final days = api.page('/v1/attendance/history', query: {'limit': 30, 'page': page});
+    if (page > 1) return days;
+    unawaited(ref.read(routeTrackerProvider).refresh());
+    final today = api.get('/v1/attendance/today');
+    await Future.wait([days, today]);
+    return (await days).withItems((await days).items, extra: {'today': await today});
   }
 
   @override
   Widget build(BuildContext context) {
-    final api = ref.read(apiClientProvider);
     final tracker = ref.read(routeTrackerProvider);
     return Scaffold(
       appBar: AppBar(title: const Text('Attendance')),
-      body: Loader<Map<String, dynamic>>(
-        key: _loader,
-        load: () async {
-          unawaited(tracker.refresh());
-          return {
-            'today': await api.get('/v1/attendance/today'),
-            'history': await api.page('/v1/attendance/history', query: {'limit': 30}),
-          };
-        },
-        builder: (context, d, reload) {
-          final today = d['today'] as Map?;
-          final history = (d['history'] as Paged).items;
+      body: PagedList(
+        key: _days,
+        load: _load,
+        skeleton: const EcoBoard(tiles: 0, panels: 1, rows: 5),
+        empty: const EmptyView(text: 'No attendance yet', hint: 'Your days show here once you check in.', icon: Icons.event_available_outlined),
+        header: (all) {
+          final today = all.extra['today'] as Map?;
           final checkedIn = today?['checkedIn'] == true;
           final checkedOut = today?['checkedOut'] == true;
           final start = DateTime.tryParse('${today?['checkInTime'] ?? ''}');
           final minutes = checkedOut ? (today?['totalWorkingMinutes'] as num?) : (start == null ? null : DateTime.now().difference(start.toLocal()).inMinutes);
-          return ListView(padding: const EdgeInsets.all(14), children: [
+          return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             EcoCard(
               color: checkedIn ? const Color(0xFFEFFAF3) : null,
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -121,24 +126,23 @@ class _AttendanceScreenState extends ConsumerState<AttendanceScreen> {
             ),
             if (checkedIn) _RouteCard(tracker: tracker, onDuty: !checkedOut, savedKm: today?['distanceKm']),
             const SectionTitle('History'),
-            if (history.isEmpty) const EmptyView(text: 'No attendance yet'),
-            for (final a in history)
-              EcoCard(
-                child: Row(children: [
-                  Expanded(
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text(inDate(a['date']), style: const TextStyle(fontWeight: FontWeight.w700)),
-                      Text('In ${inTime(a['checkInTime'])} · Out ${a['checkOutTime'] == null ? '—' : inTime(a['checkOutTime'])}', style: const TextStyle(color: EcoColors.muted)),
-                      if (a['distanceKm'] is num) Text('Route ${_km(a['distanceKm'])}', style: const TextStyle(color: EcoColors.muted, fontSize: 12)),
-                    ]),
-                  ),
-                  Text(a['totalWorkingMinutes'] == null ? '' : hoursText(a['totalWorkingMinutes'] as num), style: const TextStyle(fontWeight: FontWeight.w600)),
-                  const SizedBox(width: 8),
-                  StatusChip('${a['status']}'),
-                ]),
-              ),
           ]);
         },
+        row: (_, a, __) => EcoCard(
+          child: CardRow(
+            lines: [
+              Text(inDate(a['date']), style: const TextStyle(fontWeight: FontWeight.w700)),
+              Text('In ${inTime(a['checkInTime'])} · Out ${a['checkOutTime'] == null ? '—' : inTime(a['checkOutTime'])}', style: const TextStyle(color: EcoColors.muted)),
+              if (a['distanceKm'] is num) Text('Route ${_km(a['distanceKm'])}', style: const TextStyle(color: EcoColors.muted, fontSize: 12)),
+            ],
+            end: [
+              Row(mainAxisSize: MainAxisSize.min, children: [
+                if (a['totalWorkingMinutes'] is num) Padding(padding: const EdgeInsets.only(right: 8), child: Text(hoursText(a['totalWorkingMinutes'] as num), style: const TextStyle(fontWeight: FontWeight.w600))),
+                StatusChip('${a['status']}'),
+              ]),
+            ],
+          ),
+        ),
       ),
     );
   }

@@ -43,6 +43,7 @@ class EcoPharmaApp extends ConsumerWidget {
       debugShowCheckedModeBanner: false,
       scaffoldMessengerKey: ecoMessengerKey,
       theme: ecoTheme(),
+      builder: (_, child) => CentredApp(child: child!),
       routerConfig: ref.watch(routerProvider),
     );
   }

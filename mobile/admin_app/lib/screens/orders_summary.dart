@@ -25,6 +25,7 @@ class OrdersSummaryScreen extends StatelessWidget {
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(title: const Text('Orders summary')),
         body: Loader<Json>(
+          skeleton: const TilesSkeleton(tiles: 4),
           load: () => context.api.getMap('/v1/dashboard/orders'),
           builder: (context, d, reload) {
             final status = _map(d['requestsByStatus']);
@@ -75,6 +76,7 @@ class OrdersSummaryScreen extends StatelessWidget {
                         const Avatar('', icon: Icons.account_balance_wallet_outlined, color: AppColors.violet, size: 34),
                         const SizedBox(width: 12),
                         Expanded(child: Text('${m['key']}'.replaceAll('_', ' ').toUpperCase(), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13))),
+                        const SizedBox(width: 10),
                         Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
                           Text(money(_n(m['amount'])), style: const TextStyle(fontWeight: FontWeight.w800)),
                           Text(count(_n(m['n']), 'payment'), style: const TextStyle(color: AppColors.muted, fontSize: 12)),

@@ -20,7 +20,7 @@ Set<String> deskHidden(EcoUser me) => const {'field_sales', 'tele_sales'}.contai
 /// Bottom navigation per role, like the design (Home · Visits · Orders · Profile for sales;
 /// Home · Tickets · Attendance · Profile for engineers). A tab of a module the platform owner
 /// switched off for the company is left out.
-List<({String path, String label, IconData icon})> navFor(String role, List<String> modules) {
+List<EcoTab> navFor(String role, List<String> modules) {
   const home = (path: '/', label: 'Home', icon: Icons.home_rounded);
   const profile = (path: '/profile', label: 'Profile', icon: Icons.person_outline);
   const attendance = (path: '/attendance', label: 'Attendance', icon: Icons.event_available_outlined);
@@ -75,35 +75,32 @@ final routerProvider = Provider<GoRouter>((ref) {
         },
       ),
       GoRoute(path: '/forgot', builder: (_, __) => const ForgotPasswordScreen()),
-      ShellRoute(
-        // state.uri is the current location; a ShellRoute's own matchedLocation is not the tab's.
-        builder: (context, state, child) => _Shell(location: state.uri.path, child: child),
-        routes: [
-          GoRoute(path: '/', builder: (_, __) => const HomeScreen()),
-          GoRoute(path: '/attendance', builder: (_, __) => const AttendanceScreen()),
-          GoRoute(path: '/profile', builder: (_, __) => const ProfileScreen()),
-          GoRoute(path: '/visits', builder: (_, __) => const VisitsScreen()),
-          GoRoute(path: '/requests', builder: (_, __) => const RequestsScreen()),
-          GoRoute(path: '/tickets', builder: (context, __) {
-            final me = ProviderScope.containerOf(context).read(authControllerProvider);
-            return TicketsScreen(manager: me is SignedIn && me.user.role == 'support_manager');
-          }),
-          GoRoute(path: '/shipments', builder: (_, __) => const ShipmentsScreen()),
-          GoRoute(path: '/notifications', builder: (_, __) => const NotificationsScreen()),
-          GoRoute(path: '/work', builder: (context, __) => DeskScreen(me: context.ecoUser, open: (key) => context.push('/desk/$key'), except: deskHidden(context.ecoUser))),
-        ],
+      ecoTabs(
+        tabs: (me) => navFor(me.role, me.modules),
+        pages: {
+          '/': (_) => const HomeScreen(),
+          '/attendance': (_) => const AttendanceScreen(),
+          '/profile': (_) => const ProfileScreen(),
+          '/visits': (_) => const VisitsScreen(),
+          '/requests': (_) => const RequestsScreen(),
+          '/tickets': (context) => TicketsScreen(manager: context.ecoUser.role == 'support_manager'),
+          '/shipments': (_) => const ShipmentsScreen(),
+          '/notifications': (_) => const NotificationsScreen(),
+          '/work': (context) => DeskScreen(me: context.ecoUser, open: (key) => context.push('/desk/$key'), except: deskHidden(context.ecoUser)),
+        },
       ),
       GoRoute(path: '/desk/:key', builder: (context, s) => deskScreen(s.pathParameters['key']!, context.ecoUser)),
-      GoRoute(path: '/expenses', builder: (_, __) => const ExpensesScreen()),
+      GoRoute(path: '/expenses', builder: (context, __) => ExpensesScreen(employeeId: context.ecoUser.employeeId)),
       GoRoute(path: '/expenses/new', builder: (_, __) => const NewExpenseScreen()),
-      GoRoute(path: '/payslips', builder: (_, __) => const PayslipsScreen()),
-      GoRoute(path: '/leaves', builder: (_, __) => const LeaveScreen()),
+      GoRoute(path: '/payslips', builder: (context, __) => PayslipsScreen(employeeId: context.ecoUser.employeeId)),
+      GoRoute(path: '/leaves', builder: (context, __) => LeaveScreen(employeeId: context.ecoUser.employeeId)),
       GoRoute(path: '/leaves/new', builder: (_, __) => const NewLeaveScreen()),
       GoRoute(path: '/alerts', builder: (_, __) => const NotificationsScreen()),
       GoRoute(path: '/distributors', builder: (_, __) => const DistributorsScreen()),
       GoRoute(path: '/visits/:id', builder: (_, s) => VisitDetailScreen(id: s.pathParameters['id']!)),
       GoRoute(path: '/followups', builder: (context, __) => deskScreen('followups', context.ecoUser)),
-      GoRoute(path: '/requests/new', builder: (_, s) => NewRequestScreen(distributorId: s.uri.queryParameters['distributor'])),
+      // The distributor, as far as the page before knows them.
+      GoRoute(path: '/requests/new', builder: (_, s) => NewRequestScreen(distributor: s.extra as Map<String, dynamic>?)),
       GoRoute(path: '/requests/:id', builder: (_, s) => RequestDetailScreen(id: s.pathParameters['id']!)),
       GoRoute(path: '/requests/:id/correct', builder: (_, s) => NewRequestScreen(correctId: s.pathParameters['id'])),
       GoRoute(path: '/requests/:id/done', builder: (_, s) => RequestDoneScreen(id: s.pathParameters['id']!)),
@@ -114,27 +111,3 @@ final routerProvider = Provider<GoRouter>((ref) {
     ],
   );
 });
-
-class _Shell extends ConsumerWidget {
-  const _Shell({required this.location, required this.child});
-
-  final String location;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final auth = ref.watch(authControllerProvider);
-    final role = auth is SignedIn ? auth.user.role : '';
-    final items = navFor(role, auth is SignedIn ? auth.user.modules : const []);
-    var index = items.indexWhere((i) => i.path == location);
-    if (index < 0) index = 0;
-    return Scaffold(
-      body: child,
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: index,
-        onDestinationSelected: (i) => context.go(items[i].path),
-        destinations: [for (final i in items) NavigationDestination(icon: Icon(i.icon), label: i.label)],
-      ),
-    );
-  }
-}

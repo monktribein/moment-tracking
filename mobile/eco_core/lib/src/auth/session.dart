@@ -63,8 +63,11 @@ class AuthLoading extends AuthState {
 }
 
 class SignedOut extends AuthState {
-  const SignedOut([this.message]);
+  const SignedOut([this.message, this.kept = false]);
   final String? message;
+
+  /// The phone still has the sign-in, but the server gave no answer about it: [AuthController.restore] asks again.
+  final bool kept;
 }
 
 class SignedIn extends AuthState {
@@ -108,8 +111,10 @@ final authControllerProvider = StateNotifierProvider<AuthController, AuthState>(
 /// Sign-in, sign-out and the session lifetime. A rejected or expired token signs the user out.
 class AuthController extends StateNotifier<AuthState> {
   AuthController(this._api, this._config) : super(const AuthLoading()) {
-    _api.onUnauthorized = () => _end('Your session has ended. Please sign in again.');
+    _api.onUnauthorized = () => _end(_ended);
   }
+
+  static const _ended = 'Your session has ended. Please sign in again.';
 
   final ApiClient _api;
   final AuthConfig _config;
@@ -126,9 +131,9 @@ class AuthController extends StateNotifier<AuthState> {
     try {
       await _loadMe(token);
     } on ApiException catch (e) {
-      // Offline at start-up: keep the user out until the server confirms the session.
-      // A rejected token (401) needs no message; other errors (e.g. "this app is for staff") are shown.
-      state = SignedOut(e.offline ? 'No internet connection. Connect and open the app again.' : (e.status == 401 ? null : e.message));
+      if (e.status == 401) return _end(_ended);
+      // No answer at start-up: keep the user out until the server confirms the session.
+      state = SignedOut(e.message, e.offline || e.status == 429 || (e.status ?? 0) >= 500);
     } catch (_) {
       // Anything unexpected (e.g. a malformed response) must not leave the splash screen spinning.
       await _api.tokens.clear();

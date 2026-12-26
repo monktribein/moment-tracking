@@ -17,55 +17,34 @@ class VisitsScreen extends ConsumerStatefulWidget {
 }
 
 class _VisitsScreenState extends ConsumerState<VisitsScreen> {
-  final _loader = GlobalKey<LoaderState<Paged>>();
-  DateTime _day = DateTime.now();
+  DateTime? _day;
 
   @override
   Widget build(BuildContext context) {
     final auth = ref.watch(authControllerProvider);
     final user = auth is SignedIn ? auth.user : null;
-    final api = PharmaApi(ref.read(apiClientProvider));
-    final day = apiDay(_day);
     final canRecord = user != null && user.can('pharma_visits.record') && user.employeeId != null;
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Visits'),
-        actions: [
-          TextButton.icon(
-            onPressed: () async {
-              final d = await showDatePicker(context: context, initialDate: _day, firstDate: DateTime.now().subtract(const Duration(days: 90)), lastDate: DateTime.now());
-              if (d != null) {
-                setState(() => _day = d);
-                _loader.currentState?.reload();
-              }
-            },
-            icon: const Icon(Icons.calendar_today, size: 18),
-            label: Text(day == todayIst() ? 'Today' : inDate(day)),
-          ),
-        ],
-      ),
+      appBar: AppBar(title: const Text('Visits'), actions: [DayButton(day: _day, daysBack: 90, onChanged: (d) => setState(() => _day = d))]),
       floatingActionButton: canRecord
           ? FloatingActionButton.extended(
+              heroTag: null,
               backgroundColor: EcoColors.green,
               foregroundColor: Colors.white,
-              onPressed: () async {
-                await context.push('/visits/new');
-                _loader.currentState?.reload();
-              },
+              onPressed: () => context.push('/visits/new'),
               icon: const Icon(Icons.add_location_alt),
               label: const Text('Record visit'),
             )
           : null,
-      body: Loader<Paged>(
-        key: _loader,
-        load: () => api.visits(from: day, to: day),
-        isEmpty: (p) => p.items.isEmpty,
+      body: PagedList(
+        subject: _day,
+        load: (page) {
+          final day = _day == null ? todayIst() : apiDay(_day!);
+          return PharmaApi(ref.read(apiClientProvider)).visits(from: day, to: day, page: page);
+        },
+        row: (_, v, __) => VisitTile(visit: v),
+        padding: const EdgeInsets.fromLTRB(14, 14, 14, 90),
         empty: const EmptyView(text: 'No visits on this day', hint: 'Record each call while you are at the clinic or shop.', icon: Icons.location_off_outlined),
-        builder: (context, p, reload) => ListView.builder(
-          padding: const EdgeInsets.fromLTRB(10, 8, 10, 90),
-          itemCount: p.items.length,
-          itemBuilder: (context, i) => VisitTile(visit: p.items[i]),
-        ),
       ),
     );
   }
@@ -84,20 +63,17 @@ class VisitTile extends StatelessWidget {
     final kind = PartyKind.fromPath(v['partyType'] as String? ?? 'doctor');
     return EcoCard(
       onTap: () => context.push('/visits/${v['id']}'),
-      child: Row(children: [
-        CircleAvatar(backgroundColor: kind.color.withValues(alpha: 0.12), child: Icon(kind.icon, color: kind.color)),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(v['partyName'] as String? ?? '', style: const TextStyle(fontWeight: FontWeight.w700)),
-            const SizedBox(height: 2),
-            Row(children: [PartyChip(v['partyType'] as String?), const SizedBox(width: 6), Text(inTime(v['checkinAt']), style: const TextStyle(color: EcoColors.muted, fontSize: 12))]),
-            if (showEmployee || v['jointEmployeeName'] != null)
-              Text([if (showEmployee) v['employeeName'], if (v['jointEmployeeName'] != null) 'with ${v['jointEmployeeName']}'].join(' · '), style: const TextStyle(color: EcoColors.muted, fontSize: 12)),
-          ]),
-        ),
-        DistanceText(v['distanceM'] as num?),
-      ]),
+      child: CardRow(
+        leading: CircleAvatar(backgroundColor: kind.color.withValues(alpha: 0.12), child: Icon(kind.icon, color: kind.color)),
+        lines: [
+          Text(v['partyName'] as String? ?? '', style: const TextStyle(fontWeight: FontWeight.w700)),
+          const SizedBox(height: 2),
+          Row(children: [PartyChip(v['partyType'] as String?), const SizedBox(width: 6), Text(inTime(v['checkinAt']), style: const TextStyle(color: EcoColors.muted, fontSize: 12))]),
+          if (showEmployee || v['jointEmployeeName'] != null)
+            Text([if (showEmployee) v['employeeName'], if (v['jointEmployeeName'] != null) 'with ${v['jointEmployeeName']}'].join(' · '), style: const TextStyle(color: EcoColors.muted, fontSize: 12)),
+        ],
+        end: [DistanceText(v['distanceM'] as num?)],
+      ),
     );
   }
 }
@@ -119,13 +95,13 @@ class _RecordVisitScreenState extends ConsumerState<RecordVisitScreen> {
   late PartyKind _kind;
   String? _partyId;
   String? _partyName;
-  final Set<String> _productIds = {};
-  final List<({String productId, int quantity})> _samples = [];
-  String? _jointId;
+
+  /// The products talked about: their names by id.
+  Map<String, String> _products = {};
+  final _samples = <({String productId, String name, int quantity})>[];
+  ({String id, String name})? _joint;
   DateTime? _followup;
   final _feedback = TextEditingController();
-  List<Map<String, dynamic>> _products = [];
-  List<Map<String, dynamic>> _partners = [];
   bool _busy = false;
   String _status = '';
 
@@ -147,7 +123,6 @@ class _RecordVisitScreenState extends ConsumerState<RecordVisitScreen> {
     _kind = widget.partyType != null ? PartyKind.fromPath(widget.partyType!) : (_kinds.isNotEmpty ? _kinds.first : PartyKind.doctor);
     _partyId = widget.partyId;
     _partyName = widget.partyName;
-    _loadLists();
   }
 
   @override
@@ -156,74 +131,31 @@ class _RecordVisitScreenState extends ConsumerState<RecordVisitScreen> {
     super.dispose();
   }
 
-  Future<void> _loadLists() async {
-    final api = PharmaApi(ref.read(apiClientProvider));
-    try {
-      final products = _productsOn ? await api.products() : <Map<String, dynamic>>[];
-      final partners = await api.jointPartners();
-      if (mounted) {
-        setState(() {
-          _products = products;
-          _partners = partners;
-        });
-      }
-    } catch (_) {
-      // The lists are optional extras; the visit can be saved without them.
-    }
-  }
-
-  String _productName(String id) {
-    final p = _products.firstWhere((x) => x['id'] == id, orElse: () => const {});
-    return [p['name'], p['strength']].where((v) => v != null && '$v'.isNotEmpty).join(' ');
-  }
-
   Future<void> _pickParty() async {
-    final api = PharmaApi(ref.read(apiClientProvider));
-    final rows = (await api.parties(_kind, limit: 100)).items;
-    if (!mounted) return;
-    final picked = await showModalBottomSheet<Map<String, dynamic>>(
-      context: context,
-      isScrollControlled: true,
-      builder: (context) => _PartyPicker(kind: _kind, rows: rows),
-    );
-    if (picked != null) {
-      setState(() {
-        _partyId = picked['id'] as String;
-        _partyName = _kind.nameOf(picked);
-      });
-    }
+    final party = await pickDeskRecord(context, PharmaApi.pick(_kind), _kind.label);
+    if (party == null || !mounted) return;
+    setState(() {
+      _partyId = party['id'] as String;
+      _partyName = _kind.nameOf(party);
+    });
+  }
+
+  Future<void> _pickProducts() async {
+    final picked = await pickDeskRecords(context, PharmaApi.products, 'Products', chosen: _products);
+    if (picked != null && mounted) setState(() => _products = picked);
   }
 
   Future<void> _addSample() async {
-    if (_products.isEmpty) return;
-    String productId = _products.first['id'] as String;
-    final qty = TextEditingController(text: '1');
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (c) => StatefulBuilder(
-        builder: (c, setLocal) => AlertDialog(
-          title: const Text('Sample given'),
-          content: Column(mainAxisSize: MainAxisSize.min, children: [
-            DropdownButtonFormField<String>(
-              value: productId,
-              isExpanded: true,
-              decoration: const InputDecoration(labelText: 'Product'),
-              items: [for (final p in _products) DropdownMenuItem(value: p['id'] as String, child: Text(_productName(p['id'] as String), overflow: TextOverflow.ellipsis))],
-              onChanged: (v) => setLocal(() => productId = v ?? productId),
-            ),
-            const SizedBox(height: 10),
-            TextField(controller: qty, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Quantity')),
-          ]),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
-            FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Add')),
-          ],
-        ),
-      ),
-    );
-    final n = int.tryParse(qty.text.trim()) ?? 0;
-    qty.dispose();
-    if (ok == true && n > 0 && n <= 10000) setState(() => _samples.add((productId: productId, quantity: n)));
+    final product = await pickDeskRecord(context, PharmaApi.products, 'Product');
+    if (product == null || !mounted) return;
+    final name = PharmaApi.products.label(product);
+    final quantity = await _askQuantity(context, name);
+    if (quantity != null && mounted) setState(() => _samples.add((productId: product['id'] as String, name: name, quantity: quantity)));
+  }
+
+  Future<void> _pickPartner() async {
+    final partner = await pickDeskRecord(context, PharmaApi.partners, 'Who came along');
+    if (partner != null && mounted) setState(() => _joint = (id: partner['id'] as String, name: '${partner['name']}'));
   }
 
   Future<void> _save() async {
@@ -249,9 +181,9 @@ class _RecordVisitScreenState extends ConsumerState<RecordVisitScreen> {
           'lng': fix.longitude,
           'accuracy': fix.accuracy,
           'timestamp': DateTime.now().toUtc().toIso8601String(),
-          if (_productIds.isNotEmpty) 'productIds': _productIds.toList(),
+          if (_products.isNotEmpty) 'productIds': _products.keys.toList(),
           if (_samples.isNotEmpty) 'samples': [for (final s in _samples) {'productId': s.productId, 'quantity': s.quantity}],
-          if (_jointId != null) 'jointEmployeeId': _jointId,
+          if (_joint != null) 'jointEmployeeId': _joint!.id,
           if (_feedback.text.trim().isNotEmpty) 'feedback': _feedback.text.trim(),
           if (_followup != null) 'nextFollowupDate': apiDay(_followup!),
           'clientRef': _clientRef,
@@ -307,50 +239,31 @@ class _RecordVisitScreenState extends ConsumerState<RecordVisitScreen> {
           ]),
         ),
         if (_productsOn) ...[
-          SectionTitle('Products detailed',
-              action: TextButton(
-                onPressed: _products.isEmpty
-                    ? null
-                    : () async {
-                        final picked = await pickMany(context, title: 'Products discussed', rows: _products, label: (r) => _productName(r['id'] as String), subtitle: (r) => (r['composition'] as String?) ?? '', selected: _productIds);
-                        if (picked != null) {
-                          setState(() {
-                            _productIds
-                              ..clear()
-                              ..addAll(picked);
-                          });
-                        }
-                      },
-                child: const Text('Choose'),
-              )),
-          if (_productIds.isEmpty) const Text('None chosen', style: TextStyle(color: EcoColors.muted)),
+          SectionTitle('Products detailed', action: TextButton(onPressed: _pickProducts, child: const Text('Choose'))),
+          if (_products.isEmpty) const Text('None chosen', style: TextStyle(color: EcoColors.muted)),
           Wrap(spacing: 6, runSpacing: 6, children: [
-            for (final id in _productIds) InputChip(label: Text(_productName(id)), onDeleted: () => setState(() => _productIds.remove(id))),
+            for (final p in _products.entries) InputChip(label: Text(p.value), onDeleted: () => setState(() => _products.remove(p.key))),
           ]),
           if (_kind == PartyKind.doctor) ...[
-            SectionTitle('Samples given', action: TextButton(onPressed: _products.isEmpty ? null : _addSample, child: const Text('Add'))),
+            SectionTitle('Samples given', action: TextButton(onPressed: _addSample, child: const Text('Add'))),
             if (_samples.isEmpty) const Text('None', style: TextStyle(color: EcoColors.muted)),
             for (var i = 0; i < _samples.length; i++)
               ListTile(
                 dense: true,
                 contentPadding: EdgeInsets.zero,
                 leading: const Icon(Icons.medication_outlined),
-                title: Text(_productName(_samples[i].productId)),
+                title: Text(_samples[i].name),
                 subtitle: Text('Quantity ${_samples[i].quantity}'),
                 trailing: IconButton(icon: const Icon(Icons.close), onPressed: () => setState(() => _samples.removeAt(i))),
               ),
           ],
         ],
         const SizedBox(height: 12),
-        DropdownButtonFormField<String?>(
-          value: _jointId,
-          isExpanded: true,
-          decoration: const InputDecoration(labelText: 'Joint working with (a manager on this call)'),
-          items: [
-            const DropdownMenuItem<String?>(value: null, child: Text('Nobody')),
-            for (final p in _partners) DropdownMenuItem<String?>(value: p['id'] as String, child: Text('${p['name']}${p['role'] != null ? ' (${'${p['role']}'.toUpperCase()})' : ''}')),
-          ],
-          onChanged: (v) => setState(() => _jointId = v),
+        TapField(
+          decoration: const InputDecoration(labelText: 'Joint working with'),
+          text: _joint?.name,
+          onTap: _pickPartner,
+          onClear: () => setState(() => _joint = null),
         ),
         const SizedBox(height: 12),
         TextField(controller: _feedback, maxLines: 3, maxLength: 2000, decoration: const InputDecoration(labelText: 'Feedback', hintText: 'What was discussed. No patient details.')),
@@ -378,49 +291,34 @@ class _RecordVisitScreenState extends ConsumerState<RecordVisitScreen> {
   }
 }
 
-class _PartyPicker extends StatefulWidget {
-  const _PartyPicker({required this.kind, required this.rows});
-
-  final PartyKind kind;
-  final List<Map<String, dynamic>> rows;
-
-  @override
-  State<_PartyPicker> createState() => _PartyPickerState();
-}
-
-class _PartyPickerState extends State<_PartyPicker> {
-  String _q = '';
-
-  @override
-  Widget build(BuildContext context) {
-    final q = _q.toLowerCase();
-    final rows = widget.rows.where((r) => q.isEmpty || widget.kind.nameOf(r).toLowerCase().contains(q) || widget.kind.subtitleOf(r).toLowerCase().contains(q)).toList();
-    return SafeArea(
-      child: SizedBox(
-        height: MediaQuery.of(context).size.height * 0.8,
-        child: Column(children: [
-          ListTile(title: Text('Choose a ${widget.kind.label.toLowerCase()}', style: const TextStyle(fontWeight: FontWeight.w800))),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14),
-            child: TextField(decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Search'), onChanged: (v) => setState(() => _q = v.trim())),
-          ),
-          Expanded(
-            child: rows.isEmpty
-                ? EmptyView(text: 'No ${widget.kind.plural.toLowerCase()} in your list', icon: widget.kind.icon)
-                : ListView.builder(
-                    itemCount: rows.length,
-                    itemBuilder: (context, i) => ListTile(
-                      leading: Icon(widget.kind.icon, color: widget.kind.color),
-                      title: Text(widget.kind.nameOf(rows[i])),
-                      subtitle: widget.kind.subtitleOf(rows[i]).isEmpty ? null : Text(widget.kind.subtitleOf(rows[i])),
-                      onTap: () => Navigator.pop(context, rows[i]),
-                    ),
-                  ),
-          ),
+/// How many samples of [product] were given; null when cancelled.
+Future<int?> _askQuantity(BuildContext context, String product) {
+  final quantity = TextEditingController(text: '1');
+  String? error;
+  return showDialog<int>(
+    context: context,
+    builder: (c) => StatefulBuilder(
+      builder: (c, setLocal) => AlertDialog(
+        title: const Text('Sample given'),
+        content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(product, style: const TextStyle(fontWeight: FontWeight.w700)),
+          const SizedBox(height: 14),
+          TextField(controller: quantity, autofocus: true, keyboardType: TextInputType.number, decoration: InputDecoration(labelText: 'Quantity', errorText: error)),
         ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c), child: const Text('Cancel')),
+          FilledButton(
+            onPressed: () {
+              final n = int.tryParse(quantity.text.trim()) ?? 0;
+              if (n < 1 || n > 10000) return setLocal(() => error = 'From 1 to 10,000');
+              Navigator.pop(c, n);
+            },
+            child: const Text('Add'),
+          ),
+        ],
       ),
-    );
-  }
+    ),
+  );
 }
 
 /// A recorded visit: where, when, products, samples, joint working and feedback.
@@ -436,7 +334,8 @@ class VisitDetailScreen extends ConsumerWidget {
       appBar: AppBar(title: const Text('Visit')),
       body: Loader<Map<String, dynamic>>(
         load: () => api.visit(id),
-        builder: (context, v, reload) {
+        skeleton: ecoPage,
+        builder: (context, v, _) {
           final products = ((v['products'] as List?) ?? []).map((e) => (e as Map)['name']).join(', ');
           final samples = ((v['samples'] as List?) ?? []).map((e) => '${(e as Map)['productName']} × ${e['quantity']}').join(', ');
           return ListView(padding: const EdgeInsets.all(14), children: [

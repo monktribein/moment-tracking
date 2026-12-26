@@ -1,15 +1,14 @@
-import 'dart:async';
-
+import 'package:app_kit/app_kit.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../api/api_client.dart';
 import '../auth/session.dart';
-import '../screens/common_screens.dart';
 import '../theme/eco_theme.dart';
 import '../util/device.dart';
 import '../util/format.dart';
 import '../widgets/eco_widgets.dart';
+import '../widgets/loading.dart';
 import 'desk_form.dart';
 import 'desk_widgets.dart';
 
@@ -25,19 +24,19 @@ extension DeskContext on BuildContext {
   Future<T?> openDesk<T>(Widget screen) => Navigator.of(this, rootNavigator: true).push<T>(MaterialPageRoute(builder: (_) => screen));
 }
 
-/// What an action or a create form sends: the record, the form's values and a key that lets the
-/// server ignore a repeated tap.
+/// What an action or a create form sends: the record, the form's values and the form's key, which lets
+/// the server ignore a repeated tap. Without a form the client sees to that.
 class DeskCall {
-  DeskCall(this.api, this.row, this.values, this._key);
+  DeskCall(this.api, this.row, this.values, [this._key]);
 
   final ApiClient api;
   final Json row;
   final Json values;
-  final String _key;
+  final String? _key;
 
   String get id => '${row['id']}';
 
-  Future<Object?> post(String path, [Json? body]) => api.post(path, body: body ?? values, headers: {'Idempotency-Key': _key});
+  Future<Object?> post(String path, [Json? body]) => api.post(path, body: body ?? values, headers: _key == null ? null : {'Idempotency-Key': _key});
   Future<Object?> patch(String path, [Json? body]) => api.patch(path, body: body ?? values);
 }
 
@@ -184,7 +183,7 @@ Future<bool> runDeskAction(BuildContext context, DeskAction action, Json row) as
   if (!await confirmDialog(context, title: '${action.label}?', message: action.confirm ?? 'Do you want to continue?', confirm: action.label, danger: action.danger)) return false;
   if (!context.mounted) return false;
   Object? result;
-  final done = await runSubmit(context, () async => result = await action.run(DeskCall(api, row, {}, SubmitKey().value)), success: '${action.label}: done');
+  final done = await runSubmit(context, () async => result = await action.run(DeskCall(api, row, {})), success: '${action.label}: done');
   if (context.mounted) await showOneTimePassword(context, result);
   return done;
 }
@@ -204,21 +203,10 @@ class DeskListScreen extends ConsumerStatefulWidget {
 }
 
 class _DeskListScreenState extends ConsumerState<DeskListScreen> {
-  static const _limit = 25;
-
-  final _scroll = ScrollController();
+  final _list = GlobalKey<PagedListState>();
   final _filters = <String, String>{};
-  final _rows = <Json>[];
-  Json _summary = const {};
   DateTimeRange? _range;
-  Timer? _debounce;
   String _search = '';
-  int _page = 0;
-  int _total = 0;
-  bool _loading = true;
-  bool _more = false;
-  Object? _error;
-  int _ticket = 0;
 
   DeskKind get k => widget.kind;
 
@@ -231,69 +219,16 @@ class _DeskListScreenState extends ConsumerState<DeskListScreen> {
     for (final e in widget.filters.entries) {
       e.value.isEmpty ? _filters.remove(e.key) : _filters[e.key] = e.value;
     }
-    _scroll.addListener(() {
-      if (_scroll.position.pixels > _scroll.position.maxScrollExtent - 300) _loadMore();
-    });
-    _reload(spinner: false);
   }
 
-  @override
-  void dispose() {
-    _debounce?.cancel();
-    _scroll.dispose();
-    super.dispose();
-  }
-
-  Map<String, dynamic> _query(int page) => {
+  Map<String, dynamic> get _query => {
         ...k.query,
         ..._filters,
         if (_range != null) ...{'from': apiDay(_range!.start), 'to': apiDay(_range!.end)},
-        if (k.paged) ...{'page': page, 'limit': _limit, if (k.searchHint != null) 'search': _search},
+        if (k.paged && k.searchHint != null) 'search': _search,
       };
 
-  Future<void> _reload({bool spinner = true}) async {
-    final mine = ++_ticket;
-    if (spinner) setState(() => _loading = true);
-    try {
-      final page = await ref.read(apiClientProvider).page(k.path, query: _query(1));
-      if (!mounted || mine != _ticket) return;
-      setState(() {
-        _rows
-          ..clear()
-          ..addAll(page.items);
-        _summary = page.extra['summary'] is Map ? Json.from(page.extra['summary'] as Map) : const {};
-        _total = page.total;
-        _page = 1;
-        _loading = false;
-        _more = false;
-        _error = null;
-      });
-    } catch (e) {
-      if (!mounted || mine != _ticket) return;
-      setState(() {
-        _loading = false;
-        _error = e;
-      });
-    }
-  }
-
-  Future<void> _loadMore() async {
-    if (!k.paged || _loading || _more || _error != null || _rows.length >= _total) return;
-    final mine = _ticket;
-    setState(() => _more = true);
-    try {
-      final page = await ref.read(apiClientProvider).page(k.path, query: _query(_page + 1));
-      if (!mounted || mine != _ticket) return;
-      setState(() {
-        _rows.addAll(page.items);
-        _total = page.items.isEmpty ? _rows.length : page.total;
-        _page++;
-        _more = false;
-      });
-    } catch (_) {
-      if (mounted) setState(() => _more = false);
-    }
-  }
+  Future<void> _reload() async => await _list.currentState?.reload();
 
   Future<void> _create() async {
     final api = ref.read(apiClientProvider);
@@ -311,28 +246,26 @@ class _DeskListScreenState extends ConsumerState<DeskListScreen> {
 
   Future<void> _open(Json row) async {
     await context.openDesk<void>(DeskRecordScreen(kind: k, row: row));
-    if (mounted) await _reload(spinner: false);
+    if (mounted) await _reload();
   }
 
   Future<void> _pickRange() async {
     final now = DateTime.now();
     final r = await showDateRangePicker(context: context, firstDate: DateTime(2020), lastDate: DateTime(now.year + 1, 12, 31), initialDateRange: _range);
-    if (r == null || !mounted) return;
-    _range = r;
-    await _reload();
+    if (r != null && mounted) setState(() => _range = r);
   }
 
-  List<Json> get _shown {
-    // Lists the server returns whole are searched on the phone.
-    if (k.paged || _search.isEmpty) return _rows;
-    final needle = _search.toLowerCase();
-    return _rows.where((r) => '${k.name(r)} ${k.subtitle?.call(r) ?? ''}'.toLowerCase().contains(needle)).toList();
+  /// Lists the server returns whole are searched on the phone.
+  bool _matches(Json r) => '${k.name(r)} ${k.subtitle?.call(r) ?? ''}'.toLowerCase().contains(_search.toLowerCase());
+
+  Widget? _figures(Paged all) {
+    final summary = all.extra['summary'];
+    if (k.figures == null || summary is! Map || summary.isEmpty) return null;
+    return Padding(padding: const EdgeInsets.only(bottom: 6), child: SummaryStrip(items: k.figures!(Json.from(summary))));
   }
 
   @override
   Widget build(BuildContext context) {
-    final rows = _shown;
-    final figures = k.figures == null || _summary.isEmpty ? const <DeskFigure>[] : k.figures!(_summary);
     return Scaffold(
       appBar: AppBar(
         title: Text(widget.title ?? k.title),
@@ -358,15 +291,10 @@ class _DeskListScreenState extends ConsumerState<DeskListScreen> {
         if (k.searchHint != null)
           Padding(
             padding: const EdgeInsets.fromLTRB(14, 12, 14, 4),
-            child: TextField(
-              textInputAction: TextInputAction.search,
+            child: SearchField(
+              wait: Duration(milliseconds: k.paged ? 450 : 250),
               decoration: InputDecoration(hintText: k.searchHint, prefixIcon: const Icon(Icons.search), isDense: true),
-              onChanged: (v) {
-                setState(() => _search = v.trim());
-                if (!k.paged) return;
-                _debounce?.cancel();
-                _debounce = Timer(const Duration(milliseconds: 450), _reload);
-              },
+              onSearch: (v) => setState(() => _search = v),
             ),
           ),
         for (final f in k.filters)
@@ -380,10 +308,7 @@ class _DeskListScreenState extends ConsumerState<DeskListScreen> {
                     label: Text(o.label),
                     showCheckmark: false,
                     selected: (_filters[f.key] ?? '') == o.value,
-                    onSelected: (_) {
-                      o.value.isEmpty ? _filters.remove(f.key) : _filters[f.key] = o.value;
-                      _reload();
-                    },
+                    onSelected: (_) => setState(() => o.value.isEmpty ? _filters.remove(f.key) : _filters[f.key] = o.value),
                   ),
                 ),
             ]),
@@ -396,34 +321,25 @@ class _DeskListScreenState extends ConsumerState<DeskListScreen> {
               child: InputChip(
                 avatar: const Icon(Icons.date_range, size: 18),
                 label: Text('${inDate(apiDay(_range!.start))} – ${inDate(apiDay(_range!.end))}'),
-                onDeleted: () {
-                  _range = null;
-                  _reload();
-                },
+                onDeleted: () => setState(() => _range = null),
               ),
             ),
           ),
         Expanded(
-          child: _loading
-              ? const DeskSkeleton()
-              : _error != null
-                  ? SingleChildScrollView(child: ErrorView(error: _error!, onRetry: _reload))
-                  : RefreshIndicator(
-                      onRefresh: () => _reload(spinner: false),
-                      child: ListView.builder(
-                        controller: _scroll,
-                        physics: const AlwaysScrollableScrollPhysics(),
-                        padding: const EdgeInsets.fromLTRB(14, 6, 14, 96),
-                        itemCount: rows.length + 2,
-                        itemBuilder: (_, i) {
-                          if (i == 0) return figures.isEmpty ? const SizedBox.shrink() : Padding(padding: const EdgeInsets.only(bottom: 6), child: SummaryStrip(items: figures));
-                          if (i <= rows.length) return DeskTile(kind: k, row: rows[i - 1], onTap: () => _open(rows[i - 1]));
-                          if (rows.isEmpty) return Padding(padding: const EdgeInsets.only(top: 40), child: EmptyView(text: _search.isEmpty ? k.empty ?? 'No ${k.title.toLowerCase()} here' : 'Nothing matches "$_search"', hint: _search.isEmpty ? k.emptyHint : 'Try another word.', icon: _search.isEmpty ? k.icon : Icons.search_off));
-                          if (_more) return const Padding(padding: EdgeInsets.all(14), child: Center(child: CircularProgressIndicator()));
-                          return Padding(padding: const EdgeInsets.all(12), child: Text(k.paged ? '${rows.length} of $_total' : '${rows.length} in all', textAlign: TextAlign.center, style: const TextStyle(color: EcoColors.muted, fontSize: 12)));
-                        },
-                      ),
-                    ),
+          child: PagedList(
+            key: _list,
+            subject: '$_query',
+            load: (page) => ref.read(apiClientProvider).page(k.path, query: {..._query, if (k.paged) ...{'page': page, 'limit': 25}}),
+            keep: k.paged || _search.isEmpty ? null : _matches,
+            header: _figures,
+            counted: true,
+            padding: const EdgeInsets.fromLTRB(14, 6, 14, 96),
+            skeleton: const SkeletonList(rows: 8, lines: 2, radius: 16, gap: 12, padding: EdgeInsets.fromLTRB(14, 12, 14, 0)),
+            empty: _search.isEmpty
+                ? EmptyView(text: k.empty ?? 'No ${k.title.toLowerCase()} here', hint: k.emptyHint, icon: k.icon)
+                : EmptyView(text: 'Nothing matches "$_search"', hint: 'Try another word.', icon: Icons.search_off),
+            row: (_, row, _) => DeskTile(kind: k, row: row, onTap: () => _open(row)),
+          ),
         ),
       ]),
     );
@@ -458,7 +374,7 @@ class DeskTile extends StatelessWidget {
                 child: Row(children: [
                   if (status != null) StatusChip(status),
                   const SizedBox(width: 8),
-                  Expanded(child: Text(trailing, textAlign: TextAlign.end, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13))),
+                  Expanded(child: OneLine(trailing, alignment: Alignment.centerRight, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13))),
                 ]),
               ),
           ]),
@@ -492,19 +408,26 @@ class _DeskRecordScreenState extends ConsumerState<DeskRecordScreen> {
   }
 
   Future<void> _load() async {
-    setState(() => _loading = true);
+    if (!_loading) setState(() => _loading = true);
+    Json full = const {};
+    Object? error;
     try {
-      final full = await widget.kind.detail!(ref.read(apiClientProvider), _row);
-      if (mounted) {
-        setState(() {
-          _row = {..._row, ...full};
-          _error = null;
-        });
-      }
+      full = await widget.kind.detail!(ref.read(apiClientProvider), _row);
     } catch (e) {
-      if (mounted) setState(() => _error = e);
+      error = e;
     }
-    if (mounted) setState(() => _loading = false);
+    if (!mounted) return;
+    setState(() {
+      _row = {..._row, ...full};
+      _error = error;
+      _loading = false;
+    });
+  }
+
+  /// The details, and what is loaded under them.
+  Future<void> _refresh() async {
+    if (widget.kind.detail != null) await _load();
+    if (mounted) setState(() => _version++);
   }
 
   Future<void> _run(DeskAction action) async {
@@ -515,8 +438,7 @@ class _DeskRecordScreenState extends ConsumerState<DeskRecordScreen> {
       Navigator.pop(context);
       return;
     }
-    await _load();
-    if (mounted) setState(() => _version++);
+    await _refresh();
   }
 
   @override
@@ -532,7 +454,7 @@ class _DeskRecordScreenState extends ConsumerState<DeskRecordScreen> {
     return Scaffold(
       appBar: AppBar(
         title: Text(k.title),
-        bottom: _loading ? const PreferredSize(preferredSize: Size.fromHeight(3), child: LinearProgressIndicator(minHeight: 3, color: EcoColors.orange, backgroundColor: Colors.transparent)) : null,
+        bottom: k.detail == null ? null : RefreshLine(_loading, color: EcoColors.orange),
       ),
       bottomNavigationBar: main.isEmpty
           ? null
@@ -554,7 +476,7 @@ class _DeskRecordScreenState extends ConsumerState<DeskRecordScreen> {
                       ),
             ]),
       body: RefreshIndicator(
-        onRefresh: k.detail == null ? () async {} : _load,
+        onRefresh: _refresh,
         child: ListView(physics: const AlwaysScrollableScrollPhysics(), padding: const EdgeInsets.fromLTRB(14, 8, 14, 32), children: [
           EcoCard(
             padding: const EdgeInsets.all(16),

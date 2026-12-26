@@ -1,3 +1,4 @@
+import 'package:app_kit/app_kit.dart';
 import 'package:flutter/material.dart';
 
 import 'core/api.dart';
@@ -76,6 +77,8 @@ class _AdminAppState extends State<AdminApp> {
         title: 'Moment Admin',
         debugShowCheckedModeBanner: false,
         theme: appTheme(),
+        // On a tablet the app stays a readable width, in the middle.
+        builder: (_, child) => CentredApp(child: child!),
         home: ListenableBuilder(
           listenable: session,
           builder: (context, _) {
@@ -111,12 +114,8 @@ class Shell extends StatefulWidget {
 
 class _ShellState extends State<Shell> {
   int _index = 0;
-  final _visited = <int>{0};
 
-  void _go(int i) => setState(() {
-        _index = i;
-        _visited.add(i);
-      });
+  void _go(int i) => setState(() => _index = i);
 
   List<_Tab> _tabs(Session s) {
     if (s.isPlatformOwner) {
@@ -152,15 +151,15 @@ class _ShellState extends State<Shell> {
         if (!didPop) _go(0);
       },
       child: Scaffold(
-        body: IndexedStack(
-          index: _index,
-          // A tab is built the first time it is opened, not all at sign-in.
-          children: [for (var i = 0; i < tabs.length; i++) _visited.contains(i) ? tabs[i].build() : const SizedBox.shrink()],
-        ),
-        bottomNavigationBar: NavigationBar(
-          selectedIndex: _index,
-          onDestinationSelected: _go,
-          destinations: [for (final t in tabs) NavigationDestination(icon: Icon(t.icon), selectedIcon: Icon(t.selected), label: t.label)],
+        body: FadeTabs(index: _index, count: tabs.length, builder: (i) => tabs[i].build()),
+        bottomNavigationBar: TabNames(
+          [for (final t in tabs) t.label],
+          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+          child: NavigationBar(
+            selectedIndex: _index,
+            onDestinationSelected: _go,
+            destinations: [for (final t in tabs) NavigationDestination(icon: Icon(t.icon), selectedIcon: Icon(t.selected), label: t.label)],
+          ),
         ),
       ),
     );

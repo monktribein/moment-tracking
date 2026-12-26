@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:app_kit/app_kit.dart';
 import 'package:http/http.dart' as http;
 import 'package:http_parser/http_parser.dart';
 
@@ -15,6 +16,11 @@ class ApiException implements Exception {
 
   @override
   String toString() => message;
+}
+
+/// The connection broke off or was never there.
+class _Unreachable extends ApiException {
+  _Unreachable() : super('Cannot reach the server. Check your internet connection.');
 }
 
 /// One page of any list endpoint, whatever shape the server wraps it in.
@@ -65,6 +71,22 @@ class Api {
   final http.Client _client;
   String? token;
   void Function(String reason)? onUnauthorized;
+  final _saves = SaveOnce();
+
+  /// No answer, or the server broke off: the save may have been done or not.
+  static bool _unsure(Object e) => e is ApiException && (e.status == 0 || e.status >= 500 || e.code == 'SAVE_IN_PROGRESS');
+
+  /// A weak moment of the connection, or the server was just restarting: worth a second try.
+  static bool _passing(Object e) => e is _Unreachable || (e is ApiException && (e.status == 502 || e.status == 503));
+
+  Future<T> _read<T>(Future<T> Function() read) => readTwice(read, dropped: _passing);
+
+  /// A save of the signed-in person: done once, even when it is tapped twice or sent again after its answer
+  /// was lost. [what] is its content as text.
+  Future<Object?> _save(String what, Future<Object?> Function(Map<String, String> headers) send) {
+    if (token == null) return send(_headers());
+    return _saves.run('$token $what', (key) => send({..._headers(), 'Idempotency-Key': key}), unsure: _unsure);
+  }
 
   Uri uri(String path, [Map<String, dynamic>? query]) {
     final u = Uri.parse('$baseUrl$path');
@@ -75,11 +97,7 @@ class Api {
     return q.isEmpty ? u : u.replace(queryParameters: q);
   }
 
-  Map<String, String> _headers([Map<String, String>? extra]) => {
-        'Accept': 'application/json',
-        if (token != null) 'Authorization': 'Bearer $token',
-        ...?extra,
-      };
+  Map<String, String> _headers() => {'Accept': 'application/json', if (token != null) 'Authorization': 'Bearer $token'};
 
   Future<http.Response> _run(Future<http.Response> Function() send) async {
     try {
@@ -88,7 +106,7 @@ class Api {
       throw ApiException('The server is taking too long (it may be waking up). Try again in a minute.');
     } catch (e) {
       if (e is ApiException) rethrow;
-      throw ApiException('Cannot reach the server. Check your internet connection.');
+      throw _Unreachable();
     }
   }
 
@@ -114,17 +132,22 @@ class Api {
 
   static Object? _data(Object? body) => body is Map && body.containsKey('data') ? body['data'] : body;
 
-  Future<Object?> send(String method, String path, {Object? body, Map<String, dynamic>? query, Map<String, String>? headers}) async {
-    final res = await _run(() async {
-      final req = http.Request(method, uri(path, query));
-      req.headers.addAll(_headers(headers));
-      if (body != null) {
-        req.headers['Content-Type'] = 'application/json';
-        req.body = jsonEncode(body);
-      }
-      return http.Response.fromStream(await _client.send(req));
-    });
-    return _data(_decode(res));
+  Future<Object?> send(String method, String path, {Object? body, Map<String, dynamic>? query}) async {
+    final to = uri(path, query);
+    final text = body == null ? null : jsonEncode(body);
+    Future<Object?> once(Map<String, String> headers) async {
+      final res = await _run(() async {
+        final req = http.Request(method, to)..headers.addAll(headers);
+        if (text != null) {
+          req.headers['Content-Type'] = 'application/json';
+          req.body = text;
+        }
+        return http.Response.fromStream(await _client.send(req));
+      });
+      return _data(_decode(res));
+    }
+
+    return method == 'GET' ? _read(() => once(_headers())) : _save('$method $to $text', once);
   }
 
   Future<Object?> get(String path, {Map<String, dynamic>? query}) => send('GET', path, query: query);
@@ -135,25 +158,21 @@ class Api {
 
   Future<List<Json>> getList(String path, {Map<String, dynamic>? query}) async => (await list(path, query: query)).items;
 
-  Future<Object?> post(String path, {Object? body, Map<String, dynamic>? query, Map<String, String>? headers}) =>
-      send('POST', path, body: body ?? <String, dynamic>{}, query: query, headers: headers);
+  Future<Object?> post(String path, {Object? body, Map<String, dynamic>? query}) => send('POST', path, body: body ?? <String, dynamic>{}, query: query);
   Future<Object?> put(String path, Object body) => send('PUT', path, body: body);
   Future<Object?> patch(String path, Object body) => send('PATCH', path, body: body);
   Future<Object?> delete(String path, {Map<String, dynamic>? query}) => send('DELETE', path, query: query);
 
-  Future<Paged> list(String path, {Map<String, dynamic>? query}) async {
-    final res = await _run(() => _client.get(uri(path, query), headers: _headers()));
-    return Paged.from(_decode(res));
-  }
+  Future<Paged> list(String path, {Map<String, dynamic>? query}) => _read(() async => Paged.from(_decode(await _run(() => _client.get(uri(path, query), headers: _headers())))));
 
   /// A raw text download (CSV reports).
-  Future<String> text(String path, {Map<String, dynamic>? query}) async {
-    final res = await _run(() => _client.get(uri(path, query), headers: _headers()));
-    if (res.statusCode < 200 || res.statusCode >= 300) _decode(res);
-    return utf8.decode(res.bodyBytes);
-  }
+  Future<String> text(String path, {Map<String, dynamic>? query}) => _read(() async {
+        final res = await _run(() => _client.get(uri(path, query), headers: _headers()));
+        if (res.statusCode < 200 || res.statusCode >= 300) _decode(res);
+        return utf8.decode(res.bodyBytes);
+      });
 
-  Future<Object?> upload(String path, {required List<int> bytes, required String filename, Map<String, String> fields = const {}, Map<String, dynamic>? query}) async {
+  Future<Object?> upload(String path, {required List<int> bytes, required String filename, Map<String, String> fields = const {}, Map<String, dynamic>? query}) {
     final ext = filename.split('.').last.toLowerCase();
     final type = switch (ext) {
       'png' => MediaType('image', 'png'),
@@ -163,13 +182,16 @@ class Api {
       'csv' => MediaType('text', 'csv'),
       _ => MediaType('application', 'octet-stream'),
     };
-    final res = await _run(() async {
-      final req = http.MultipartRequest('POST', uri(path, query))
-        ..headers.addAll(_headers())
-        ..fields.addAll(fields)
-        ..files.add(http.MultipartFile.fromBytes('file', bytes, filename: filename, contentType: type));
-      return http.Response.fromStream(await _client.send(req));
+    final to = uri(path, query);
+    return _save('POST $to $filename ${Object.hashAll(bytes)} $fields', (headers) async {
+      final res = await _run(() async {
+        final req = http.MultipartRequest('POST', to)
+          ..headers.addAll(headers)
+          ..fields.addAll(fields)
+          ..files.add(http.MultipartFile.fromBytes('file', bytes, filename: filename, contentType: type));
+        return http.Response.fromStream(await _client.send(req));
+      });
+      return _data(_decode(res));
     });
-    return _data(_decode(res));
   }
 }

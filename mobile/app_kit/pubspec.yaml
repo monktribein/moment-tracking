@@ -1,0 +1,20 @@
+name: app_kit
+description: Small parts every Moment Tracking app uses (loading shapes, pictures, search, saves that happen once).
+publish_to: "none"
+version: 1.0.0
+
+environment:
+  sdk: ">=3.7.0 <4.0.0"
+  flutter: ">=3.29.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0
+
+flutter:
+  uses-material-design: true

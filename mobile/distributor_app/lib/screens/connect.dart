@@ -82,7 +82,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
       appBar: AppBar(title: const Text('Connect')),
       body: RefreshIndicator(
         onRefresh: _load,
-        child: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 32), children: [
+        child: ListView(physics: const AlwaysScrollableScrollPhysics(), padding: const EdgeInsets.fromLTRB(16, 4, 16, 32), children: [
           Container(
             margin: const EdgeInsets.only(bottom: 16),
             padding: const EdgeInsets.all(20),
@@ -102,8 +102,9 @@ class _ConnectScreenState extends State<ConnectScreen> {
           if (d == null)
             _error != null
                 ? Message(_error!, icon: Icons.cloud_off, onRetry: _load)
-                : const Padding(padding: EdgeInsets.all(30), child: Center(child: CircularProgressIndicator()))
+                : const CardsSkeleton(rows: 2, lines: 4, picture: true)
           else ...[
+            if (_error != null) StaleNote(_error!, onRetry: _load),
             _Contact(
               role: 'Sales executive',
               name: executive.isEmpty ? 'Not assigned yet' : executive,

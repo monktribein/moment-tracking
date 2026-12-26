@@ -19,75 +19,51 @@ class PartiesScreen extends ConsumerStatefulWidget {
 }
 
 class _PartiesScreenState extends ConsumerState<PartiesScreen> {
-  final _loader = GlobalKey<LoaderState<Paged>>();
   String _search = '';
 
   @override
   Widget build(BuildContext context) {
-    final kind = widget.kind;
+    final kind = widget.kind, all = kind.plural.toLowerCase();
     final auth = ref.watch(authControllerProvider);
     final user = auth is SignedIn ? auth.user : null;
-    final api = PharmaApi(ref.read(apiClientProvider));
     final canAdd = user != null && user.can('${kind.permission}.manage');
     final canVisit = user != null && user.hasModule(PharmaModule.visits) && user.can('pharma_visits.record');
     return Scaffold(
       appBar: AppBar(title: Text(kind.plural)),
       floatingActionButton: canAdd
-          ? FloatingActionButton.extended(
-              onPressed: () async {
-                await context.push('/party/${kind.path}/new');
-                _loader.currentState?.reload();
-              },
-              icon: const Icon(Icons.add),
-              label: Text('Add ${kind.label.toLowerCase()}'),
-            )
+          ? FloatingActionButton.extended(heroTag: null, onPressed: () => context.push('/party/${kind.path}/new'), icon: const Icon(Icons.add), label: Text('Add ${kind.label.toLowerCase()}'))
           : null,
       body: Column(children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(14, 10, 14, 4),
-          child: TextField(
-            decoration: InputDecoration(prefixIcon: const Icon(Icons.search), hintText: 'Search ${kind.plural.toLowerCase()}'),
-            textInputAction: TextInputAction.search,
-            onSubmitted: (v) {
-              setState(() => _search = v.trim());
-              _loader.currentState?.reload();
-            },
-          ),
+          child: SearchField(decoration: InputDecoration(prefixIcon: const Icon(Icons.search), hintText: 'Search $all'), onSearch: (v) => setState(() => _search = v)),
         ),
         Expanded(
-          child: Loader<Paged>(
-            key: _loader,
-            load: () => api.parties(kind, search: _search, limit: 100),
-            isEmpty: (p) => p.items.isEmpty,
-            empty: EmptyView(text: 'No ${kind.plural.toLowerCase()} yet', hint: canAdd ? 'Add the first one with the button below.' : 'Your manager adds them from the dashboard.', icon: kind.icon),
-            builder: (context, p, reload) => ListView.builder(
-              padding: const EdgeInsets.fromLTRB(10, 4, 10, 90),
-              itemCount: p.items.length,
-              itemBuilder: (context, i) {
-                final r = p.items[i];
-                return EcoCard(
-                  onTap: () async {
-                    await context.push('/party/${kind.path}/${r['id']}');
-                    reload();
-                  },
-                  child: Row(children: [
-                    CircleAvatar(backgroundColor: kind.color.withValues(alpha: 0.12), child: Icon(kind.icon, color: kind.color)),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Text(kind.nameOf(r), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
-                        if (kind.subtitleOf(r).isNotEmpty) Text(kind.subtitleOf(r), style: const TextStyle(color: EcoColors.muted, fontSize: 12)),
-                      ]),
-                    ),
-                    if (canVisit)
-                      IconButton(
-                        tooltip: 'Record visit',
-                        icon: const Icon(Icons.add_location_alt_outlined, color: EcoColors.green),
-                        onPressed: () => context.push(Uri(path: '/visits/new', queryParameters: {'type': kind.type, 'party': r['id'] as String, 'name': kind.nameOf(r)}).toString()),
-                      ),
+          child: PagedList(
+            subject: _search,
+            load: (page) => PharmaApi(ref.read(apiClientProvider)).parties(kind, search: _search, page: page, limit: 50),
+            padding: const EdgeInsets.fromLTRB(14, 4, 14, 90),
+            empty: _search.isEmpty
+                ? EmptyView(text: 'No $all yet', hint: canAdd ? 'Add the first one with the button below.' : 'Your manager adds them from the dashboard.', icon: kind.icon)
+                : EmptyView(text: 'No $all match "$_search"', icon: Icons.search_off),
+            row: (_, r, __) => EcoCard(
+              onTap: () => context.push('/party/${kind.path}/${r['id']}'),
+              child: Row(children: [
+                CircleAvatar(backgroundColor: kind.color.withValues(alpha: 0.12), child: Icon(kind.icon, color: kind.color)),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(kind.nameOf(r), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+                    if (kind.subtitleOf(r).isNotEmpty) Text(kind.subtitleOf(r), style: const TextStyle(color: EcoColors.muted, fontSize: 12)),
                   ]),
-                );
-              },
+                ),
+                if (canVisit)
+                  IconButton(
+                    tooltip: 'Record visit',
+                    icon: const Icon(Icons.add_location_alt_outlined, color: EcoColors.green),
+                    onPressed: () => context.push(Uri(path: '/visits/new', queryParameters: {'type': kind.type, 'party': r['id'] as String, 'name': kind.nameOf(r)}).toString()),
+                  ),
+              ]),
             ),
           ),
         ),
@@ -112,21 +88,22 @@ class PartyDetailScreen extends ConsumerWidget {
     final canVisit = visitsOn && user.can('pharma_visits.record');
     final canEdit = user != null && user.can('${kind.permission}.manage');
 
-    Future<Map<String, dynamic>> load() async {
-      final row = await api.party(kind, id);
+    Future<({Map<String, dynamic> row, List<Map<String, dynamic>> visits})> load() async {
+      final row = api.party(kind, id);
       final visits = visitsOn
-          ? (await api.visits(doctorId: kind == PartyKind.doctor ? id : null, chemistId: kind == PartyKind.chemist ? id : null, stockistId: kind == PartyKind.stockist ? id : null)).items
-          : <Map<String, dynamic>>[];
-      return {'row': row, 'visits': visits};
+          ? api.visits(doctorId: kind == PartyKind.doctor ? id : null, chemistId: kind == PartyKind.chemist ? id : null, stockistId: kind == PartyKind.stockist ? id : null, limit: 15).then((p) => p.items)
+          : Future.value(const <Map<String, dynamic>>[]);
+      await Future.wait([row, visits]);
+      return (row: await row, visits: await visits);
     }
 
     return Scaffold(
       appBar: AppBar(title: Text(kind.label)),
-      body: Loader<Map<String, dynamic>>(
+      body: Loader(
         load: load,
-        builder: (context, d, reload) {
-          final r = (d['row'] as Map).cast<String, dynamic>();
-          final visits = (d['visits'] as List).cast<Map<String, dynamic>>();
+        skeleton: ecoPage,
+        builder: (context, d, _) {
+          final r = d.row, visits = d.visits;
           final mobile = r['mobile'] as String?;
           final address = [r['address'], r['city'], r['state'], r['pin']].where((v) => v != null && '$v'.isNotEmpty).join(', ');
           return ListView(padding: const EdgeInsets.all(14), children: [
@@ -142,13 +119,7 @@ class PartyDetailScreen extends ConsumerWidget {
                     ]),
                   ),
                   if (canEdit)
-                    IconButton(
-                      icon: const Icon(Icons.edit_outlined),
-                      onPressed: () async {
-                        await context.push('/party/${kind.path}/$id/edit');
-                        reload();
-                      },
-                    ),
+                    IconButton(tooltip: 'Edit', icon: const Icon(Icons.edit_outlined), onPressed: () => context.push('/party/${kind.path}/$id/edit')),
                 ]),
                 const Divider(height: 22),
                 if (kind == PartyKind.doctor) ...[
@@ -181,10 +152,7 @@ class PartyDetailScreen extends ConsumerWidget {
               const SizedBox(height: 10),
               FilledButton.icon(
                 style: FilledButton.styleFrom(backgroundColor: EcoColors.green, minimumSize: const Size.fromHeight(50)),
-                onPressed: () async {
-                  await context.push(Uri(path: '/visits/new', queryParameters: {'type': kind.type, 'party': id, 'name': kind.nameOf(r)}).toString());
-                  reload();
-                },
+                onPressed: () => context.push(Uri(path: '/visits/new', queryParameters: {'type': kind.type, 'party': id, 'name': kind.nameOf(r)}).toString()),
                 icon: const Icon(Icons.add_location_alt),
                 label: const Text('Record visit here'),
               ),
@@ -192,20 +160,17 @@ class PartyDetailScreen extends ConsumerWidget {
             if (visitsOn) ...[
               const SectionTitle('Recent visits'),
               if (visits.isEmpty) const EmptyView(text: 'No visits yet', icon: Icons.location_off_outlined),
-              for (final v in visits.take(15))
+              for (final v in visits)
                 EcoCard(
                   onTap: () => context.push('/visits/${v['id']}'),
-                  child: Row(children: [
-                    const Icon(Icons.place, color: EcoColors.green),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Text('${inDate(v['visitDate'])}  ${inTime(v['checkinAt'])}', style: const TextStyle(fontWeight: FontWeight.w700)),
-                        Text([v['employeeName'], if (v['jointEmployeeName'] != null) 'with ${v['jointEmployeeName']}'].join(' · '), style: const TextStyle(color: EcoColors.muted, fontSize: 12)),
-                      ]),
-                    ),
-                    DistanceText(v['distanceM'] as num?),
-                  ]),
+                  child: CardRow(
+                    leading: const Icon(Icons.place, color: EcoColors.green),
+                    lines: [
+                      Text('${inDate(v['visitDate'])}  ${inTime(v['checkinAt'])}', style: const TextStyle(fontWeight: FontWeight.w700)),
+                      Text([v['employeeName'], if (v['jointEmployeeName'] != null) 'with ${v['jointEmployeeName']}'].join(' · '), style: const TextStyle(color: EcoColors.muted, fontSize: 12)),
+                    ],
+                    end: [DistanceText(v['distanceM'] as num?)],
+                  ),
                 ),
             ],
           ]);
@@ -229,10 +194,11 @@ class PartyFormScreen extends ConsumerStatefulWidget {
 class _PartyFormScreenState extends ConsumerState<PartyFormScreen> {
   final _form = GlobalKey<FormState>();
   final Map<String, TextEditingController> _c = {};
-  String? _stockistId;
+
+  /// The stockist who supplies this chemist.
+  ({String id, String name})? _stockist;
   String _stockistKind = 'stockist';
-  List<Map<String, dynamic>> _stockists = [];
-  bool _loading = true;
+  late bool _loading = widget.id != null;
   bool _busy = false;
   Object? _error;
 
@@ -280,9 +246,9 @@ class _PartyFormScreenState extends ConsumerState<PartyFormScreen> {
   void initState() {
     super.initState();
     for (final f in _fields) {
-      _c[f.$1] = TextEditingController();
+      _c[f.$1] = TextEditingController(text: f.$1 == 'visitsPerMonth' && widget.id == null ? '1' : '');
     }
-    _load();
+    if (_loading) _load();
   }
 
   @override
@@ -294,24 +260,23 @@ class _PartyFormScreenState extends ConsumerState<PartyFormScreen> {
   }
 
   Future<void> _load() async {
-    final api = PharmaApi(ref.read(apiClientProvider));
     try {
-      if (widget.kind == PartyKind.chemist) _stockists = (await api.parties(PartyKind.stockist, limit: 100)).items;
-      if (widget.id != null) {
-        final r = await api.party(widget.kind, widget.id!);
-        for (final f in _fields) {
-          final v = r[f.$1];
-          _c[f.$1]!.text = v == null ? '' : '$v';
-        }
-        _stockistId = r['stockistId'] as String?;
-        _stockistKind = (r['kind'] as String?) ?? 'stockist';
-      } else if (widget.kind == PartyKind.doctor) {
-        _c['visitsPerMonth']!.text = '1';
+      final r = await PharmaApi(ref.read(apiClientProvider)).party(widget.kind, widget.id!);
+      if (!mounted) return;
+      for (final f in _fields) {
+        _c[f.$1]!.text = '${r[f.$1] ?? ''}';
       }
+      if (r['stockistId'] != null) _stockist = (id: r['stockistId'] as String, name: '${r['stockistName'] ?? 'Selected'}');
+      _stockistKind = (r['kind'] as String?) ?? 'stockist';
     } catch (e) {
       _error = e;
     }
     if (mounted) setState(() => _loading = false);
+  }
+
+  Future<void> _pickStockist() async {
+    final s = await pickDeskRecord(context, PharmaApi.pick(PartyKind.stockist), 'Stockist');
+    if (s != null && mounted) setState(() => _stockist = (id: s['id'] as String, name: PartyKind.stockist.nameOf(s)));
   }
 
   Future<void> _save() async {
@@ -326,7 +291,7 @@ class _PartyFormScreenState extends ConsumerState<PartyFormScreen> {
         body[f.$1] = v;
       }
     }
-    if (widget.kind == PartyKind.chemist && (_stockistId != null || widget.id != null)) body['stockistId'] = _stockistId ?? '';
+    if (widget.kind == PartyKind.chemist && (_stockist != null || widget.id != null)) body['stockistId'] = _stockist?.id ?? '';
     if (widget.kind == PartyKind.stockist) body['kind'] = _stockistKind;
     setState(() => _busy = true);
     final ok = await runSubmit(context, () => PharmaApi(ref.read(apiClientProvider)).saveParty(widget.kind, body, id: widget.id), success: widget.id == null ? '${widget.kind.label} added' : 'Saved');
@@ -341,15 +306,15 @@ class _PartyFormScreenState extends ConsumerState<PartyFormScreen> {
     return Scaffold(
       appBar: AppBar(title: Text(widget.id == null ? 'Add ${kind.label.toLowerCase()}' : 'Edit ${kind.label.toLowerCase()}')),
       body: _loading
-          ? const Center(child: CircularProgressIndicator())
+          ? const FormSkeleton()
           : _error != null
-              ? ErrorView(error: _error!, onRetry: () {
+              ? InTheMiddle(ErrorView(error: _error!, onRetry: () {
                   setState(() {
                     _loading = true;
                     _error = null;
                   });
                   _load();
-                })
+                }))
               : Form(
                   key: _form,
                   child: ListView(padding: const EdgeInsets.all(14), children: [
@@ -389,14 +354,11 @@ class _PartyFormScreenState extends ConsumerState<PartyFormScreen> {
                     if (kind == PartyKind.chemist)
                       Padding(
                         padding: const EdgeInsets.only(bottom: 12),
-                        child: DropdownButtonFormField<String?>(
-                          value: _stockists.any((s) => s['id'] == _stockistId) ? _stockistId : null,
+                        child: TapField(
                           decoration: const InputDecoration(labelText: 'Supplied by (stockist)'),
-                          items: [
-                            const DropdownMenuItem<String?>(value: null, child: Text('None')),
-                            for (final s in _stockists) DropdownMenuItem<String?>(value: s['id'] as String, child: Text(s['firmName'] as String? ?? '')),
-                          ],
-                          onChanged: (v) => setState(() => _stockistId = v),
+                          text: _stockist?.name,
+                          onTap: _pickStockist,
+                          onClear: () => setState(() => _stockist = null),
                         ),
                       ),
                     if (widget.id == null)

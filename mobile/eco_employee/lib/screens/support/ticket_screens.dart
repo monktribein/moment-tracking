@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:io';
 
 import 'package:eco_core/eco_core.dart';
@@ -21,11 +20,10 @@ class TicketsScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final api = ref.read(apiClientProvider);
     if (completed) {
       return Scaffold(
         appBar: AppBar(title: const Text('Completed jobs')),
-        body: _TicketList(load: () => api.page('/v1/complaints', query: {'status': 'closed', 'limit': 50})),
+        body: const _TicketList({'status': 'closed'}, empty: 'No completed jobs yet', hint: 'A job comes here once the customer has rated it and given the OTP.'),
       );
     }
     if (manager) return const ManagerComplaintsScreen();
@@ -43,10 +41,10 @@ class TicketsScreen extends ConsumerWidget {
           ),
         ),
         body: TabBarView(children: [
-          _TicketList(load: () => api.page('/v1/complaints', query: {'limit': 50}), hideClosed: true),
-          _TicketList(load: () => api.page('/v1/complaints', query: {'status': 'assigned', 'limit': 50})),
-          _TicketList(load: () => api.page('/v1/complaints', query: {'status': 'in_progress', 'limit': 50})),
-          _TicketList(load: () => api.page('/v1/complaints', query: {'scheduledDate': todayIst(), 'limit': 50}), hideClosed: true),
+          const _TicketList({}, hideClosed: true),
+          const _TicketList({'status': 'assigned'}, empty: 'No new tickets'),
+          const _TicketList({'status': 'in_progress'}, empty: 'No job is in progress', hint: 'Check in at the customer to start one.'),
+          const _TicketList({}, today: true, hideClosed: true, empty: 'No visits today'),
         ]),
       ),
     );
@@ -62,29 +60,16 @@ class ManagerComplaintsScreen extends ConsumerStatefulWidget {
 }
 
 class _ManagerComplaintsState extends ConsumerState<ManagerComplaintsScreen> {
-  final _search = TextEditingController();
-  Timer? _wait;
   String _term = '';
 
-  @override
-  void dispose() {
-    _wait?.cancel();
-    _search.dispose();
-    super.dispose();
-  }
-
-  void _typed(String v) {
-    _wait?.cancel();
-    _wait = Timer(const Duration(milliseconds: 400), () {
-      if (mounted) setState(() => _term = v.trim());
-    });
-  }
+  Widget _list(String? status, {required String empty, String? hint}) => _TicketList(
+        {if (status != null) 'status': status, 'search': _term},
+        empty: _term.isEmpty ? empty : 'No complaint matches "$_term" here',
+        hint: _term.isEmpty ? hint : null,
+      );
 
   @override
   Widget build(BuildContext context) {
-    final api = ref.read(apiClientProvider);
-    Map<String, dynamic> q([String? status]) => {'limit': 50, if (status != null) 'status': status, if (_term.isNotEmpty) 'search': _term};
-    final searching = _term.isNotEmpty;
     return DefaultTabController(
       length: 4,
       child: Scaffold(
@@ -101,27 +86,25 @@ class _ManagerComplaintsState extends ConsumerState<ManagerComplaintsScreen> {
         body: Column(children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(14, 10, 14, 0),
-            child: TextField(
-              controller: _search,
-              onChanged: _typed,
-              textInputAction: TextInputAction.search,
+            child: SearchField(
+              wait: const Duration(milliseconds: 400),
               decoration: InputDecoration(
                 hintText: 'Search complaint no., customer or serial no.',
                 prefixIcon: const Icon(Icons.search),
-                suffixIcon: _search.text.isEmpty ? null : IconButton(tooltip: 'Clear', icon: const Icon(Icons.close), onPressed: () => setState(() { _search.clear(); _term = ''; })),
                 filled: true,
                 fillColor: Colors.white,
                 border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
                 contentPadding: const EdgeInsets.symmetric(vertical: 10),
               ),
+              onSearch: (v) => setState(() => _term = v),
             ),
           ),
           Expanded(
             child: TabBarView(children: [
-              _TicketList(key: ValueKey('w$_term'), load: () => api.page('/v1/complaints', query: q('open')), emptyHint: searching ? 'No match here.' : 'Every complaint has an engineer.'),
-              _TicketList(key: ValueKey('a$_term'), load: () => api.page('/v1/complaints', query: q('assigned')), emptyHint: searching ? 'No match here.' : 'Nothing assigned and waiting.'),
-              _TicketList(key: ValueKey('p$_term'), load: () => api.page('/v1/complaints', query: q('in_progress')), emptyHint: searching ? 'No match here.' : 'No job is in progress.'),
-              _TicketList(key: ValueKey('l$_term'), load: () => api.page('/v1/complaints', query: q()), emptyHint: searching ? 'No complaint matches your search.' : 'No complaints yet.'),
+              _list('open', empty: 'Nothing is waiting', hint: 'Every complaint has an engineer.'),
+              _list('assigned', empty: 'Nothing assigned and waiting'),
+              _list('in_progress', empty: 'No job is in progress'),
+              _list(null, empty: 'No complaints yet'),
             ]),
           ),
         ]),
@@ -139,65 +122,66 @@ class EngineerJobsScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final api = ref.read(apiClientProvider);
     return Scaffold(
       appBar: AppBar(title: Text(name.isEmpty ? 'Engineer jobs' : '$name · jobs')),
-      body: _TicketList(load: () => api.page('/v1/complaints', query: {'engineerId': engineerId, 'limit': 50}), hideClosed: true, emptyHint: 'This engineer has no open jobs.'),
+      body: _TicketList({'engineerId': engineerId}, hideClosed: true, empty: 'No open jobs', hint: 'This engineer is free.'),
     );
   }
 }
 
-class _TicketList extends StatelessWidget {
-  const _TicketList({super.key, required this.load, this.hideClosed = false, this.emptyHint = 'Your support manager assigns complaints to you.'});
+class _TicketList extends ConsumerWidget {
+  const _TicketList(this.query, {this.today = false, this.hideClosed = false, this.empty = 'No tickets here', this.hint = 'Your support manager assigns complaints to you.'});
 
-  final String emptyHint;
+  final Map<String, dynamic> query;
 
-  final Future<Paged> Function() load;
+  /// Only the visits of today: of the day it is when they are loaded, for this page can stay open overnight.
+  final bool today;
   final bool hideClosed;
-
-  bool _keep(Map<String, dynamic> t) => !hideClosed || t['status'] != 'closed';
+  final String empty;
+  final String? hint;
 
   @override
-  Widget build(BuildContext context) {
-    return Loader<Paged>(
-      load: load,
-      isEmpty: (p) => p.items.where(_keep).isEmpty,
-      empty: EmptyView(text: 'No tickets here', hint: emptyHint, icon: Icons.assignment_turned_in_outlined),
-      builder: (context, p, reload) => ListView(padding: const EdgeInsets.all(14), children: [
-        for (final t in p.items.where(_keep))
-          EcoCard(
-            onTap: () async {
-              await context.push('/tickets/${t['id']}');
-              await reload();
-            },
-            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              CircleAvatar(
-                backgroundColor: const Color(0xFFEAF0FF),
-                child: Icon(t['productCategory'] == 'battery' ? Icons.battery_alert : Icons.electrical_services, color: EcoColors.blue),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Row(children: [
-                    Expanded(child: Text(words(t['category']), style: const TextStyle(fontWeight: FontWeight.w700))),
-                    Text('#${t['complaintNo']}', style: const TextStyle(fontSize: 11, color: EcoColors.muted)),
-                  ]),
-                  Text('${t['customerName']}', style: const TextStyle(fontWeight: FontWeight.w600)),
-                  if ('${t['engineerName'] ?? ''}'.isNotEmpty && t['status'] != 'open') Text('Engineer: ${t['engineerName']}', style: const TextStyle(fontSize: 12, color: EcoColors.blue, fontWeight: FontWeight.w600)),
-                  Row(children: [
-                    const Icon(Icons.location_on_outlined, size: 14, color: EcoColors.muted),
-                    Expanded(child: Text('${t['city'] ?? t['serviceAddress'] ?? ''}', style: const TextStyle(color: EcoColors.muted, fontSize: 12), overflow: TextOverflow.ellipsis)),
-                    if (t['scheduledDate'] != null) Text(inDate(t['scheduledDate']), style: const TextStyle(color: EcoColors.muted, fontSize: 12)),
-                  ]),
-                ]),
-              ),
-              const SizedBox(width: 6),
-              StatusChip('${t['status']}'),
-            ]),
-          ),
-      ]),
+  Widget build(BuildContext context, WidgetRef ref) {
+    return PagedList(
+      subject: query['search'],
+      load: (page) => ref.read(apiClientProvider).page('/v1/complaints', query: {...query, if (today) 'scheduledDate': todayIst(), 'page': page, 'limit': 50}),
+      keep: hideClosed ? (t) => t['status'] != 'closed' : null,
+      empty: EmptyView(text: empty, hint: hint, icon: Icons.assignment_turned_in_outlined),
+      row: (_, t, __) => _TicketCard(t),
     );
   }
+}
+
+class _TicketCard extends StatelessWidget {
+  const _TicketCard(this.t);
+
+  final Map<String, dynamic> t;
+
+  @override
+  Widget build(BuildContext context) => EcoCard(
+        onTap: () => context.push('/tickets/${t['id']}'),
+        child: CardRow(
+          atTop: true,
+          leading: CircleAvatar(
+            backgroundColor: const Color(0xFFEAF0FF),
+            child: Icon(t['productCategory'] == 'battery' ? Icons.battery_alert : Icons.electrical_services, color: EcoColors.blue),
+          ),
+          lines: [
+            Row(children: [
+              Expanded(child: Text(words(t['category']), style: const TextStyle(fontWeight: FontWeight.w700))),
+              Text('#${t['complaintNo']}', style: const TextStyle(fontSize: 11, color: EcoColors.muted)),
+            ]),
+            Text('${t['customerName']}', style: const TextStyle(fontWeight: FontWeight.w600)),
+            if ('${t['engineerName'] ?? ''}'.isNotEmpty && t['status'] != 'open') Text('Engineer: ${t['engineerName']}', style: const TextStyle(fontSize: 12, color: EcoColors.blue, fontWeight: FontWeight.w600)),
+            Row(children: [
+              const Icon(Icons.location_on_outlined, size: 14, color: EcoColors.muted),
+              Expanded(child: Text('${t['city'] ?? t['serviceAddress'] ?? ''}', style: const TextStyle(color: EcoColors.muted, fontSize: 12), overflow: TextOverflow.ellipsis)),
+              if (t['scheduledDate'] != null) Text(inDate(t['scheduledDate']), style: const TextStyle(color: EcoColors.muted, fontSize: 12)),
+            ]),
+          ],
+          end: [StatusChip('${t['status']}')],
+        ),
+      );
 }
 
 /// Ticket detail: customer, product, address and call; GPS check-in; service report;
@@ -279,6 +263,13 @@ class _TicketDetailScreenState extends ConsumerState<TicketDetailScreen> {
         });
   }
 
+  /// Has the customer rated by now?
+  Future<void> _lookAgain() async {
+    setState(() => _busy = true);
+    await _loader.currentState?.reload();
+    if (mounted) setState(() => _busy = false);
+  }
+
   Future<void> _requestRating() async {
     setState(() => _busy = true);
     await runSubmit(context, () => _api.post('/v1/complaints/${widget.id}/request-rating'), success: 'Rating request sent to the customer on WhatsApp');
@@ -308,6 +299,7 @@ class _TicketDetailScreenState extends ConsumerState<TicketDetailScreen> {
       appBar: AppBar(title: const Text('Ticket details')),
       body: Loader<Map<String, dynamic>>(
         key: _loader,
+        skeleton: ecoPage,
         load: () async => ((await _api.get('/v1/complaints/${widget.id}')) as Map).cast<String, dynamic>(),
         builder: (context, c, reload) {
           final status = '${c['status']}';
@@ -474,7 +466,7 @@ class _TicketDetailScreenState extends ConsumerState<TicketDetailScreen> {
           style: TextStyle(color: EcoColors.muted),
         ),
         const SizedBox(height: 10),
-        ElevatedButton.icon(onPressed: _busy ? null : () => _loader.currentState?.reload(), icon: const Icon(Icons.refresh), label: const Text('Customer has rated')),
+        ElevatedButton.icon(onPressed: _busy ? null : _lookAgain, icon: const Icon(Icons.refresh), label: const Text('Customer has rated')),
         const SizedBox(height: 8),
         OutlinedButton.icon(onPressed: _busy ? null : _requestRating, icon: const Icon(Icons.star_outline), label: const Text('Send the rating request again')),
       ]),

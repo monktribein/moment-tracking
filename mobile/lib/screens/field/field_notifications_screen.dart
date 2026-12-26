@@ -1,3 +1,4 @@
+import 'package:app_kit/app_kit.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -155,11 +156,13 @@ class _FieldNotificationsScreenState extends State<FieldNotificationsScreen> {
       _fillReadTab();
     } catch (e) {
       if (!mounted || generation != _generation) return;
+      // A reload that fails keeps what is already on screen.
+      final empty = _items.isEmpty;
       setState(() {
         _loading = false;
-        // A quiet reload that fails keeps what is already on screen.
-        if (!silent || _items.isEmpty) _error = _describe(e);
+        if (empty) _error = _describe(e);
       });
+      if (!silent && !empty) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(_describe(e))));
     }
   }
 
@@ -214,39 +217,70 @@ class _FieldNotificationsScreenState extends State<FieldNotificationsScreen> {
 
   Future<void> _open(AppNotification n) async {
     final api = context.read<ApiService>();
-    if (!n.isRead) {
-      try {
-        await api.fieldMarkNotificationRead(n.id);
-        if (mounted) {
-          setState(() {
-            final i = _items.indexWhere((x) => x.id == n.id);
-            if (i >= 0) {
-              if (_filter == _Filter.unread) {
-                _items.removeAt(i);
-                _total = _total > 0 ? _total - 1 : 0;
-              } else {
-                _items[i] = _items[i].copyWith(isRead: true);
-              }
-            }
-          });
-        }
-        NotificationService.instance.refreshUnread();
-      } catch (_) {
-        // The server did not confirm it, so it stays unread.
-      }
-    }
-    if (!mounted) return;
+    if (!n.isRead) _markRead(api, n);
     await openNotificationTarget(context, api, n.target);
   }
 
+  /// Shows it as read at once and tells the server; unread again when the server did not take it.
+  Future<void> _markRead(ApiService api, AppNotification n) async {
+    final badge = NotificationService.instance;
+    final i = _items.indexWhere((x) => x.id == n.id);
+    final list = _generation;
+    setState(() {
+      if (i >= 0) {
+        if (_filter == _Filter.unread) {
+          _items.removeAt(i);
+          _total = _total > 0 ? _total - 1 : 0;
+        } else {
+          _items[i] = _items[i].copyWith(isRead: true);
+        }
+      }
+    });
+    badge.setUnread(badge.unread.value - 1);
+    try {
+      await api.fieldMarkNotificationRead(n.id);
+    } catch (_) {
+      badge.setUnread(badge.unread.value + 1);
+      // A list loaded meanwhile already shows what the server says.
+      if (!mounted || i < 0 || list != _generation) return;
+      setState(() {
+        final now = _items.indexWhere((x) => x.id == n.id);
+        if (now >= 0) {
+          _items[now] = n;
+        } else {
+          _items.insert(i.clamp(0, _items.length), n);
+          _total++;
+        }
+      });
+      return;
+    }
+    badge.refreshUnread();
+  }
+
   Future<void> _markAllRead() async {
+    final badge = NotificationService.instance;
+    final before = List.of(_items);
+    final unread = badge.unread.value;
+    final list = _generation;
+    setState(() {
+      for (var i = 0; i < _items.length; i++) {
+        _items[i] = _items[i].copyWith(isRead: true);
+      }
+    });
+    badge.setUnread(0);
     try {
       await context.read<ApiService>().fieldMarkAllNotificationsRead();
-      if (!mounted) return;
-      NotificationService.instance.setUnread(0);
-      await _load(silent: true);
+      if (mounted) await _load(silent: true);
     } catch (e) {
+      badge.setUnread(unread);
       if (!mounted) return;
+      if (list == _generation) {
+        setState(() {
+          _items
+            ..clear()
+            ..addAll(before);
+        });
+      }
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Could not mark all as read: ${_describe(e)}')),
       );
@@ -273,6 +307,7 @@ class _FieldNotificationsScreenState extends State<FieldNotificationsScreen> {
             onPressed: _load,
           ),
         ],
+        bottom: RefreshLine(_loading && _items.isNotEmpty),
       ),
       body: Column(
         children: [
@@ -334,15 +369,7 @@ class _FieldNotificationsScreenState extends State<FieldNotificationsScreen> {
   }
 
   Widget _buildBody() {
-    if (_loading) {
-      return ListView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        children: const [
-          SizedBox(height: 160),
-          Center(child: CircularProgressIndicator()),
-        ],
-      );
-    }
+    if (_loading && _items.isEmpty) return const SkeletonList(rows: 7, gap: 8);
     if (_error != null) {
       return ListView(
         physics: const AlwaysScrollableScrollPhysics(),

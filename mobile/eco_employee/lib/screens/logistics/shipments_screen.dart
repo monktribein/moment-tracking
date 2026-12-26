@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 const _tabs = [('pending', 'To dispatch'), ('dispatched', 'On the way'), ('rejected', 'Rejected'), ('delivered', 'Delivered')];
+const _hints = {'pending': 'An approved order comes here to be sent.', 'dispatched': 'What you dispatch shows here until it is delivered.'};
 
 const shipmentLabels = {
   'pending': 'Pending dispatch',
@@ -46,17 +47,10 @@ class _ShipmentList extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final api = ref.read(apiClientProvider);
-    return Loader<Paged>(
-      load: () => api.page('/v1/logistics/shipments', query: {'status': status, 'limit': 50}),
-      isEmpty: (p) => p.items.isEmpty,
-      empty: EmptyView(text: 'Nothing ${status == 'pending' ? 'waiting to be dispatched' : status}', icon: Icons.local_shipping_outlined),
-      builder: (context, p, reload) => RefreshIndicator(
-        onRefresh: reload,
-        child: ListView(physics: const AlwaysScrollableScrollPhysics(), padding: const EdgeInsets.all(14), children: [
-          for (final s in p.items) _ShipmentCard(s, onChanged: reload),
-        ]),
-      ),
+    return PagedList(
+      load: (page) => ref.read(apiClientProvider).page('/v1/logistics/shipments', query: {'status': status, 'page': page, 'limit': 50}),
+      empty: EmptyView(text: 'Nothing ${status == 'pending' ? 'waiting to be dispatched' : status}', hint: _hints[status], icon: Icons.local_shipping_outlined),
+      row: (_, s, __) => _ShipmentCard(s),
     );
   }
 }
@@ -67,20 +61,16 @@ bool _overdue(Map s) {
 }
 
 class _ShipmentCard extends StatelessWidget {
-  const _ShipmentCard(this.s, {required this.onChanged});
+  const _ShipmentCard(this.s);
 
   final Map s;
-  final Future<void> Function() onChanged;
 
   @override
   Widget build(BuildContext context) {
     final overdue = _overdue(s);
     final items = s['itemCount'] ?? 0;
     return EcoCard(
-      onTap: () async {
-        await context.push('/shipments/${s['id']}');
-        await onChanged();
-      },
+      onTap: () => context.push('/shipments/${s['id']}'),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
           Expanded(child: Text('${s['shipmentNo']}', style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 15))),
@@ -166,6 +156,7 @@ class _ShipmentDetailScreenState extends ConsumerState<ShipmentDetailScreen> {
       appBar: AppBar(title: const Text('Shipment')),
       body: Loader<Map<String, dynamic>>(
         key: _loader,
+        skeleton: ecoPage,
         load: () async => ((await _api.get(_base)) as Map).cast<String, dynamic>(),
         builder: (context, s, reload) {
           final status = '${s['status']}';

@@ -1,3 +1,4 @@
+import 'package:app_kit/app_kit.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:intl/intl.dart';
@@ -119,7 +120,7 @@ class _FieldRouteScreenState extends State<FieldRouteScreen> {
         const Divider(height: 1),
         Expanded(
           child: _loading && data == null
-              ? const Center(child: CircularProgressIndicator())
+              ? const _RouteSkeleton()
               : _error != null
                   ? _Notice(icon: Icons.cloud_off, text: _error!, action: TextButton(onPressed: _load, child: const Text('Try again')))
                   : data == null || data.isEmpty
@@ -196,8 +197,8 @@ class _FieldRouteScreenState extends State<FieldRouteScreen> {
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Icon(icon, size: 18, color: color),
             const SizedBox(height: 6),
-            FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text(value, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 17))),
-            Text(label, style: const TextStyle(color: AppColors.muted, fontSize: 12)),
+            OneLine(value, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 17)),
+            OneLine(label, style: const TextStyle(color: AppColors.muted, fontSize: 12)),
           ]),
         ),
       );
@@ -230,6 +231,35 @@ class _FieldRouteScreenState extends State<FieldRouteScreen> {
       ]),
     );
   }
+}
+
+/// The map and the figures of a day while they load.
+class _RouteSkeleton extends StatelessWidget {
+  const _RouteSkeleton();
+
+  @override
+  Widget build(BuildContext context) => const Skeleton(
+        child: Column(children: [
+          Expanded(flex: 5, child: SkeletonBox(radius: 0, height: double.infinity)),
+          Expanded(
+            flex: 6,
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(14, 14, 14, 24),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Row(children: [
+                  Expanded(child: SkeletonBox(height: 78, radius: 14)),
+                  SizedBox(width: 8),
+                  Expanded(child: SkeletonBox(height: 78, radius: 14)),
+                  SizedBox(width: 8),
+                  Expanded(child: SkeletonBox(height: 78, radius: 14)),
+                ]),
+                SizedBox(height: 16),
+                SkeletonBox(width: 220, height: 11),
+              ]),
+            ),
+          ),
+        ]),
+      );
 }
 
 class _Notice extends StatelessWidget {

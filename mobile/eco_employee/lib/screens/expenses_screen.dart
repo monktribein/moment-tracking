@@ -7,70 +7,72 @@ import 'package:go_router/go_router.dart';
 
 const expenseCategories = ['Travel (field visit)', 'Fuel', 'Meals / local conveyance', 'Stay', 'Mobile / internet', 'Other'];
 
-/// Expense history.
-class ExpensesScreen extends ConsumerStatefulWidget {
-  const ExpensesScreen({super.key});
+/// The person's own expense claims.
+class ExpensesScreen extends ConsumerWidget {
+  const ExpensesScreen({super.key, this.employeeId});
+
+  /// The person's own number: someone who approves claims gets those of the team without it.
+  final String? employeeId;
 
   @override
-  ConsumerState<ExpensesScreen> createState() => _ExpensesScreenState();
-}
-
-class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
-  final key = GlobalKey<LoaderState<Paged>>();
-
-  @override
-  Widget build(BuildContext context) {
-    final api = ref.read(apiClientProvider);
+  Widget build(BuildContext context, WidgetRef ref) {
     return Scaffold(
       appBar: AppBar(title: const Text('Expenses')),
       floatingActionButton: FloatingActionButton.extended(
         backgroundColor: EcoColors.orange,
         foregroundColor: Colors.white,
-        onPressed: () async {
-          await context.push('/expenses/new');
-          await key.currentState?.reload();
-        },
+        onPressed: () => context.push('/expenses/new'),
         icon: const Icon(Icons.add),
         label: const Text('New expense claim'),
       ),
-      body: Loader<Paged>(
-        key: key,
-        load: () => api.page('/v1/expenses', query: {'limit': 50, 'sort': 'expenseDate'}),
-        isEmpty: (p) => p.items.isEmpty,
-        empty: const EmptyView(text: 'No expense claims yet', icon: Icons.receipt_long_outlined),
-        builder: (context, p, reload) => ListView(padding: const EdgeInsets.fromLTRB(14, 14, 14, 90), children: [
-          SummaryStrip(items: [
-            for (final s in const [('pending', 'Pending', EcoColors.orange), ('approved', 'Approved', EcoColors.green), ('rejected', 'Rejected', EcoColors.red)])
-              (label: s.$2, value: inr(p.items.where((x) => '${x['status']}' == s.$1).fold<num>(0, (a, x) => a + (((s.$1 == 'approved' ? x['amount'] : (x['claimedAmount'] ?? x['amount'])) as num?) ?? 0))), color: s.$3),
-          ]),
-          const SizedBox(height: 8),
-          for (final x in p.items)
-            EcoCard(
-              child: Row(children: [
-                const CircleAvatar(backgroundColor: Color(0xFFF1EBFF), child: Icon(Icons.receipt_long, color: EcoColors.violet)),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(words(x['category']), style: const TextStyle(fontWeight: FontWeight.w700)),
-                    Text('${inDate(x['expenseDate'])}${(x['description'] ?? '').toString().isEmpty ? '' : ' · ${x['description']}'}', style: const TextStyle(color: EcoColors.muted), maxLines: 2),
-                    if (((x['remainingAmount'] as num?) ?? 0) > 0)
-                      Text('Claimed ${inr(x['claimedAmount'])} · Approved ${inr(x['amount'])} · ${inr(x['remainingAmount'])} remaining', style: const TextStyle(color: EcoColors.orange, fontSize: 12)),
-                    if (x['approvalReason'] != null && x['approvalReason'].toString().isNotEmpty)
-                      Text('Note: ${x['approvalReason']}', style: const TextStyle(color: EcoColors.muted, fontSize: 12)),
-                    if (x['rejectionReason'] != null) Text('Reason: ${x['rejectionReason']}', style: const TextStyle(color: EcoColors.red, fontSize: 12)),
-                  ]),
-                ),
-                Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-                  Text(inr(x['amount']), style: const TextStyle(fontWeight: FontWeight.w800)),
-                  const SizedBox(height: 4),
-                  StatusChip('${x['status']}'),
-                ]),
-              ]),
-            ),
-        ]),
+      body: PagedList(
+        load: (page) => ref.read(apiClientProvider).page('/v1/expenses', query: {'page': page, 'limit': 50, 'sort': 'expenseDate', 'employeeId': employeeId}),
+        padding: const EdgeInsets.fromLTRB(14, 14, 14, 90),
+        empty: const EmptyView(text: 'No expense claims yet', hint: 'Tap "New expense claim" to ask for money you spent on work.', icon: Icons.receipt_long_outlined),
+        header: (all) => all.items.isEmpty ? null : Padding(padding: const EdgeInsets.only(bottom: 8), child: SummaryStrip(items: _totals(all))),
+        row: (_, x, __) => _ClaimCard(x),
       ),
     );
   }
+}
+
+/// What waits for a decision, was approved and was refused.
+List<({String label, String value, Color color})> _totals(Paged all) {
+  // The server adds up all claims. An older one does not: then it is those that are loaded.
+  num sum(String key, Set<String> statuses, List<String> fields) =>
+      ((all.extra['summary'] as Map?)?[key] as num?) ??
+      all.items.where((x) => statuses.contains(x['status'])).fold<num>(0, (a, x) => a + ((fields.map((f) => x[f]).firstWhere((v) => v != null, orElse: () => 0)) as num));
+  return [
+    (label: 'Pending', value: inr(sum('pending', {'submitted'}, ['claimedAmount', 'amount'])), color: EcoColors.orange),
+    (label: 'Approved', value: inr(sum('approved', {'approved', 'reimbursed'}, ['amount'])), color: EcoColors.green),
+    (label: 'Rejected', value: inr(sum('rejected', {'rejected'}, ['claimedAmount', 'amount'])), color: EcoColors.red),
+  ];
+}
+
+class _ClaimCard extends StatelessWidget {
+  const _ClaimCard(this.x);
+
+  final Map<String, dynamic> x;
+
+  @override
+  Widget build(BuildContext context) => EcoCard(
+        child: CardRow(
+          leading: const CircleAvatar(backgroundColor: Color(0xFFF1EBFF), child: Icon(Icons.receipt_long, color: EcoColors.violet)),
+          lines: [
+            Text(words(x['category']), style: const TextStyle(fontWeight: FontWeight.w700)),
+            Text('${inDate(x['expenseDate'])}${(x['description'] ?? '').toString().isEmpty ? '' : ' · ${x['description']}'}', style: const TextStyle(color: EcoColors.muted), maxLines: 2),
+            if (((x['remainingAmount'] as num?) ?? 0) > 0)
+              Text('Claimed ${inr(x['claimedAmount'])} · Approved ${inr(x['amount'])} · ${inr(x['remainingAmount'])} remaining', style: const TextStyle(color: EcoColors.orange, fontSize: 12)),
+            if (x['approvalReason'] != null && x['approvalReason'].toString().isNotEmpty)
+              Text('Note: ${x['approvalReason']}', style: const TextStyle(color: EcoColors.muted, fontSize: 12)),
+            if (x['rejectionReason'] != null) Text('Reason: ${x['rejectionReason']}', style: const TextStyle(color: EcoColors.red, fontSize: 12)),
+          ],
+          end: [
+            Text(inr(x['amount']), style: const TextStyle(fontWeight: FontWeight.w800)),
+            StatusChip('${x['status']}'),
+          ],
+        ),
+      );
 }
 
 /// New expense claim with an optional receipt photo (required above the company limit).

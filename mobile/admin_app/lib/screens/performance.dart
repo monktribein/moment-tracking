@@ -1,3 +1,4 @@
+import 'package:app_kit/app_kit.dart';
 import 'package:flutter/material.dart';
 
 import '../core/api.dart';
@@ -38,7 +39,7 @@ class PerformanceScreen extends StatelessWidget {
             final rows = (d['rows'] as List? ?? const []).whereType<Map>().toList();
             final low = (d['lowCount'] as num?)?.toInt() ?? 0;
             final noTarget = (d['noTargetCount'] as num?)?.toInt() ?? 0;
-            if (rows.isEmpty) return const Center(child: Text('No employees to show.'));
+            if (rows.isEmpty) return ListView(children: const [EmptyState('No employees yet', icon: Icons.groups_outlined)]);
             return ListView(padding: const EdgeInsets.all(16), children: [
               Text('${day(d['from'])} to ${day(d['to'])}', style: const TextStyle(color: AppColors.muted, fontWeight: FontWeight.w600)),
               const SizedBox(height: 10),
@@ -70,7 +71,7 @@ class _Figure extends StatelessWidget {
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(color: color.withValues(alpha: 0.10), borderRadius: BorderRadius.circular(14)),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: color, fontSize: 11.5, fontWeight: FontWeight.w700)),
+          OneLine(label, style: TextStyle(color: color, fontSize: 11.5, fontWeight: FontWeight.w700)),
           const SizedBox(height: 4),
           Text(value, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
         ]),
