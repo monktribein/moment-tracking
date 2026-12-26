@@ -8,6 +8,8 @@ import { Actor, Permissions, RequireModule } from "../../rbac/presentation/decor
 import { EcoController } from "../../rbac/presentation/eco-controller.decorator";
 import { ProductsService } from "../application/products.service";
 import { CreateProductDto, ProductQueryDto, SetActiveDto, UpdateProductDto } from "./products.dto";
+import { CacheFor } from "../../../common/cache/cache.interceptor";
+import { AllowSeconds } from "../../../common/interceptors/timeout.interceptor";
 
 @RequireModule("orders")
 @EcoController("products", "Eco Sor - Products")
@@ -16,6 +18,7 @@ export class ProductsController {
 
   /** Managers see all products; everyone else only active ones (the only ones that can be ordered). */
   @Get()
+  @CacheFor(60)
   @Permissions("products.view", "products.manage")
   async list(@Actor() actor: Principal, @Query() query: ProductQueryDto) {
     const r = await this.products.list(actor, query);
@@ -23,6 +26,7 @@ export class ProductsController {
   }
 
   @Get(":id")
+  @CacheFor(60)
   @Permissions("products.view", "products.manage")
   async get(@Actor() actor: Principal, @Param() { id }: IdParam) {
     return ok(await this.products.get(actor, id));
@@ -49,6 +53,7 @@ export class ProductsController {
   /** multipart/form-data, field "file": JPG or PNG, up to 2 MB. */
   @Post(":id/image")
   @Permissions("products.manage")
+  @AllowSeconds(120)
   @UseInterceptors(FileInterceptor("file", { storage: memoryStorage(), limits: { fileSize: 2 * 1024 * 1024 + 1, files: 1 } }))
   async image(@Actor() actor: Principal, @Param() { id }: IdParam, @UploadedFile() file: Express.Multer.File) {
     return ok(await this.products.setImage(actor, id, file));

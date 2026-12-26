@@ -41,8 +41,12 @@ export class PharmaScopeService {
 
   /** An active employee of the company (anyone: a joint-working manager is usually above the caller). */
   async assertCompanyEmployee(actor: Principal, employeeId: string, what = "Employee", db: Db = this.sql): Promise<void> {
-    const row = await db.one(`SELECT 1 FROM leads.employees WHERE id = $1 AND company_id = $2 AND is_active`, [employeeId, actor.companyId]);
-    if (!row) throw new BadRequestException(`${what} not found or inactive`);
+    await this.assertCompanyEmployees(actor, [employeeId], what, db);
+  }
+
+  async assertCompanyEmployees(actor: Principal, employeeIds: string[], what = "Employee", db: Db = this.sql): Promise<void> {
+    const found = await db.one<{ n: number }>(`SELECT count(*)::int AS n FROM leads.employees WHERE id = ANY($1::text[]) AND company_id = $2 AND is_active`, [employeeIds, actor.companyId]);
+    if (found?.n !== new Set(employeeIds).size) throw new BadRequestException(`${what} not found or inactive`);
   }
 
   /**

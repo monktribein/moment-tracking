@@ -1,7 +1,6 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException, UnauthorizedException } from "@nestjs/common";
-import { ConfigService } from "@nestjs/config";
 import { JwtService } from "@nestjs/jwt";
-import { compare, hash } from "bcryptjs";
+import { hashPassword, upgradePasswordHash, verifyNobody, verifyPassword } from "../../../common/auth/password";
 import { SqlService } from "../../../database/sql/sql.service";
 import { AuditService } from "../../audit/application/audit.service";
 import { ECO_TOKEN_SCOPE, type EcoTokenPayload, type Principal } from "../domain/principal";
@@ -11,8 +10,6 @@ import { tenDigits, WhatsAppService } from "../../notifications/application/what
 import { industryOf, type Industry } from "../../platform/domain/company-modules";
 import { domainProblem, normalizeDomain } from "../../platform/domain/company-domain";
 import { activeAdminCompanyId } from "../../super-admin/domain/super-admin.constants";
-
-const DUMMY_HASH = "$2b$10$CwTycUXWue0Thq9StjUM0uJ8.2LzvJFuG7cJ5SvQ2m5r7L1Z8d1mK";
 
 /** The signed-in person's company as the apps show it: name, industry and logo (a data: URL, or ""). */
 export interface EcoCompany {
@@ -34,15 +31,10 @@ export class EcoAuthService {
     private readonly sql: SqlService,
     private readonly rbac: RbacService,
     private readonly jwt: JwtService,
-    private readonly config: ConfigService,
     private readonly audit: AuditService,
     private readonly otp: MobileOtpService,
     private readonly whatsapp: WhatsAppService,
   ) {}
-
-  private get rounds(): number {
-    return Number(process.env.ECO_BCRYPT_ROUNDS) > 0 ? Number(process.env.ECO_BCRYPT_ROUNDS) : 10;
-  }
 
   /** Session lifetime: ECO_JWT_EXPIRES_IN (default 8h). After it the token is refused and the user signs in again. */
   get expiresIn(): string {
@@ -112,13 +104,14 @@ export class EcoAuthService {
     if (matches.length > 1) throw new UnauthorizedException("More than one account uses this email. Sign in with your mobile number.");
     const user = matches[0];
     if (!user) {
-      await compare(password, DUMMY_HASH);
+      await verifyNobody(password);
       throw invalid;
     }
-    if (!user.passwordHash || !(await compare(password, user.passwordHash))) throw invalid;
+    if (!user.passwordHash || !(await verifyPassword(password, user.passwordHash))) throw invalid;
     const reason = inactiveReason(user);
     if (reason) throw new UnauthorizedException(reason);
     await this.sql.exec(`UPDATE leads.lead_users SET last_login_at = now() WHERE id = $1`, [user.id]);
+    await upgradePasswordHash(password, user.passwordHash, (next, previous) => this.sql.exec(`UPDATE leads.lead_users SET password_hash = $2 WHERE id = $1 AND password_hash = $3`, [user.id, next, previous]));
     const principal = await this.rbac.principalFromRow(user);
     await this.audit.logQuietly(principal, "auth.login", "user", user.id, null, { role: principal.role });
     return { token: this.sign({ id: user.id, role: principal.role, tokenVersion: user.tokenVersion }), expiresIn: this.expiresIn, user: this.profile(principal, await this.companyOf(principal)) };
@@ -188,8 +181,8 @@ export class EcoAuthService {
   async changePassword(p: Principal, currentPassword: string, newPassword: string): Promise<{ token: string; expiresIn: string }> {
     if (p.kind === "admin") throw new BadRequestException("Change a Super Admin password from the console.");
     const user = await this.rbac.userRowById(p.id);
-    if (!user?.passwordHash || !(await compare(currentPassword, user.passwordHash))) throw new BadRequestException("Current password is incorrect");
-    const row = await this.sql.one<{ tokenVersion: number }>(`UPDATE leads.lead_users SET password_hash = $2, token_version = token_version + 1 WHERE id = $1 RETURNING token_version`, [p.id, await hash(newPassword, this.rounds)]);
+    if (!(await verifyPassword(currentPassword, user?.passwordHash))) throw new BadRequestException("Current password is incorrect");
+    const row = await this.sql.one<{ tokenVersion: number }>(`UPDATE leads.lead_users SET password_hash = $2, token_version = token_version + 1 WHERE id = $1 RETURNING token_version`, [p.id, await hashPassword(newPassword)]);
     // Other sessions end; the phone that changed the password registers itself again with its new session.
     await this.forgetDevices(p.id);
     await this.audit.logQuietly(p, "auth.password_changed", "user", p.id);
@@ -210,7 +203,7 @@ export class EcoAuthService {
     const mobile = tenDigits(user?.phone);
     if (!user || !mobile) throw new BadRequestException("The code is incorrect.");
     await this.otp.verify(mobile, "reset_password", code);
-    const updated = await this.sql.exec(`UPDATE leads.lead_users SET password_hash = $2, token_version = token_version + 1 WHERE id = $1`, [user.id, await hash(newPassword, this.rounds)]);
+    const updated = await this.sql.exec(`UPDATE leads.lead_users SET password_hash = $2, token_version = token_version + 1 WHERE id = $1`, [user.id, await hashPassword(newPassword)]);
     if (!updated) throw new ConflictException("Account not found");
     await this.forgetDevices(user.id);
     await this.audit.logQuietly({ id: user.id, role: user.roleCode, companyId: user.companyId }, "auth.password_reset", "user", user.id);

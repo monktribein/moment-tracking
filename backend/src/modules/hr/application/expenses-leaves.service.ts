@@ -47,22 +47,34 @@ export class ExpensesLeavesService {
   }
 
   // ---------------------------------------------------------------- expenses
-  listExpenses(actor: Principal, query: ExpenseQueryDto) {
+  /** One page of claims. With the first one come the amounts that wait, were approved and were refused, over all pages. */
+  async listExpenses(actor: Principal, query: ExpenseQueryDto) {
     const where = new Where().eq("x.company_id = ?", actor.companyId).eq("x.status = ?", query.status).eq("x.expense_date >= ?", query.from).eq("x.expense_date <= ?", query.to);
     this.visibility(actor, where, query.employeeId);
     where.search(["e.name", "x.category", "x.description"], query.search);
-    return paginate(this.sql, {
+    const claimed = "coalesce((x._extra->>'claimedAmount')::double precision, x.amount)";
+    const from = "leads.expenses x JOIN leads.employees e ON e.id = x.employee_id LEFT JOIN leads.roles r ON r.id = e.role_id";
+    const page = await paginate(this.sql, {
       select: `x.id, x.employee_id, e.name AS employee_name, x.expense_date, x.category,
-        coalesce((x._extra->>'claimedAmount')::double precision, x.amount) AS claimed_amount,
+        ${claimed} AS claimed_amount,
         x.amount,
         coalesce((x._extra->>'remainingAmount')::double precision, 0) AS remaining_amount,
         x.description, x._extra->>'approvalReason' AS approval_reason, x.receipt_key, x.visit_id, x.status, x.rejection_reason, x.reimbursed_at, x.reimbursement_ref, x.created_at`,
-      from: "leads.expenses x JOIN leads.employees e ON e.id = x.employee_id LEFT JOIN leads.roles r ON r.id = e.role_id",
+      from,
       where,
       sorts: { expenseDate: "x.expense_date", createdAt: "x.created_at", amount: "x.amount", status: "x.status" },
       query,
       tiebreak: "x.id",
     });
+    if (page.page > 1) return page;
+    const summary = await this.sql.one<{ pending: number; approved: number; rejected: number }>(
+      `SELECT coalesce(sum(${claimed}) FILTER (WHERE x.status = 'submitted'), 0)::double precision AS pending,
+              coalesce(sum(x.amount) FILTER (WHERE x.status IN ('approved', 'reimbursed')), 0)::double precision AS approved,
+              coalesce(sum(${claimed}) FILTER (WHERE x.status = 'rejected'), 0)::double precision AS rejected
+         FROM ${from} ${where.sql}`,
+      where.params,
+    );
+    return { ...page, summary };
   }
 
   async createExpense(actor: Principal, dto: CreateExpenseDto, idempotencyKey?: string) {

@@ -30,6 +30,7 @@ import {
   UpdateStockistDto,
   VisitQueryDto,
 } from "./pharma.dto";
+import { CacheFor } from "../../../backend/src/common/cache/cache.interceptor";
 
 /**
  * Pharma edition, phase 1 (/api/v1/pharma/...): Doctor, Chemist and Stockist CRM, the product
@@ -48,6 +49,7 @@ export class PharmaController {
   ) {}
 
   @Get("dashboard")
+  @CacheFor(30)
   @Permissions("dashboard.view")
   async dashboard(@Actor() actor: Principal, @Query() query: DashboardQueryDto) {
     return ok(await this.field.dashboard(actor, query));

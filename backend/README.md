@@ -19,7 +19,7 @@ migration tools in `database/`. Every route lives under `/api`; the lead system'
 | `src/modules/platform/` | The platform owner's API: companies and their Super Admin accounts |
 | `src/modules/uploads/` | Cloudinary uploads (agent photos / documents) |
 | `src/database/` | Postgres model layer + `pg/registry.generated.ts` (table map) |
-| `database/` | `migrate.js`, `verify.js`, `generate.js` and `migrations/` |
+| `database/` | `migrate.js`, `verify.js`, `backup.js`, `restore.js`, `generate.js` and `migrations/` |
 | `test/movement-tracking.pg-spec.ts` | Whole-API test on a fresh, throw-away Postgres, including company isolation |
 | `test/companies-upgrade.pg-spec.ts` | Upgrading a database from before companies (migration 0003) |
 
@@ -203,6 +203,8 @@ Distributors, purchase requests and payment verification, sales visits, customer
    ```
 3. `GET /api/health/live` = process up; `GET /api/health` = database reachable too.
 
+Node 22.15 up to 24 (`engines` in `package.json`). Render reads it from there, unless `NODE_VERSION` is set in its environment.
+
 ### Upgrading a server from before companies
 
 1. Add `PLATFORM_OWNER_EMAIL`, `PLATFORM_OWNER_PASSWORD` (6+ characters) and `PLATFORM_OWNER_NAME`
@@ -212,6 +214,106 @@ Distributors, purchase requests and payment verification, sales visits, customer
    **Default company**. They keep signing in as before and see the same data.
 3. Sign in to the dashboard as the platform owner, rename *Default company*, and add the other
    companies. `SUPER_ADMIN_*` can be removed from the environment.
+
+### First release with Argon2id (migration 0030)
+
+1. Make a backup (below) and run `npm run db:migrate`. The API also starts without migration 0030, but then background
+   jobs, remembered saves and response times stay on one server and are lost at a restart.
+2. Set `PASSWORD_UPGRADE_ON_LOGIN=false` for this release. Older releases cannot read Argon2id: without it, everyone who
+   signed in on the new release would be locked out if you went back. New and changed passwords are Argon2id at once.
+3. When the release has run well for a few days, remove the setting. Hashes are then replaced as people sign in.
+
+### Deploying with automatic rollback
+
+Render keeps the old version when a new one does not build, start or reach the database, if the service has the health
+check path `/api/health/ready` (Settings > Health Checks, or `render.yaml`). `tools/deploy-backend.mjs` also catches a
+version that starts but does not work: it deploys, watches the API for 5 minutes, and puts the old version back after
+three failed checks in a row or when more than 5% of the requests fail.
+
+```bash
+RENDER_API_KEY=... RENDER_SERVICE_ID=srv-... API_URL=https://<your-api>/api METRICS_TOKEN=... node tools/deploy-backend.mjs
+node tools/deploy-backend.mjs --rollback     # the same settings: only put the previous version back
+```
+
+The same from GitHub: Actions > *Deploy the API* > Run workflow. It needs the secrets `RENDER_API_KEY` and `METRICS_TOKEN`
+and the variables `RENDER_SERVICE_ID` and `API_URL` (repository Settings > Secrets and variables > Actions). A rollback
+changes the code, never the database, which is why migrations only add.
+
+## Backups
+
+```bash
+BACKUP_PASSPHRASE=... npm run db:backup                                    # writes backups/movement-tracking-<time>.sql.gz.enc
+BACKUP_PASSPHRASE=... RESTORE_DATABASE_URL=... npm run db:restore -- <file>  # into a new, empty database
+```
+
+- The backup reads the database in `SUPABASE_DB_URL` as it was at one moment, while the API runs. A restore makes the
+  tables with the migrations, loads the rows and checks them. It refuses a database that has something in it.
+- **Every night:** `.github/workflows/backup.yml` makes an encrypted backup at 02:00 (India), restores it into an empty
+  Postgres to prove that it works, and keeps it for 30 days in GitHub. To switch it on (repository Settings > Secrets and
+  variables > Actions): the secrets `BACKUP_DATABASE_URL` (the Session pooler address: GitHub cannot reach the direct one)
+  and `BACKUP_PASSPHRASE` (20+ characters), and the variable `BACKUPS_ENABLED` = `true`. Then run it once by hand
+  (Actions > *Back up the database* > Run workflow). GitHub sends an email when a night fails. The workflow must be on the
+  main branch, together with all migrations the database has.
+- **A second copy** in an S3-compatible bucket (7 days and 12 months): the variables `BACKUP_S3_BUCKET`,
+  `BACKUP_S3_ENDPOINT`, `BACKUP_S3_REGION` and the secrets `BACKUP_S3_ACCESS_KEY`, `BACKUP_S3_SECRET_KEY`.
+- **Write the passphrase down** somewhere safe. Without it nobody can open the backups.
+- Not in a backup: photos (Cloudinary) and private files (the storage bucket).
+- After a restore: `npm run db:migrate` if the code is newer, then point `SUPABASE_DB_URL` to the new database.
+
+## Running several servers
+
+The API keeps nothing a second server would miss, so you can run as many as you like behind a load balancer; no
+"sticky sessions" are needed.
+
+| What | Where it is kept |
+| --- | --- |
+| Sign-ins | in the token (or the dashboard's cookie), checked against the database |
+| Cache, rate limits | Redis (`REDIS_URL`); without it in each server's memory |
+| Background jobs, timed work, remembered saves (`Idempotency-Key`), response times | Postgres, migration 0030 |
+| Payment proofs and receipts | the bucket (`STORAGE_DRIVER=s3`). `local` keeps them on one server's disk |
+
+So before the second server: `REDIS_URL` and `STORAGE_DRIVER=s3`. On Render: Scaling > number of instances (paid plans);
+`render.yaml` has the rest. Behind your own nginx: `TRUST_PROXY=true` and:
+
+```nginx
+upstream movement_tracking {
+  least_conn;
+  server 10.0.0.11:5100 max_fails=3 fail_timeout=10s;
+  server 10.0.0.12:5100 max_fails=3 fail_timeout=10s;
+  keepalive 32;
+}
+server {
+  listen 443 ssl;
+  client_max_body_size 12m;            # the largest upload is 10 MB
+  location /api/ {
+    proxy_pass http://movement_tracking;
+    proxy_http_version 1.1;
+    proxy_set_header Connection "";
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $remote_addr;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_read_timeout 250s;           # longer than the longest upload
+  }
+}
+```
+
+A server that stops first finishes its requests and jobs. Behind a balancer that asks `/api/health/ready` (HAProxy, AWS,
+Kubernetes; plain nginx does not), set `SHUTDOWN_DRAIN_SECONDS=15`: the server says "not ready" for that long before it closes.
+
+Each server opens up to `SUPABASE_POOL_MAX` + `ECO_PG_POOL_MAX` connections (15): keep the sum below your Supabase limit.
+
+## Speed, errors and traces
+
+- **Response times:** the platform owner sees p50, p95 and p99 per route in the dashboard (*API speed*), kept for 14 days. When
+  the p95 of 5 minutes goes above `P95_ALERT_MS`, the log gets a warning and `ALERT_WEBHOOK_URL` a message.
+- **Logs:** in production one JSON line per request, with the request id that is also in the `X-Request-Id` header and in every
+  error answer. Passwords, tokens, codes and search texts are never written.
+- **Traces:** set `OTEL_EXPORTER_OTLP_ENDPOINT` and `OTEL_EXPORTER_OTLP_HEADERS`; each trace shows a request with its queries
+  and calls to other services.
+- **When another service is down:** after 5 failures in a row WhatsApp, push, photo storage and file storage are left alone for
+  30 seconds, so requests fail fast instead of waiting. The *API speed* page shows which.
+- **Saving twice:** any `POST`, `PUT`, `PATCH` or `DELETE` may send an `Idempotency-Key` (8 to 128 characters). The same key
+  gives the first answer again for a day, with `Idempotent-Replayed: true`, instead of saving a second time.
 
 ## Push notifications (Firebase Cloud Messaging)
 
@@ -280,5 +382,5 @@ and `npm run db:migrate`. Migrations only add — never drop or alter.
 
 ```bash
 npm run lint && npm run typecheck && npm test
-npm run test:pg        # starts its own throw-away Postgres
+npm run test:pg        # starts its own throw-away Postgres; REDIS_TEST_URL=redis://... tests with a real Redis
 ```

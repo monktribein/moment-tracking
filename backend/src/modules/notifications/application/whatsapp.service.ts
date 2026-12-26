@@ -1,8 +1,10 @@
 import { Injectable, Logger } from "@nestjs/common";
 import { Cron, CronExpression } from "@nestjs/schedule";
+import { JobsService } from "../../../common/jobs/jobs.service";
+import { CircuitBreaker, CircuitOpenError } from "../../../common/resilience/circuit-breaker";
 import { SqlService } from "../../../database/sql/sql.service";
 import { createProvider, whatsappEnv } from "../infrastructure/whatsapp-providers";
-import { IN_APP_EVENTS, type InAppEvent, type WhatsAppEvent, type WhatsAppProvider } from "../domain/whatsapp.types";
+import { IN_APP_EVENTS, type InAppEvent, type SendResult, type WhatsAppEvent, type WhatsAppProvider } from "../domain/whatsapp.types";
 import { PushService } from "./push.service";
 
 export interface NotifyInput {
@@ -17,13 +19,17 @@ export interface NotifyInput {
   body?: string;
   /** Template variables, in order. Stored in whatsapp_logs and reused by retries. */
   params?: string[];
-  /** A one-time code: sent, but never stored and never retried. */
+  /** A one-time code: sent at once, but never stored and never retried. */
   otp?: string;
+  /** Send now and return the real outcome, for a caller who has to tell the person whether it arrived. */
+  wait?: boolean;
   entity?: string;
   entityId?: string;
 }
 
 export const MAX_WHATSAPP_RETRIES = 3;
+/** Job: sends the message that is waiting in whatsapp_logs. */
+const SEND_JOB = "whatsapp.send";
 
 /** Digits of an Indian mobile, or null when it is not a valid 10-digit number. */
 export const tenDigits = (value: string | null | undefined): string | null => {
@@ -39,12 +45,15 @@ export class WhatsAppService {
   private readonly provider: WhatsAppProvider = createProvider(this.env);
   private readonly country = process.env.WHATSAPP_COUNTRY_CODE ?? "91";
   private readonly language = process.env.WHATSAPP_LANGUAGE ?? "en";
+  private readonly circuit = new CircuitBreaker(`WhatsApp (${this.provider.name})`);
   private retrying = false;
 
   constructor(
     private readonly sql: SqlService,
     private readonly push: PushService,
+    private readonly jobs: JobsService,
   ) {
+    jobs.handle(SEND_JOB, ({ logId }: { logId: string }) => this.sendQueued(logId));
     if (this.env.provider !== "log" && !this.env.apiKey) this.logger.error(`WHATSAPP_PROVIDER=${this.env.provider} but WHATSAPP_API_KEY is empty: every message will fail.`);
   }
 
@@ -62,38 +71,31 @@ export class WhatsAppService {
   }
 
   /**
-   * Creates the in-app notification (and push) for userId, records the message in whatsapp_logs, sends it and updates the row with the
-   * outcome. Never throws: a failed message must not fail the business action
-   * that triggered it (the retry job picks failures up).
+   * Creates the in-app notification (and push) for userId and records the message in whatsapp_logs. The
+   * sending itself is a job, so the person who saved something does not wait for WhatsApp ("queued");
+   * one-time codes and `wait` are sent before this returns. Never throws: a failed message must not fail
+   * the business action that triggered it (the retry job picks failures up).
    */
-  async notify(input: NotifyInput): Promise<{ status: "sent" | "failed" | "skipped"; logId?: string }> {
+  async notify(input: NotifyInput): Promise<{ status: "sent" | "queued" | "failed" | "skipped"; logId?: string }> {
     try {
-      if (input.userId) {
-        const title = input.title ?? input.event.replace(/_/g, " ");
-        const body = input.body ?? "";
-        const note = await this.sql.one<{ id: string }>(
-          `INSERT INTO leads.notifications (company_id, user_id, event, title, body, data, channel, sent_at)
-           VALUES ($1, $2, $3, $4, $5, $6::jsonb, 'in_app', now()) RETURNING id`,
-          [input.companyId, input.userId, input.event, title, body, JSON.stringify({ entity: input.entity ?? null, entityId: input.entityId ?? null })],
-        );
-        // In the background: the business action does not wait for Firebase.
-        this.push.sendToUser(input.userId, {
-          title,
-          body,
-          data: { notificationId: note?.id ?? "", event: input.event, entity: input.entity ?? "", entityId: input.entityId ?? "" },
-        });
-      }
+      if (input.userId) await this.inApp([input.userId], input);
       const mobile = tenDigits(input.mobile);
       if (!mobile || (IN_APP_EVENTS as readonly string[]).includes(input.event)) return { status: "skipped" };
       const template = this.templateFor(input.event);
+      const later = !input.otp && !input.wait;
+      // next_retry_at: if the job gets lost, the retry job finds the message after a quarter of an hour.
       const row = await this.sql.one<{ id: string }>(
-        `INSERT INTO leads.whatsapp_logs (company_id, event, recipient, template, payload, status, entity, entity_id)
-         VALUES ($1, $2, $3, $4, $5::jsonb, 'queued', $6, $7) RETURNING id`,
-        [input.companyId, input.event, `${this.country}${mobile}`, template, JSON.stringify({ params: input.params ?? [], hasOtp: Boolean(input.otp), retryable: !input.otp }), input.entity ?? null, input.entityId ?? null],
+        `INSERT INTO leads.whatsapp_logs (company_id, event, recipient, template, payload, status, entity, entity_id, next_retry_at)
+         VALUES ($1, $2, $3, $4, $5::jsonb, 'queued', $6, $7, CASE WHEN $8 THEN now() + interval '15 minutes' END) RETURNING id`,
+        [input.companyId, input.event, `${this.country}${mobile}`, template, JSON.stringify({ params: input.params ?? [], hasOtp: Boolean(input.otp), retryable: !input.otp }), input.entity ?? null, input.entityId ?? null, later],
       );
       const logId = row!.id;
-      const result = await this.dispatch(logId, `${this.country}${mobile}`, template, input.params ?? [], input.otp, 0);
-      return { status: result ? "sent" : "failed", logId };
+      if (later) {
+        await this.jobs.add(SEND_JOB, { logId });
+        return { status: "queued", logId };
+      }
+      const sent = await this.dispatch(logId, `${this.country}${mobile}`, template, input.params ?? [], input.otp, 0);
+      return { status: sent ? "sent" : "failed", logId };
     } catch (error) {
       this.logger.error(`notify(${input.event}) failed: ${(error as Error).message}`);
       return { status: "failed" };
@@ -101,30 +103,68 @@ export class WhatsAppService {
   }
 
   /**
-   * The same in-app notification (and push) for many people, a few at a time so a big company
-   * does not open hundreds of database connections at once. Returns how many were notified.
+   * The same in-app notification (and push) for many people, with one statement however many they are.
+   * Never throws. Returns how many were notified.
    */
-  async notifyUsers(userIds: string[], input: Omit<NotifyInput, "userId" | "mobile" | "otp" | "params">): Promise<number> {
+  async notifyUsers(userIds: string[], input: Omit<NotifyInput, "userId" | "mobile" | "otp" | "params" | "wait">): Promise<number> {
     const ids = [...new Set(userIds.filter(Boolean))];
-    for (let i = 0; i < ids.length; i += 20) await Promise.all(ids.slice(i, i + 20).map((userId) => this.notify({ ...input, userId })));
-    return ids.length;
+    if (!ids.length) return 0;
+    try {
+      return await this.inApp(ids, input);
+    } catch (error) {
+      this.logger.error(`notifyUsers(${input.event}) failed: ${(error as Error).message}`);
+      return 0;
+    }
+  }
+
+  private async inApp(userIds: string[], input: Omit<NotifyInput, "userId">): Promise<number> {
+    const title = input.title ?? input.event.replace(/_/g, " ");
+    const body = input.body ?? "";
+    const notes = await this.sql.all<{ id: string; userId: string }>(
+      `INSERT INTO leads.notifications (company_id, user_id, event, title, body, data, channel, sent_at)
+       SELECT $1, u.id, $3, $4, $5, $6::jsonb, 'in_app', now() FROM leads.lead_users u WHERE u.id = ANY($2::text[]) RETURNING id, user_id`,
+      [input.companyId, userIds, input.event, title, body, JSON.stringify({ entity: input.entity ?? null, entityId: input.entityId ?? null })],
+    );
+    await this.push.sendToUsers(
+      notes.map((n) => ({ userId: n.userId, notificationId: n.id })),
+      { title, body, data: { event: input.event, entity: input.entity ?? "", entityId: input.entityId ?? "" } },
+    );
+    return notes.length;
+  }
+
+  private async sendQueued(logId: string): Promise<void> {
+    const m = await this.sql.one<{ recipient: string; template: string; payload: { params?: string[] } | null; status: string }>(`SELECT recipient, template, payload, status FROM leads.whatsapp_logs WHERE id = $1`, [logId]);
+    // Not "queued": it went out just before the server that had this job stopped.
+    if (m?.status === "queued") await this.dispatch(logId, m.recipient, m.template, m.payload?.params ?? [], undefined, 0);
   }
 
   private async dispatch(logId: string, to: string, template: string, params: string[], otp: string | undefined, retries: number): Promise<boolean> {
-    const result = await this.provider.send({ to, template, language: this.language, params, otp });
+    let result: SendResult;
+    let notTried = false;
+    try {
+      result = await this.circuit.run(
+        () => this.provider.send({ to, template, language: this.language, params, otp }),
+        (r) => Boolean(r.unavailable),
+      );
+    } catch (error) {
+      notTried = error instanceof CircuitOpenError;
+      result = { ok: false, error: (error as Error).message };
+    }
     if (result.ok) {
       await this.sql.exec(`UPDATE leads.whatsapp_logs SET status = 'sent', provider_msg_id = $2, retries = $3::double precision, error = NULL, next_retry_at = NULL, sent_at = now() WHERE id = $1`, [logId, result.providerMsgId ?? null, retries]);
       return true;
     }
-    const exhausted = retries >= MAX_WHATSAPP_RETRIES || Boolean(otp);
+    // While WhatsApp is down nothing is tried, so that does not use up one of the message's retries.
+    const tries = notTried ? Math.max(0, retries - 1) : retries;
+    const exhausted = tries >= MAX_WHATSAPP_RETRIES || Boolean(otp);
     await this.sql.exec(
       `UPDATE leads.whatsapp_logs SET status = 'failed', error = $2, retries = $3::double precision, next_retry_at = ${exhausted ? "NULL" : "now() + ($3::double precision + 1) * interval '2 minutes'"} WHERE id = $1`,
-      [logId, result.error ?? "send failed", retries],
+      [logId, result.error ?? "send failed", tries],
     );
     return false;
   }
 
-  /** Retries failed messages (at most 3 times each, spaced out). One-time codes are never retried. */
+  /** Retries failed messages (at most 3 times each, spaced out, within a day). One-time codes are never retried. */
   @Cron(CronExpression.EVERY_MINUTE)
   async retryFailed(): Promise<number> {
     if (this.retrying || process.env.WHATSAPP_RETRY_ENABLED === "false") return 0;
@@ -132,7 +172,7 @@ export class WhatsAppService {
     try {
       const due = await this.sql.all<{ id: string; recipient: string; template: string; payload: { params?: string[]; retryable?: boolean }; retries: number }>(
         `SELECT id, recipient, template, payload, retries FROM leads.whatsapp_logs
-          WHERE status = 'failed' AND retries < $1 AND next_retry_at IS NOT NULL AND next_retry_at <= now() AND coalesce((payload->>'retryable')::boolean, true)
+          WHERE status IN ('failed', 'queued') AND retries < $1 AND next_retry_at IS NOT NULL AND next_retry_at <= now() AND created_at > now() - interval '1 day' AND coalesce((payload->>'retryable')::boolean, true)
           ORDER BY next_retry_at LIMIT 25`,
         [MAX_WHATSAPP_RETRIES],
       );

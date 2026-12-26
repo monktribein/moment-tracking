@@ -9,10 +9,9 @@ import {
   NotFoundException,
 } from "@nestjs/common";
 import { InjectModel } from "../../../database/orm-nest";
-import { hash } from "bcryptjs";
+import { hashPassword } from "../../../common/auth/password";
 import { Types, type Model } from "../../../database/orm";
 import { escapeRegex } from "../../../common/utils/escape-regex";
-import { leadCollectionConfig } from "../config/lead-collection.config";
 import {
   DEFAULT_LEAD_REGIONS,
   LEAD_CONNECTION,
@@ -47,8 +46,6 @@ export interface LeadAdminActor {
  */
 @Injectable()
 export class LeadUsersService {
-  private readonly config = leadCollectionConfig();
-
   constructor(
     @InjectModel(LEAD_USER_MODEL, LEAD_CONNECTION)
     private readonly leadUsers: Model<LeadUserDocument>,
@@ -176,6 +173,15 @@ export class LeadUsersService {
     return { _id: this.objectId(id), companyId: this.company(companyId) };
   }
 
+  /** Everyone who works in the field (agents and supervisors), active or not. */
+  async fieldTeamIds(companyId: string, location: LocationScope = null): Promise<string[]> {
+    const rows = await this.leadUsers
+      .find(withLocation({ companyId: this.company(companyId), role: { $in: ["field_agent", "field_supervisor"] } }, location, AGENT_LOCATION_FIELDS))
+      .select("_id")
+      .lean<{ _id: unknown }[]>();
+    return rows.map((row) => String(row._id));
+  }
+
   async list(companyId: string, query: LeadUserQueryDto, location: LocationScope = null): Promise<{
     items: LeadUserListRow[];
     total: number;
@@ -289,7 +295,7 @@ export class LeadUsersService {
       name: dto.name.trim(),
       phone,
       email: dto.email?.trim().toLowerCase() ?? "",
-      passwordHash: await hash(dto.password, this.config.bcryptRounds),
+      passwordHash: await hashPassword(dto.password),
       role: dto.role ?? "field_agent",
       status: dto.status ?? "active",
       state: dto.state.trim(),
@@ -382,7 +388,7 @@ export class LeadUsersService {
     const row = await this.leadUsers.findOneAndUpdate(
       this.one(companyId, id),
       {
-        $set: { passwordHash: await hash(dto.password ?? temporaryPassword!, this.config.bcryptRounds) },
+        $set: { passwordHash: await hashPassword(dto.password ?? temporaryPassword!) },
         $inc: { tokenVersion: 1 },
       },
       { new: true },

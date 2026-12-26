@@ -1,7 +1,10 @@
-import { Body, Get, HttpCode, Param, Post } from "@nestjs/common";
+import { Body, Get, Header, HttpCode, Param, Post } from "@nestjs/common";
 import { Throttle } from "@nestjs/throttler";
+import { loginLimits } from "../../../common/throttling/login-limits";
 import { accountRateLimitTracker } from "../../../common/throttling/rate-limit-trackers";
 import { ok } from "../../../common/eco/http";
+import { Repeatable } from "../../../common/idempotency/idempotency.interceptor";
+import { IssuesSession } from "../../../common/session/session-cookie";
 import { EcoAuthService } from "../application/eco-auth.service";
 import type { Principal } from "../domain/principal";
 import { ChangePasswordDto, EcoLoginDto, ForgotPasswordDto, ResetPasswordDto } from "./auth.dto";
@@ -18,7 +21,8 @@ export class EcoAuthController {
   @Post("login")
   @OpenRoute()
   @HttpCode(200)
-  @Throttle(perAccount(10))
+  @Throttle(loginLimits("identifier"))
+  @IssuesSession()
   async login(@Body() dto: EcoLoginDto) {
     return ok(await this.auth.login(dto.identifier, dto.password));
   }
@@ -31,6 +35,8 @@ export class EcoAuthController {
   @Get("brand/:key")
   @OpenRoute()
   @Throttle({ default: { limit: 60, ttl: 60_000 } })
+  // Public and the same for everyone: the browser need not ask again every time the page opens.
+  @Header("Cache-Control", "public, max-age=60")
   async brand(@Param("key") key: string) {
     return ok(await this.auth.brand(key));
   }
@@ -42,6 +48,8 @@ export class EcoAuthController {
 
   @Post("refresh")
   @HttpCode(200)
+  @Repeatable()
+  @IssuesSession()
   async refresh(@Actor() actor: Principal) {
     return ok(await this.auth.refresh(actor));
   }
@@ -56,6 +64,7 @@ export class EcoAuthController {
   @Post("change-password")
   @HttpCode(200)
   @Throttle({ default: { limit: 10, ttl: 900_000 } })
+  @IssuesSession()
   async changePassword(@Actor() actor: Principal, @Body() dto: ChangePasswordDto) {
     return ok(await this.auth.changePassword(actor, dto.currentPassword, dto.newPassword));
   }

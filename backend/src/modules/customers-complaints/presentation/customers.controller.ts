@@ -2,6 +2,7 @@ import { Body, Get, Headers, HttpCode, Param, Post, Query } from "@nestjs/common
 import { Throttle } from "@nestjs/throttler";
 import { accountRateLimitTracker } from "../../../common/throttling/rate-limit-trackers";
 import { ok, paged } from "../../../common/eco/http";
+import { SelfIdempotent } from "../../../common/idempotency/idempotency.interceptor";
 import { IdParam } from "../../../common/eco/params";
 import type { Principal } from "../../rbac/domain/principal";
 import { Actor, OpenRoute, Permissions, RequireModule, RequireRoles } from "../../rbac/presentation/decorators";
@@ -100,6 +101,7 @@ export class ComplaintsController {
   @Post()
   @RequireRoles("customer")
   @Permissions("complaints.create")
+  @SelfIdempotent()
   async create(@Actor() actor: Principal, @Body() dto: CreateComplaintDto, @Headers("idempotency-key") key?: string) {
     return ok(await this.customers.createComplaint(actor, dto, key));
   }
@@ -109,6 +111,7 @@ export class ComplaintsController {
   @RequireRoles("distributor")
   @Permissions("complaints.create")
   @Throttle({ default: { limit: 60, ttl: 3_600_000 } })
+  @SelfIdempotent()
   async createForCustomer(@Actor() actor: Principal, @Body() dto: CreateCustomerComplaintDto, @Headers("idempotency-key") key?: string) {
     return ok(await this.customers.createForCustomer(actor, dto, key));
   }

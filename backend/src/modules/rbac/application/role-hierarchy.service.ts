@@ -195,15 +195,11 @@ export class RoleHierarchyService {
         [actor.companyId, employeeIds],
       );
       if (rows.length !== new Set(employeeIds).size) throw new BadRequestException("One or more employees were not found");
-      let changed = 0;
-      for (const e of rows) {
-        if (e.roleId === roleId) continue;
-        await db.exec(`UPDATE leads.employees SET role_id = $2 WHERE id = $1`, [e.id, roleId]);
-        await db.exec(`UPDATE leads.lead_users SET role = $2, role_id = $3, token_version = token_version + 1 WHERE id = $1`, [e.userId, role.code, roleId]);
-        await this.audit.log(actor, "employee.role_changed", "employee", e.id, { roleId: e.roleId }, { roleId, role: role.code }, null, db);
-        changed++;
-      }
-      return { roleId, assigned: changed };
+      const changed = rows.filter((e) => e.roleId !== roleId);
+      await db.exec(`UPDATE leads.employees SET role_id = $2 WHERE id = ANY($1::text[])`, [changed.map((e) => e.id), roleId]);
+      await db.exec(`UPDATE leads.lead_users SET role = $2, role_id = $3, token_version = token_version + 1 WHERE id = ANY($1::text[])`, [changed.map((e) => e.userId), role.code, roleId]);
+      await this.audit.logEach(actor, "employee.role_changed", "employee", changed.map((e) => ({ id: e.id, old: { roleId: e.roleId }, new: { roleId, role: role.code } })), db);
+      return { roleId, assigned: changed.length };
     });
   }
 
@@ -226,12 +222,16 @@ export class RoleHierarchyService {
         const name = (id: string | null) => roles.find((r) => r.id === id)?.name ?? "no role";
         if (!manager.roleId || !this.ancestors(roles, employee.roleId).has(manager.roleId))
           throw new BadRequestException(`${manager.name} (${name(manager.roleId)}) is not above ${employee.name} (${name(employee.roleId)}) in the role hierarchy`);
-        // Walk up from the manager: reaching the employee would make the line circular.
-        let cursor: string | null = manager.managerId;
-        for (let i = 0; cursor && i < MAX_DEPTH; i++) {
-          if (cursor === employeeId) throw new BadRequestException("That would make the reporting line circular");
-          cursor = (await db.one<{ managerId: string | null }>(`SELECT manager_id FROM leads.employees WHERE id = $1`, [cursor]))?.managerId ?? null;
-        }
+        // Everyone above the manager: finding the employee there would make the line circular.
+        const loop = await db.one(
+          `WITH RECURSIVE above AS (
+             SELECT manager_id AS id, 1 AS depth FROM leads.employees WHERE id = $1
+             UNION ALL
+             SELECT e.manager_id, above.depth + 1 FROM leads.employees e JOIN above ON e.id = above.id WHERE above.depth < $3
+           ) SELECT 1 FROM above WHERE id = $2 LIMIT 1`,
+          [managerId, employeeId, MAX_DEPTH],
+        );
+        if (loop) throw new BadRequestException("That would make the reporting line circular");
       }
       await db.exec(`UPDATE leads.employees SET manager_id = $2 WHERE id = $1`, [employeeId, managerId]);
       await this.audit.log(actor, "employee.manager_changed", "employee", employeeId, { managerId: employee.managerId }, { managerId }, null, db);

@@ -5,6 +5,7 @@ import { IsIn, IsInt, IsNotEmpty, IsString, MaxLength, Min } from "class-validat
 import type { Response } from "express";
 import { memoryStorage } from "multer";
 import { ok } from "../../../common/eco/http";
+import { AllowSeconds } from "../../../common/interceptors/timeout.interceptor";
 import { can, type Principal } from "../../rbac/domain/principal";
 import { Actor, OpenRoute } from "../../rbac/presentation/decorators";
 import { EcoController } from "../../rbac/presentation/eco-controller.decorator";
@@ -34,6 +35,7 @@ export class FilesController {
    */
   @Post("uploads")
   @HttpCode(201)
+  @AllowSeconds(180)
   @UseInterceptors(FileInterceptor("file", { storage: memoryStorage(), limits: { fileSize: 5 * 1024 * 1024 + 1, files: 1 } }))
   async upload(@Actor() actor: Principal, @UploadedFile() file: Express.Multer.File, @Body() dto: UploadDto) {
     return ok(await this.storage.storeImage(actor.companyId, dto.scope, actor.id, file));
@@ -54,6 +56,9 @@ export class FilesController {
   async file(@Query() query: FileQueryDto, @Res() res: Response) {
     if (!query.key.includes("/")) throw new BadRequestException("Invalid key");
     const { body, mime } = await this.storage.readSigned(query.key, query.exp, query.sig);
-    res.set({ "Content-Type": mime, "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff", "Content-Disposition": "inline" }).send(body);
+    // The link itself is the permission, and the dashboard, on another address, shows the picture in its page.
+    res
+      .set({ "Content-Type": mime, "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff", "Content-Disposition": "inline", "Cross-Origin-Resource-Policy": "cross-origin" })
+      .send(body);
   }
 }

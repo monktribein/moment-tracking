@@ -450,6 +450,57 @@ export class LeadTrackingService {
     return rows;
   }
 
+  /**
+   * Kilometres per attendance day (YYYY-MM-DD) over all of these agents, from `from` until now. A finished
+   * shift has its total saved, so only the shifts still open (or never measured) need their GPS points,
+   * read in one query per day instead of one per agent.
+   */
+  async kmByDay(companyId: string, agentIds: string[], from: string): Promise<Map<string, number>> {
+    const km = new Map<string, number>();
+    if (!companyId || !agentIds.length) return km;
+    const now = Date.now();
+    const add = (record: any, value: number) => km.set(String(record.date), (km.get(String(record.date)) ?? 0) + value);
+    const shifts: any[] = await this.attendance
+      .find({ companyId, date: { $gte: from }, agentId: { $in: agentIds }, checkInTime: { $ne: null } })
+      .select("agentId date checkInTime checkOutTime checkedOut checkInCoords checkOutCoords notes distanceKm trackedPoints distanceMeasuredAt distanceSource")
+      .lean();
+
+    const toMeasure = new Map<string, any[]>();
+    for (const shift of shifts) {
+      const saved = this.isFinished(shift, now) ? this.savedDistance(shift, now) : null;
+      if (saved) add(shift, saved.km);
+      else toMeasure.set(String(shift.date), [...(toMeasure.get(String(shift.date)) ?? []), shift]);
+    }
+
+    for (const sameDay of toMeasure.values()) {
+      const windows = sameDay.map((shift) => this.shiftWindow(shift, now));
+      const points: any[] = await this.pings
+        .find({
+          agentId: { $in: sameDay.map((shift) => this.objectId(String(shift.agentId))) },
+          recordedAt: { $gte: new Date(Math.min(...windows.map((w) => w.start))), $lte: new Date(Math.max(...windows.map((w) => w.end))) },
+        })
+        .sort({ recordedAt: 1 })
+        .select("agentId lat lng accuracy recordedAt")
+        .lean();
+      const byAgent = new Map<string, any[]>();
+      for (const point of points) {
+        const list = byAgent.get(String(point.agentId));
+        if (list) list.push(point);
+        else byAgent.set(String(point.agentId), [point]);
+      }
+      for (const [i, shift] of sameDay.entries()) {
+        const own = (byAgent.get(String(shift.agentId)) ?? []).filter((p) => {
+          const at = new Date(p.recordedAt).getTime();
+          return at >= windows[i].start && at <= windows[i].end;
+        });
+        const summary = this.buildShift(shift, own);
+        // Measured for the first time after it ended: saved, so it is never measured again.
+        add(shift, this.isFinished(shift, now) ? await this.measureFinished(shift, summary, own.length) : summary.totalKm);
+      }
+    }
+    return km;
+  }
+
   private objectId(id: string): Types.ObjectId | string {
     return Types.ObjectId.isValid(id) ? new Types.ObjectId(id) : id;
   }
@@ -694,12 +745,13 @@ export class LeadTrackingService {
   /**
    * Per-day totals across a range, for the history picker. Each day is measured
    * from its points with the current rules, so the picker matches the day view.
+   * With `routes` each day also carries that day view itself.
    */
   async history(
     agentId: string,
     query: TrackingHistoryQueryDto,
   ): Promise<
-    { date: string; fixes: number; totalKm: number; firstAt: Date; lastAt: Date }[]
+    { date: string; fixes: number; totalKm: number; firstAt: Date; lastAt: Date; day?: DaySummary }[]
   > {
     const match: Record<string, unknown> = {
       agentId: this.objectId(agentId),
@@ -739,13 +791,11 @@ export class LeadTrackingService {
       byDay.set(String(point.date), list);
     }
 
-    return (rows as any[]).map((row) => ({
-      date: String(row._id),
-      fixes: Number(row.fixes ?? 0),
-      totalKm: summariseDay(String(row._id), this.refilter(byDay.get(String(row._id)) ?? [])).totalKm,
-      firstAt: row.firstAt,
-      lastAt: row.lastAt,
-    }));
+    return (rows as any[]).map((row) => {
+      const date = String(row._id);
+      const day = summariseDay(date, this.refilter(byDay.get(date) ?? []));
+      return { date, fixes: Number(row.fixes ?? 0), totalKm: day.totalKm, firstAt: row.firstAt, lastAt: row.lastAt, ...(query.routes ? { day } : {}) };
+    });
   }
 
   /**

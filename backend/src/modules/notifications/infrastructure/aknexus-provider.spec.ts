@@ -54,7 +54,7 @@ describe("AK Nexus WhatsApp", () => {
 
   it("fails on an HTTP error or a reply that is not JSON", async () => {
     global.fetch = reply(500, "Server error") as any;
-    expect(await new AknexusProvider(env).send({ to: "91", template: "complaint_closed", language: "en", params: [] })).toEqual({ ok: false, error: "AK Nexus 500: Server error" });
+    expect(await new AknexusProvider(env).send({ to: "91", template: "complaint_closed", language: "en", params: [] })).toEqual({ ok: false, error: "AK Nexus 500: Server error", unavailable: true });
     global.fetch = reply(200, "<html>login</html>") as any;
     expect((await new AknexusProvider(env).send({ to: "91", template: "complaint_closed", language: "en", params: [] })).ok).toBe(false);
   });

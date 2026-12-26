@@ -71,6 +71,8 @@ export interface SendResult {
   ok: boolean;
   providerMsgId?: string;
   error?: string;
+  /** The service itself did not work (no answer, 5xx, too many requests), as opposed to refusing this message. */
+  unavailable?: boolean;
 }
 
 /** A WhatsApp Business provider adapter. */

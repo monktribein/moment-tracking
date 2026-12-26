@@ -1,6 +1,9 @@
 {
   "name": "movement-tracking-workspace",
   "private": true,
+  "engines": {
+    "node": ">=22.15 <25"
+  },
   "scripts": {
     "start": "cd mobile && flutter run",
     "android": "cd mobile && flutter run",

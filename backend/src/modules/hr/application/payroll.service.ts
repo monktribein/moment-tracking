@@ -64,32 +64,42 @@ export class PayrollService {
     return row;
   }
 
-  /** The inputs of the day-by-day calculation for one employee and month. */
-  private async facts(db: Db, companyId: string, emp: { id: string; userId: string }, month: string): Promise<DayFacts[]> {
+  /** The inputs of the day-by-day calculation for these employees and month, by employee id. Three queries, however many employees. */
+  private async facts(db: Db, companyId: string, emps: { id: string; userId: string }[], month: string): Promise<Map<string, DayFacts[]>> {
     const days = monthDays(month);
     const first = days[0].date;
     const last = days[days.length - 1].date;
-    const [attendance, holidays, leaves] = await Promise.all([
-      db.all<any>(`SELECT date, checked_in, checked_out, total_working_minutes, status FROM leads.lead_attendances WHERE company_id = $1 AND agent_id = $2 AND date BETWEEN $3 AND $4`, [companyId, emp.userId, first, last]),
-      db.all<{ holidayDate: string }>(`SELECT holiday_date FROM leads.holidays WHERE company_id = $1 AND holiday_date BETWEEN $2 AND $3 AND NOT is_optional`, [companyId, first, last]),
-      db.all<any>(`SELECT from_date, to_date, leave_type FROM leads.leaves WHERE employee_id = $1 AND status = 'approved' AND from_date <= $3 AND to_date >= $2`, [emp.id, first, last]),
-    ]);
-    const att = new Map(attendance.map((a) => [a.date, a]));
+    const attendance = await db.all<any>(
+      `SELECT agent_id, date, checked_in, checked_out, total_working_minutes, status FROM leads.lead_attendances WHERE company_id = $1 AND agent_id = ANY($2::text[]) AND date BETWEEN $3 AND $4`,
+      [companyId, emps.map((e) => e.userId), first, last],
+    );
+    const holidays = await db.all<{ holidayDate: string }>(`SELECT holiday_date FROM leads.holidays WHERE company_id = $1 AND holiday_date BETWEEN $2 AND $3 AND NOT is_optional`, [companyId, first, last]);
+    const leaves = await db.all<any>(
+      `SELECT employee_id, from_date, to_date, leave_type FROM leads.leaves WHERE employee_id = ANY($1::text[]) AND status = 'approved' AND from_date <= $3 AND to_date >= $2 ORDER BY from_date, id`,
+      [emps.map((e) => e.id), first, last],
+    );
+    const att = new Map(attendance.map((a) => [`${a.agentId} ${a.date}`, a]));
     const hol = new Set(holidays.map((h) => h.holidayDate));
-    return days.map(({ date, weekday }) => {
-      const a = att.get(date);
-      const leave = leaves.find((l) => l.fromDate <= date && l.toDate >= date);
-      const attended = Boolean(a && a.status !== "absent" && (a.checkedIn || a.status === "present" || a.status === "half_day"));
-      return {
-        date,
-        weekday,
-        attended,
-        workedMinutes: a?.status === "half_day" ? 0 : (a?.totalWorkingMinutes ?? null),
-        checkedOut: Boolean(a?.checkedOut || a?.status === "half_day"),
-        holiday: hol.has(date),
-        leaveType: leave?.leaveType ?? null,
-      };
-    });
+    return new Map(
+      emps.map((emp) => {
+        const own = leaves.filter((l) => l.employeeId === emp.id);
+        const facts = days.map(({ date, weekday }) => {
+          const a = att.get(`${emp.userId} ${date}`);
+          const leave = own.find((l) => l.fromDate <= date && l.toDate >= date);
+          const attended = Boolean(a && a.status !== "absent" && (a.checkedIn || a.status === "present" || a.status === "half_day"));
+          return {
+            date,
+            weekday,
+            attended,
+            workedMinutes: a?.status === "half_day" ? 0 : (a?.totalWorkingMinutes ?? null),
+            checkedOut: Boolean(a?.checkedOut || a?.status === "half_day"),
+            holiday: hol.has(date),
+            leaveType: leave?.leaveType ?? null,
+          };
+        });
+        return [emp.id, facts];
+      }),
+    );
   }
 
   /**
@@ -110,24 +120,30 @@ export class PayrollService {
         [actor.companyId, employeeId ?? null, monthEnd],
       );
       if (employeeId && !emps.length) throw new NotFoundException("Employee not found, inactive, or not yet joined in that month");
-      const summary = { created: 0, updated: 0, skipped: [] as { employee: string; reason: string }[] };
-      for (const e of emps) {
-        const existing = await db.one<any>(`SELECT id, status, adjustments FROM leads.payroll WHERE employee_id = $1 AND month = $2 FOR UPDATE`, [e.id, month]);
-        if (existing && existing.status !== "draft") {
-          summary.skipped.push({ employee: e.name, reason: `already ${existing.status}` });
-          continue;
-        }
-        const adjustments = existing?.adjustments ?? 0;
-        const days = await this.facts(db, actor.companyId, { id: e.id, userId: e.userId }, month);
-        const r = computePayroll({ fixedSalary: e.salary, weeklyOff: e.weeklyOff ?? ["sunday"], days, asOf, adjustments, settings });
-        if (existing) {
-          await db.exec(`UPDATE leads.payroll SET fixed_salary = $2, calc_days = $3, payable_days = $4, unpaid_leave_days = $5, net_payable = $6 WHERE id = $1`, [existing.id, e.salary, r.calcDays, r.payableDays, r.unpaidDays, r.netPayable]);
-          summary.updated++;
-        } else {
-          await db.exec(`INSERT INTO leads.payroll (id, company_id, employee_id, month, fixed_salary, calc_days, payable_days, unpaid_leave_days, adjustments, net_payable) VALUES (${NEW_ID}, $1, $2, $3, $4, $5, $6, $7, 0, $8)`, [actor.companyId, e.id, month, e.salary, r.calcDays, r.payableDays, r.unpaidDays, r.netPayable]);
-          summary.created++;
-        }
-      }
+      const existing = new Map(
+        (await db.all<any>(`SELECT id, employee_id, status, adjustments FROM leads.payroll WHERE employee_id = ANY($1::text[]) AND month = $2 ORDER BY employee_id FOR UPDATE`, [emps.map((e) => e.id), month])).map((p) => [p.employeeId, p]),
+      );
+      const locked = (e: { id: string }) => existing.has(e.id) && existing.get(e.id).status !== "draft";
+      const open = emps.filter((e) => !locked(e));
+      const facts = await this.facts(db, actor.companyId, open, month);
+      const rows = open.map((e) => ({
+        payrollId: existing.get(e.id)?.id ?? null,
+        employeeId: e.id,
+        salary: e.salary,
+        ...computePayroll({ fixedSalary: e.salary, weeklyOff: e.weeklyOff ?? ["sunday"], days: facts.get(e.id)!, asOf, adjustments: existing.get(e.id)?.adjustments ?? 0, settings }),
+      }));
+      const input = `jsonb_to_recordset($1::jsonb) AS r("payrollId" text, "employeeId" text, salary double precision, "calcDays" double precision, "payableDays" double precision, "unpaidDays" double precision, "netPayable" double precision)`;
+      const updated = await db.exec(
+        `UPDATE leads.payroll p SET fixed_salary = r.salary, calc_days = r."calcDays", payable_days = r."payableDays", unpaid_leave_days = r."unpaidDays", net_payable = r."netPayable"
+           FROM ${input} WHERE p.id = r."payrollId"`,
+        [JSON.stringify(rows.filter((r) => r.payrollId))],
+      );
+      const created = await db.exec(
+        `INSERT INTO leads.payroll (id, company_id, employee_id, month, fixed_salary, calc_days, payable_days, unpaid_leave_days, adjustments, net_payable)
+         SELECT ${NEW_ID}, $2, r."employeeId", $3, r.salary, r."calcDays", r."payableDays", r."unpaidDays", 0, r."netPayable" FROM ${input}`,
+        [JSON.stringify(rows.filter((r) => !r.payrollId)), actor.companyId, month],
+      );
+      const summary = { created, updated, skipped: emps.filter(locked).map((e) => ({ employee: e.name as string, reason: `already ${existing.get(e.id).status}` })) };
       await this.audit.log(actor, "payroll.generated", "payroll", null, null, { month, employeeId: employeeId ?? null, ...summary }, null, db);
       return { month, asOf, settings, ...summary };
     });

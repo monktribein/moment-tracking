@@ -1,4 +1,4 @@
-import { Injectable, type OnModuleDestroy } from "@nestjs/common";
+import { Injectable, type OnApplicationShutdown } from "@nestjs/common";
 import { nodePgPool, type PgPool, type Queryable } from "../pg/pool";
 
 export type Row = Record<string, any>;
@@ -40,8 +40,9 @@ export class Db {
  * database and same SUPABASE_DB_URL as the rest of the API.
  */
 @Injectable()
-export class SqlService extends Db implements OnModuleDestroy {
+export class SqlService extends Db implements OnApplicationShutdown {
   private readonly pool: PgPool;
+  private readonly lastWork: (() => Promise<unknown>)[] = [];
 
   constructor() {
     const url = process.env.SUPABASE_DB_URL;
@@ -70,7 +71,14 @@ export class SqlService extends Db implements OnModuleDestroy {
     }
   }
 
-  async onModuleDestroy(): Promise<void> {
+  /** Work that still needs the database after the last request, when the server stops. Nest gives no order for that. */
+  beforeClosing(work: () => Promise<unknown>): void {
+    this.lastWork.push(work);
+  }
+
+  /** After the last request has been answered: a deploy must not cut off requests that still need the database. */
+  async onApplicationShutdown(): Promise<void> {
+    await Promise.allSettled(this.lastWork.map((work) => work()));
     await this.pool.end().catch(() => undefined);
   }
 }

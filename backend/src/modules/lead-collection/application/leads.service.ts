@@ -15,6 +15,7 @@ import { InjectModel } from "../../../database/orm-nest";
 import { tenDigits, WhatsAppService } from "../../notifications/application/whatsapp.service";
 import { Types, type Model } from "../../../database/orm";
 import { escapeRegex } from "../../../common/utils/escape-regex";
+import { dayInIst } from "../../../common/eco/http";
 import {
   LEAD_ASSIGNER_ROLES,
   LEAD_CONNECTION,
@@ -832,6 +833,7 @@ export class LeadsService {
       params: [lead.contact?.ownerName || lead.name, agent.name, url],
       entity: "lead",
       entityId: id,
+      wait: true,
     });
     if (sent.status !== "sent") throw new HttpException("The review link could not be delivered to the customer's WhatsApp. Try again.", HttpStatus.BAD_GATEWAY);
     return { sent: true, resendAfterSeconds: LEAD_REVIEW_RESEND_SECONDS };
@@ -1056,6 +1058,23 @@ export class LeadsService {
       this.leads.countDocuments(filter),
     ]);
     return { items, total, page, limit };
+  }
+
+  /** Leads added per day in India (YYYY-MM-DD), from `from` until now. */
+  async countByDay(companyId: string, from: string, location: LocationScope = null): Promise<Map<string, number>> {
+    const since = new Date(`${from}T00:00:00+05:30`);
+    const rows = await this.leads
+      .find(withLocation({ companyId: this.company(companyId), createdAt: { $gte: since } }, location, LEAD_LOCATION_FIELDS))
+      .select("capturedAt createdAt")
+      .lean<{ capturedAt?: Date | null; createdAt?: Date | null }[]>();
+    const days = new Map<string, number>();
+    for (const row of rows) {
+      const at = row.capturedAt ?? row.createdAt;
+      if (!at) continue;
+      const day = dayInIst(at);
+      days.set(day, (days.get(day) ?? 0) + 1);
+    }
+    return days;
   }
 
   async statsByDistrict(companyId: string, state: string, district: string): Promise<LeadStats> {

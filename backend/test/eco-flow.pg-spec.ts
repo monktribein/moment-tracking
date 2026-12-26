@@ -327,6 +327,7 @@ describe("Eco Sor API (real Postgres)", () => {
     expect(file.status).toBe(200);
     expect(file.headers["content-type"]).toBe("image/png");
     expect(file.headers["cache-control"]).toMatch(/no-store/);
+    expect(file.headers["cross-origin-resource-policy"]).toBe("cross-origin"); // the dashboard, on another address, shows it
     const tampered = link.url.replace(/^https?:\/\/[^/]+/, "").replace(/sig=[0-9a-f]{4}/, "sig=0000");
     expect((await request(app.getHttpServer()).get(tampered)).status).toBe(404);
     expect(data(await api("get", `/payments/${ids.pay1}/proof-url`, "dist")).url).toContain("sig="); // its owner
@@ -723,7 +724,10 @@ describe("Eco Sor API (real Postgres)", () => {
     data(await api("post", `/expenses/${big.id}/approve`, "hr"));
     expect((await api("post", `/expenses/${small.id}/reimburse`, "hr").send({})).status).toBe(409);
     expect(data(await api("post", `/expenses/${big.id}/reimburse`, "hr").send({ reference: "NEFT-1" })).status).toBe("reimbursed");
-    expect(data(await api("get", "/expenses", "fs"))).toHaveLength(2);
+    const mine = await api("get", "/expenses?limit=1", "fs");
+    expect(mine.body.meta.total).toBe(2);
+    expect(mine.body.summary).toEqual({ pending: 0, approved: 1500, rejected: 120 }); // all pages, not only this one
+    expect((await api("get", "/expenses?limit=1&page=2", "fs")).body.summary).toBeUndefined();
     expect(data(await api("get", "/expenses", "fs2"))).toHaveLength(0);
   });
 
@@ -1161,8 +1165,14 @@ describe("Eco Sor API (real Postgres)", () => {
     expect(done.status).toBe("delivered");
     expect(done.logs.map((l: any) => l.action)).toEqual(["created", "dispatched", "transferred", "rejected", "redispatch", "dispatched", "delivered"]);
     expect((await api("post", `/logistics/shipments/${sid}/cancel`, "lg2").send({ reason: "late" })).status).toBe(409);
-    // The distributor sees where the order is.
-    expect(data(await api("get", `/purchase-requests/${order.id}`, "dist2")).shipment).toMatchObject({ status: "delivered", receivedBy: "Ramesh (owner)" });
+    // The distributor sees where the order is, in the list exactly as in the order itself.
+    const shown = data(await api("get", `/purchase-requests/${order.id}`, "dist2"));
+    expect(shown.shipment).toMatchObject({ status: "delivered", receivedBy: "Ramesh (owner)" });
+    const waiting = data(await api("post", "/purchase-requests", "dist2").send({ items: [{ productId: ids.inv, quantity: 1 }] })).request;
+    const listed = data(await api("get", "/purchase-requests?limit=100", "dist2"));
+    const inList = (id: string) => listed.find((r: any) => r.id === id);
+    expect([inList(order.id).shipment, inList(order.id).payment]).toEqual([shown.shipment, shown.payment]);
+    expect([inList(waiting.id).shipment, inList(waiting.id).payment]).toEqual([null, null]);
   });
 
   it("logistics: a cancelled shipment can be sent to logistics again by the Super Admin only", async () => {
@@ -1178,6 +1188,8 @@ describe("Eco Sor API (real Postgres)", () => {
     const again = data(await api("post", "/logistics/shipments", "admin").send({ requestId: order.id }));
     expect(again).toMatchObject({ status: "pending", requestId: order.id });
     expect(again.id).not.toBe(sid);
+    // The order shows the new shipment, not the cancelled one.
+    expect(data(await api("get", "/purchase-requests?limit=100", "dist2")).find((r: any) => r.id === order.id).shipment.id).toBe(again.id);
     expect((await api("post", "/logistics/shipments", "admin").send({ requestId: order.id })).status).toBe(409);
     const summary = data(await api("get", "/logistics/summary", "admin")).counts;
     expect(summary.cancelled).toBeGreaterThanOrEqual(1);

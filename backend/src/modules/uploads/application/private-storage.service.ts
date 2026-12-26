@@ -2,6 +2,8 @@ import { BadRequestException, Injectable, Logger, NotFoundException, ServiceUnav
 import { createHash, createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join, normalize, sep } from "node:path";
+import sharp from "sharp";
+import { CircuitBreaker, CircuitOpenError } from "../../../common/resilience/circuit-breaker";
 
 export type ImageType = { ext: "jpg" | "png"; mime: "image/jpeg" | "image/png" };
 
@@ -23,6 +25,30 @@ export function assertImage(file: { buffer?: Buffer; size?: number } | undefined
   if (!type) throw new BadRequestException("Only JPG and PNG images are accepted (checked from the file contents).");
   return type;
 }
+
+/** Longest side of a stored picture: text on a receipt stays readable, a 12-megapixel photo does not stay 5 MB. */
+const MAX_SIDE = 2400;
+
+// Uploads are all different, so keeping decoded pictures in memory would only use it up.
+sharp.cache(false);
+
+/**
+ * The same picture as WebP: upright, at most 2400 pixels a side, without the camera's details (which
+ * can hold where it was taken). null when the file cannot be read as a picture.
+ */
+export async function toWebp(bytes: Buffer): Promise<Buffer | null> {
+  try {
+    return await sharp(bytes, { failOn: "none", limitInputPixels: 80_000_000, sequentialRead: true })
+      .rotate()
+      .resize({ width: MAX_SIDE, height: MAX_SIDE, fit: "inside", withoutEnlargement: true })
+      .webp({ quality: 85 })
+      .toBuffer();
+  } catch {
+    return null;
+  }
+}
+
+const MIME: Record<string, string> = { webp: "image/webp", png: "image/png", jpg: "image/jpeg" };
 
 const hex = (b: Buffer | string) => (typeof b === "string" ? b : b.toString("hex"));
 const sha256 = (data: string | Buffer) => createHash("sha256").update(data).digest("hex");
@@ -47,6 +73,7 @@ interface S3Config {
 @Injectable()
 export class PrivateStorageService {
   private readonly logger = new Logger(PrivateStorageService.name);
+  private readonly circuit = new CircuitBreaker("file storage");
   readonly driver = (process.env.STORAGE_DRIVER ?? "local").toLowerCase();
   private readonly ttl = Number(process.env.STORAGE_URL_TTL_SECONDS) > 0 ? Number(process.env.STORAGE_URL_TTL_SECONDS) : 300;
   private readonly localDir = process.env.STORAGE_LOCAL_DIR || join(process.cwd(), "storage", "private");
@@ -66,23 +93,39 @@ export class PrivateStorageService {
     return c;
   }
 
-  /** Saves an image under `<company>/<scope>/<owner>/<yyyymm>/<random>.<ext>` and returns its key. */
-  async storeImage(companyId: string, scope: string, ownerId: string, file: { buffer: Buffer }, maxBytes = MAX_PRIVATE_IMAGE_BYTES) {
-    const type = assertImage(file, maxBytes);
+  /**
+   * Saves an image as WebP under `<company>/<scope>/<owner>/<yyyymm>/<random>.<ext>` and returns its key.
+   * A file that starts like a JPG or PNG but cannot be read is kept as it came. The checksum is of the
+   * file that was sent, so the same file sent twice can be recognised.
+   */
+  async storeImage(companyId: string, scope: string, ownerId: string, file: { buffer: Buffer }, options: { webp?: boolean } = {}) {
+    const sent = assertImage(file, MAX_PRIVATE_IMAGE_BYTES);
+    const webp = options.webp === false ? null : await toWebp(file.buffer);
+    const smaller = webp && webp.length <= MAX_PRIVATE_IMAGE_BYTES ? webp : null;
+    const { body, ext, mime } = smaller ? { body: smaller, ext: "webp", mime: MIME.webp } : { body: file.buffer, ...sent };
     const safeScope = scope.replace(/[^a-z0-9_-]/gi, "").slice(0, 30) || "files";
-    const key = `${companyId}/${safeScope}/${ownerId}/${new Date().toISOString().slice(0, 7).replace("-", "")}/${randomUUID()}.${type.ext}`;
-    await this.put(key, file.buffer, type.mime);
-    return { key, mime: type.mime, sizeBytes: file.buffer.length, sha256: sha256(file.buffer) };
+    const key = `${companyId}/${safeScope}/${ownerId}/${new Date().toISOString().slice(0, 7).replace("-", "")}/${randomUUID()}.${ext}`;
+    await this.put(key, body, mime);
+    return { key, mime, sizeBytes: body.length, sha256: sha256(file.buffer) };
   }
 
   private async put(key: string, body: Buffer, mime: string): Promise<void> {
     if (this.driver === "s3") {
       const url = this.s3Url(key);
       const headers = this.s3Sign("PUT", url, { "content-type": mime }, sha256(body));
-      const response = await fetch(url, { method: "PUT", headers, body: new Uint8Array(body), signal: AbortSignal.timeout(30_000) });
+      const failed = new ServiceUnavailableException("The file could not be stored. Please try again.");
+      const response = await this.circuit
+        .run(
+          () => fetch(url, { method: "PUT", headers, body: new Uint8Array(body), signal: AbortSignal.timeout(30_000) }),
+          (r) => r.status >= 500,
+        )
+        .catch((error: unknown) => {
+          if (!(error instanceof CircuitOpenError)) this.logger.error(`S3 put failed: ${(error as Error).message}`);
+          throw failed;
+        });
       if (!response.ok) {
         this.logger.error(`S3 put failed: ${response.status}`);
-        throw new ServiceUnavailableException("The file could not be stored. Please try again.");
+        throw failed;
       }
       return;
     }
@@ -115,7 +158,7 @@ export class PrivateStorageService {
     const given = Buffer.from(String(sig));
     if (this.driver !== "local" || exp * 1000 < Date.now() || expected.length !== given.length || !timingSafeEqual(expected, given)) throw new NotFoundException("This link is invalid or has expired");
     try {
-      return { body: await readFile(this.localPath(key)), mime: key.endsWith(".png") ? "image/png" : "image/jpeg" };
+      return { body: await readFile(this.localPath(key)), mime: MIME[key.split(".").pop() ?? ""] ?? "image/jpeg" };
     } catch {
       throw new NotFoundException("File not found");
     }

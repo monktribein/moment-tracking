@@ -3,7 +3,7 @@
  * npm run db:seed -- --dry-run    run it in a transaction and roll back (validates the file)
  *
  * Every seeded login (the Super Admin and the 8 employees) gets one password: ECO_SEED_PASSWORD
- * from the environment, or a random one printed once. It is bcrypt-hashed here; the SQL file
+ * from the environment, or a random one printed once. It is hashed here (Argon2id); the SQL file
  * holds only a placeholder. Change the password after the first sign-in.
  */
 const fs = require("fs");
@@ -14,11 +14,12 @@ const { BACKEND_DIR, connect, redact } = require("./lib");
 const dry = process.argv.includes("--dry-run");
 
 (async () => {
-  const bcrypt = require(path.join(BACKEND_DIR, "node_modules/bcryptjs"));
+  const argon2 = require(path.join(BACKEND_DIR, "node_modules/@node-rs/argon2"));
   const generated = !process.env.ECO_SEED_PASSWORD;
   const password = process.env.ECO_SEED_PASSWORD || crypto.randomBytes(9).toString("base64url");
-  const hash = bcrypt.hashSync(password, 10);
-  const sql = fs.readFileSync(path.join(__dirname, "seeds", "eco_seed.sql"), "utf8").replace(/\{\{PASSWORD_HASH\}\}/g, hash);
+  // The same settings as src/common/auth/password.ts.
+  const hash = argon2.hashSync(password, { algorithm: 2, memoryCost: 19_456, timeCost: 2, parallelism: 1 });
+  const sql = fs.readFileSync(path.join(__dirname, "seeds", "eco_seed.sql"), "utf8").replace(/\{\{PASSWORD_HASH\}\}/g, () => hash); // a function: the hash holds "$" signs
   const c = await connect("movement-tracking-db-seed");
   try {
     await c.query("BEGIN");

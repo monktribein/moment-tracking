@@ -63,7 +63,7 @@ function isOperatorObject(v: unknown): v is Record<string, unknown> {
 }
 
 /** Converts a query value into a SQL parameter for a scalar column, or undefined if the type can never match. */
-function scalarParam(kind: ScalarKind, v: unknown): unknown {
+export function scalarParam(kind: ScalarKind, v: unknown): unknown {
   switch (kind) {
     case "objectId":
       return isObjectId(v) ? v.toHexString() : undefined;

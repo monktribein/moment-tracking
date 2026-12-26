@@ -46,6 +46,18 @@ describe("hybrid rate-limit trackers", () => {
     expect(first).not.toContain("user@example.com");
   });
 
+  it("counts every way of typing one mobile number as the same account", () => {
+    const tracker = accountRateLimitTracker("identifier");
+    const same = ["9876543210", "+91 98765 43210", " 98765-43210 ", "0 9876543210", "x9876543210"].map((identifier) => tracker(request({ body: { identifier } })));
+    expect(new Set(same).size).toBe(1);
+    expect(tracker(request({ body: { identifier: "9876543211" } }))).not.toBe(same[0]);
+  });
+
+  it("gives Eco Sor users behind one office IP their own buckets", () => {
+    expect(hybridRateLimitTracker(request({ rateLimitUserId: "u1" }))).toBe("user:u1");
+    expect(hybridRateLimitTracker(request({ rateLimitUserId: "u2" }))).toBe("user:u2");
+  });
+
   it("gives authenticated partners independent rate limit buckets on the same IP", () => {
     const partner1Tracker = hybridRateLimitTracker(
       request({ partner: { partnerId: "partner-123" } }),

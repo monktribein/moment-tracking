@@ -11,6 +11,7 @@ import type { Principal } from "../../rbac/domain/principal";
 import { Actor, Permissions, RequireRoles } from "../../rbac/presentation/decorators";
 import { EcoController } from "../../rbac/presentation/eco-controller.decorator";
 import { PushService } from "../application/push.service";
+import { KeepsCache } from "../../../common/cache/cache.interceptor";
 
 class NotificationQueryDto extends PageQueryDto {
   @IsOptional() @Transform(({ value }) => value === true || value === "true") @IsBoolean() unread?: boolean;
@@ -27,6 +28,7 @@ class RegisterDeviceDto extends DeviceTokenDto {
   @IsIn(["employee", "customer", "distributor", "web"]) app!: "employee" | "customer" | "distributor" | "web";
 }
 
+@KeepsCache()
 @EcoController("notifications", "Eco Sor - Notifications")
 export class NotificationsController {
   constructor(

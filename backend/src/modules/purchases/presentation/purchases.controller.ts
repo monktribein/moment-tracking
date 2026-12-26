@@ -2,6 +2,8 @@ import { Body, Get, Headers, HttpCode, Param, Patch, Post, Query, UploadedFile, 
 import { FileInterceptor } from "@nestjs/platform-express";
 import { memoryStorage } from "multer";
 import { ok, paged } from "../../../common/eco/http";
+import { AllowSeconds } from "../../../common/interceptors/timeout.interceptor";
+import { SelfIdempotent } from "../../../common/idempotency/idempotency.interceptor";
 import { IdParam } from "../../../common/eco/params";
 import { PaymentsService } from "../../payments/application/payments.service";
 import { PaymentProofDto, RejectPaymentDto, VerifyPaymentDto } from "../../payments/presentation/payments.dto";
@@ -30,6 +32,7 @@ export class PurchasesController {
   /** Creates a draft. Send an `Idempotency-Key` header (8-128 chars) so a retried request does not create a second one. */
   @Post()
   @Permissions("purchases.create")
+  @SelfIdempotent()
   async create(@Actor() actor: Principal, @Body() dto: CreatePurchaseDto, @Headers("idempotency-key") key?: string) {
     return ok(await this.purchases.create(actor, dto, key?.trim() || undefined));
   }
@@ -63,6 +66,7 @@ export class PurchasesController {
   /** multipart/form-data: amount, method, paymentDate, utr + file (JPG/PNG, 5 MB). Replaces any earlier unverified submission. */
   @Post(":id/payment-proof")
   @Permissions("purchases.create")
+  @AllowSeconds(180)
   @UseInterceptors(FileInterceptor("file", { storage: memoryStorage(), limits: { fileSize: 5 * 1024 * 1024 + 1, files: 1 } }))
   async paymentProof(@Actor() actor: Principal, @Param() { id }: IdParam, @Body() dto: PaymentProofDto, @UploadedFile() file: Express.Multer.File) {
     return ok(await this.payments.submitPayment(actor, id, dto, file));

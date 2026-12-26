@@ -9,6 +9,7 @@ import { CurrentLeadAgent } from "./decorators/current-lead-agent.decorator";
 import { LeadAgentGuard } from "./guards/lead-agent.guard";
 import { PushService } from "../../notifications/application/push.service";
 import { RefreshDeviceTokenDto, RegisterDeviceTokenDto, RemoveDeviceTokenDto, SimplePageDto } from "../../notifications/presentation/dtos/device-token.dto";
+import { KeepsCache } from "../../../common/cache/cache.interceptor";
 
 /**
  * Field app (movement tracking): device tokens and the agent's notification history.
@@ -19,6 +20,7 @@ import { RefreshDeviceTokenDto, RegisterDeviceTokenDto, RemoveDeviceTokenDto, Si
 @Public()
 @UseGuards(LeadAgentGuard)
 @SkipThrottle({ default: true, ipAbuse: true })
+@KeepsCache()
 @Controller("lead-collection/agent")
 export class LeadAgentNotificationsController {
   constructor(

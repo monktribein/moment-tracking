@@ -2,6 +2,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { BadRequestException, ConflictException, ForbiddenException, HttpException, HttpStatus, Injectable, Logger, NotFoundException } from "@nestjs/common";
 import { Cron, CronExpression } from "@nestjs/schedule";
 import { generateOtp, hashOtp, otpPolicy, otpUsable } from "../../../common/eco/otp";
+import { JobsService } from "../../../common/jobs/jobs.service";
 import { type Db, SqlService } from "../../../database/sql/sql.service";
 import { type AuditActor, AuditService } from "../../audit/application/audit.service";
 import { WhatsAppService } from "../../notifications/application/whatsapp.service";
@@ -38,6 +39,7 @@ export class ComplaintClosureService {
     private readonly sql: SqlService,
     private readonly audit: AuditService,
     private readonly whatsapp: WhatsAppService,
+    private readonly jobs: JobsService,
   ) {}
 
   /** Who may work on this complaint: support managers, its engineer, and its distributor or dealer. */
@@ -74,8 +76,11 @@ export class ComplaintClosureService {
     return c;
   }
 
-  /** Asks the customer to rate the finished service: WhatsApp with the link, plus the app when they use it. */
-  async askForRating(c: ComplaintRow): Promise<boolean> {
+  /**
+   * Asks the customer to rate the finished service: WhatsApp with the link, plus the app when they use it.
+   * With `wait`, false means it could not be delivered; without, it is sent in the background.
+   */
+  async askForRating(c: ComplaintRow, wait = false): Promise<boolean> {
     const sent = await this.whatsapp.notify({
       companyId: c.companyId,
       event: "complaint_rating_request",
@@ -86,8 +91,9 @@ export class ComplaintClosureService {
       params: [c.customerName, c.complaintNo, this.ratingUrl(c) ?? "the customer app"],
       entity: "complaint",
       entityId: c.id,
+      wait,
     });
-    return sent.status === "sent";
+    return sent.status === "sent" || sent.status === "queued";
   }
 
   /** The engineer, support, distributor or dealer sends the rating request again. */
@@ -98,7 +104,7 @@ export class ComplaintClosureService {
     if (ratingGiven(c)) throw new ConflictException("The customer has already rated this service. Enter their OTP to close it.");
     const recent = await this.sql.one<{ n: number }>(`SELECT count(*)::int AS n FROM leads.whatsapp_logs WHERE event = 'complaint_rating_request' AND entity_id = $1 AND created_at > now() - interval '1 hour'`, [id]);
     if ((recent?.n ?? 0) >= MAX_RATING_REQUESTS_PER_HOUR) throw new HttpException("The rating request was already sent several times in the last hour. Try again later.", HttpStatus.TOO_MANY_REQUESTS);
-    if (!(await this.askForRating(c))) throw new HttpException("The rating request could not be delivered to the customer's WhatsApp. Try again.", HttpStatus.BAD_GATEWAY);
+    if (!(await this.askForRating(c, true))) throw new HttpException("The rating request could not be delivered to the customer's WhatsApp. Try again.", HttpStatus.BAD_GATEWAY);
     await this.audit.log(actor, "complaint.rating_requested", "complaint", id);
     return { sent: true };
   }
@@ -212,25 +218,30 @@ export class ComplaintClosureService {
     const days = autoCloseDays();
     if (this.closing || days <= 0) return 0;
     this.closing = true;
-    let closed = 0;
     try {
-      const due = await this.sql.all<{ id: string; companyId: string }>(
-        `SELECT id, company_id FROM leads.complaints
-          WHERE status = 'resolved' AND feedback_rating IS NOT NULL AND feedback_at >= resolved_at AND feedback_at <= now() - ($1::double precision * interval '1 day')
-          ORDER BY feedback_at LIMIT 200`,
-        [days],
-      );
-      for (const { id, companyId } of due) {
-        try {
-          if (await this.autoClose(companyId, id, days)) closed++;
-        } catch (error) {
-          this.logger.error(`auto-close of complaint ${id} failed: ${(error as Error).message}`);
-        }
-      }
+      return (await this.jobs.onOneServer("complaint-auto-close", 600, () => this.closeRated(days))) ?? 0;
     } catch (error) {
       this.logger.error(`auto-close job failed: ${(error as Error).message}`);
+      return 0;
     } finally {
       this.closing = false;
+    }
+  }
+
+  private async closeRated(days: number): Promise<number> {
+    let closed = 0;
+    const due = await this.sql.all<{ id: string; companyId: string }>(
+      `SELECT id, company_id FROM leads.complaints
+        WHERE status = 'resolved' AND feedback_rating IS NOT NULL AND feedback_at >= resolved_at AND feedback_at <= now() - ($1::double precision * interval '1 day')
+        ORDER BY feedback_at LIMIT 200`,
+      [days],
+    );
+    for (const { id, companyId } of due) {
+      try {
+        if (await this.autoClose(companyId, id, days)) closed++;
+      } catch (error) {
+        this.logger.error(`auto-close of complaint ${id} failed: ${(error as Error).message}`);
+      }
     }
     return closed;
   }

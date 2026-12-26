@@ -324,12 +324,12 @@ export class PharmaFieldService {
         if (plan && !["draft", "rejected"].includes(plan.status)) throw new ConflictException(`This tour plan is already ${plan.status} and cannot be changed`);
         if (!plan) plan = await db.one<{ id: string; status: string }>(`INSERT INTO leads.pharma_tour_plans (id, company_id, employee_id, month) VALUES (${NEW_ID}, $1, $2, $3) RETURNING id, status`, [actor.companyId, employeeId, dto.month]);
         await db.exec(`DELETE FROM leads.pharma_tour_plan_days WHERE plan_id = $1`, [plan!.id]);
-        for (const d of dto.days)
-          await db.exec(
-            `INSERT INTO leads.pharma_tour_plan_days (id, company_id, plan_id, plan_date, work_type, area, doctor_ids, chemist_ids, stockist_ids, joint_employee_id, notes)
-             VALUES (${NEW_ID}, $1, $2, $3, $4, $5, $6::text[], $7::text[], $8::text[], $9, $10)`,
-            [actor.companyId, plan!.id, d.date, d.workType ?? "field", d.area ?? null, d.doctorIds ?? [], d.chemistIds ?? [], d.stockistIds ?? [], d.jointEmployeeId ?? null, d.notes ?? null],
-          );
+        await db.exec(
+          `INSERT INTO leads.pharma_tour_plan_days (id, company_id, plan_id, plan_date, work_type, area, doctor_ids, chemist_ids, stockist_ids, joint_employee_id, notes)
+           SELECT ${NEW_ID}, $1, $2, d.date, coalesce(d."workType", 'field'), d.area, coalesce(d."doctorIds", '{}'), coalesce(d."chemistIds", '{}'), coalesce(d."stockistIds", '{}'), d."jointEmployeeId", d.notes
+             FROM jsonb_to_recordset($3::jsonb) AS d(date text, "workType" text, area text, "doctorIds" text[], "chemistIds" text[], "stockistIds" text[], "jointEmployeeId" text, notes text)`,
+          [actor.companyId, plan!.id, JSON.stringify(dto.days)],
+        );
         await db.exec(`UPDATE leads.pharma_tour_plans SET updated_at = now() WHERE id = $1`, [plan!.id]);
         await this.audit.log(actor, "pharma_tour_plan.saved", "pharma_tour_plan", plan!.id, null, { month: dto.month, days: dto.days.length }, null, db);
         return this.getTourPlan(actor, plan!.id, db);
@@ -356,10 +356,9 @@ export class PharmaFieldService {
     await check("doctor", all("doctorIds"));
     await check("chemist", all("chemistIds"));
     await check("stockist", all("stockistIds"));
-    for (const joint of new Set(dto.days.map((d) => d.jointEmployeeId).filter((j): j is string => !!j))) {
-      if (joint === actor.employeeId) throw new BadRequestException("Joint working needs another employee");
-      await this.scopes.assertCompanyEmployee(actor, joint, "Joint working employee", db);
-    }
+    const joint = [...new Set(dto.days.map((d) => d.jointEmployeeId).filter((j): j is string => !!j))];
+    if (joint.includes(actor.employeeId ?? "")) throw new BadRequestException("Joint working needs another employee");
+    if (joint.length) await this.scopes.assertCompanyEmployees(actor, joint, "Joint working employee", db);
   }
 
   async submitTourPlan(actor: Principal, id: string) {

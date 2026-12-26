@@ -295,6 +295,36 @@ describe("Movement Tracking API on a fresh database (real Postgres)", () => {
     expect(JSON.stringify(live.body.data)).toContain(agentId);
   });
 
+  it("counts leads and kilometres per day for the overview charts", async () => {
+    // The agent rides about 1.1 km from the check-in point while the shift is still open (a phone's clock may run a little ahead).
+    const start = Date.now();
+    const ride = ok(
+      await asAgent(http().post("/api/lead-collection/agent/tracking/fixes")).send({
+        fixes: [1, 2, 3, 4].map((step) => ({ lat: POINT.lat + step * 0.0025, lng: POINT.lng, accuracy: 8, recordedAt: new Date(start + step * 60_000).toISOString(), source: "foreground" })),
+      }),
+    );
+    expect(ride.body.data.accepted).toBe(4);
+    const days = ok(await asAdmin(http().get("/api/lead-collection/admin/trends?days=7"))).body.data;
+    const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+    expect(days).toHaveLength(7);
+    expect(days[6]).toMatchObject({ date: today, leads: 1 });
+    // The same distance as the attendance page shows for the shift.
+    const shifts = ok(await asAdmin(http().get(`/api/lead-collection/admin/attendance/agent/${agentId}`))).body.data.records;
+    expect(days[6].km).toBeGreaterThan(0.5);
+    expect(days[6].km).toBeCloseTo(shifts[0].distanceKm, 1);
+    expect(days.slice(0, 6).every((d: any) => d.leads === 0 && d.km === 0)).toBe(true);
+    // The route of every tracked day in one answer, each the same as when it is asked for alone.
+    const tracking = `/api/lead-collection/admin/agents/${agentId}/tracking`;
+    const totals = ok(await asAdmin(http().get(`${tracking}/history`))).body.data;
+    const routes = ok(await asAdmin(http().get(`${tracking}/history?routes=1`))).body.data;
+    expect(routes.map(({ day: _day, ...rest }: any) => rest)).toEqual(totals);
+    expect(totals[0].day).toBeUndefined();
+    for (const { date, day } of routes) expect(day).toEqual(ok(await asAdmin(http().get(`${tracking}?date=${date}`))).body.data.day);
+    expect(routes[0].day.route.length).toBeGreaterThan(3);
+    await asAdmin(http().get("/api/lead-collection/admin/trends?days=91")).expect(400);
+    await asOwner(http().get("/api/lead-collection/admin/trends")).expect(403);
+  });
+
   it("lets a lead executive add a lead and assign it to a field agent of their district", async () => {
     const FAR = { name: "Far Agent", phone: "9876500004", password: "4321", state: "Uttarakhand", district: "Dehradun" };
     const execId = String(ok(await asAdmin(http().post("/api/lead-collection/admin/users")).send(EXEC)).body.data._id);

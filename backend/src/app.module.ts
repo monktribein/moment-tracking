@@ -6,6 +6,8 @@ import { ThrottlerGuard, ThrottlerModule } from "@nestjs/throttler";
 import { ScheduleModule } from "@nestjs/schedule";
 import { environment, validateEnvironment } from "./config/environment";
 import { CommonModule } from "./common/common.module";
+import { InfrastructureModule } from "./common/infrastructure.module";
+import { loggerOptions } from "./common/logging/logger.options";
 import { RolesGuard } from "./common/guards/roles.guard";
 import { JwtAuthGuard } from "./modules/auth/guards/jwt-auth.guard";
 import { SuperAdminModule } from "./modules/super-admin/super-admin.module";
@@ -33,6 +35,7 @@ import { HrModule } from "./modules/hr/hr.module";
 import { DashboardReportsModule } from "./modules/dashboard-reports/dashboard-reports.module";
 import { PharmaModule } from "../../pharma/api/pharma.module";
 import { hybridRateLimitTracker, ipRateLimitTracker } from "./common/throttling/rate-limit-trackers";
+import { RateLimitStorage } from "./common/throttling/rate-limit.storage";
 
 @Module({
   imports: [
@@ -45,41 +48,32 @@ import { hybridRateLimitTracker, ipRateLimitTracker } from "./common/throttling/
       ? [
           LoggerModule.forRootAsync({
             inject: [ConfigService],
-            useFactory: (config: ConfigService) => ({
-              pinoHttp: {
-                level: config.get<string>("logLevel") ?? "info",
-                redact: [
-                  "req.headers.authorization",
-                  "req.headers.cookie",
-                  "req.body.password",
-                  "req.body.currentPassword",
-                  "req.body.newPassword",
-                  "req.body.token",
-                  "res.headers.set-cookie",
-                ],
-              },
-            }),
+            useFactory: (config: ConfigService) => loggerOptions(config.get<string>("logLevel") ?? "info"),
           }),
         ]
       : []),
     ThrottlerModule.forRootAsync({
-      inject: [ConfigService],
-      useFactory: (config: ConfigService) => [
-        {
-          name: "default",
-          ttl: config.get<number>("throttleTtlMs") ?? 60_000,
-          limit: config.get<number>("throttleLimit") ?? 120,
-          getTracker: hybridRateLimitTracker,
-        },
-        {
-          name: "ipAbuse",
-          ttl: config.get<number>("throttleIpAbuseTtlMs") ?? 60_000,
-          limit: config.get<number>("throttleIpAbuseLimit") ?? 30_000,
-          getTracker: ipRateLimitTracker,
-        },
-      ],
+      inject: [ConfigService, RateLimitStorage],
+      useFactory: (config: ConfigService, storage: RateLimitStorage) => ({
+        storage,
+        throttlers: [
+          {
+            name: "default",
+            ttl: config.get<number>("throttleTtlMs") ?? 60_000,
+            limit: config.get<number>("throttleLimit") ?? 120,
+            getTracker: hybridRateLimitTracker,
+          },
+          {
+            name: "ipAbuse",
+            ttl: config.get<number>("throttleIpAbuseTtlMs") ?? 60_000,
+            limit: config.get<number>("throttleIpAbuseLimit") ?? 30_000,
+            getTracker: ipRateLimitTracker,
+          },
+        ],
+      }),
     }),
     ScheduleModule.forRoot(),
+    InfrastructureModule,
     CommonModule,
     SuperAdminModule,
     PlatformModule,

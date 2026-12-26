@@ -5,6 +5,7 @@ import {
   IsArray,
   IsBoolean,
   IsIn,
+  IsInt,
   IsISO8601,
   IsLatitude,
   IsLongitude,
@@ -82,6 +83,14 @@ export class TrackingHistoryQueryDto extends TrackingDayQueryDto {
     message: "endDate must be formatted as YYYY-MM-DD",
   })
   endDate?: string;
+
+  /** "1" adds each day's whole route, so a range takes one request and not one per day. */
+  @IsOptional() @IsIn(["1"]) routes?: string;
+}
+
+export class TrendsQueryDto {
+  /** How many days, today included. */
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(90) days?: number;
 }
 
 export class AgentTrackingQueryDto extends TrackingDayQueryDto {

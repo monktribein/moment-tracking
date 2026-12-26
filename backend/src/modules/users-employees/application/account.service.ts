@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, Injectable } from "@nestjs/common";
-import { hash } from "bcryptjs";
+import { hashPassword } from "../../../common/auth/password";
 import { generateStaffPassword } from "../../../common/auth/temporary-password";
 import type { Db } from "../../../database/sql/sql.service";
 import { RbacService } from "../../rbac/application/rbac.service";
@@ -12,12 +12,8 @@ export const NEW_ID = "substr(replace(gen_random_uuid()::text, '-', ''), 1, 24)"
 export class AccountService {
   constructor(private readonly rbac: RbacService) {}
 
-  private get rounds(): number {
-    return Number(process.env.ECO_BCRYPT_ROUNDS) > 0 ? Number(process.env.ECO_BCRYPT_ROUNDS) : 10;
-  }
-
   hashPassword(password: string): Promise<string> {
-    return hash(password, this.rounds);
+    return hashPassword(password);
   }
 
   temporaryPassword(): string {

@@ -1,5 +1,6 @@
 import { Body, Delete, Get, Headers, HttpCode, Param, Patch, Post, Put, Query } from "@nestjs/common";
 import { ok, paged } from "../../../common/eco/http";
+import { SelfIdempotent } from "../../../common/idempotency/idempotency.interceptor";
 import { IdParam } from "../../../common/eco/params";
 import type { Principal } from "../../rbac/domain/principal";
 import { Actor, Permissions, RequireModule } from "../../rbac/presentation/decorators";
@@ -32,6 +33,7 @@ import {
   SettingsDto,
   UpdateHolidayDto,
 } from "./hr.dto";
+import { KeepsCache } from "../../../common/cache/cache.interceptor";
 
 @RequireModule("hr")
 @EcoController("attendance", "Eco Sor - Attendance")
@@ -101,6 +103,7 @@ export class AttendanceController {
 
   /** A batch of up to 100 route points from the phone. Points outside the shift are dropped; repeats are ignored. */
   @Post("tracking/fixes")
+  @KeepsCache()
   @HttpCode(200)
   @Permissions("attendance.own")
   async trackingFixes(@Actor() actor: Principal, @Body() dto: RecordFixesDto) {
@@ -161,12 +164,13 @@ export class ExpensesController {
   @Get()
   @Permissions("expenses.submit", "expenses.approve")
   async list(@Actor() actor: Principal, @Query() query: ExpenseQueryDto) {
-    const r = await this.hr.listExpenses(actor, query);
-    return paged(r.items, r.page, r.limit, r.total);
+    const { items, page, limit, total, ...rest } = await this.hr.listExpenses(actor, query);
+    return { ...paged(items, page, limit, total), ...rest };
   }
 
   @Post()
   @Permissions("expenses.submit")
+  @SelfIdempotent()
   async create(@Actor() actor: Principal, @Body() dto: CreateExpenseDto, @Headers("idempotency-key") key?: string) {
     return ok(await this.hr.createExpense(actor, dto, key));
   }

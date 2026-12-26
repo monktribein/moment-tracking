@@ -110,7 +110,7 @@ describe("FcmClient", () => {
     expect(await client.send("a", { title: "t", body: "b" })).toMatchObject({ ok: false, invalidToken: true });
     expect(await client.send("b", { title: "t", body: "b" })).toMatchObject({ ok: false, invalidToken: true });
     expect(await client.send("c", { title: "t", body: "b" })).toMatchObject({ ok: false, invalidToken: false });
-    expect(await client.send("d", { title: "t", body: "b" })).toEqual({ ok: false, invalidToken: false, error: "503 UNAVAILABLE try later" });
+    expect(await client.send("d", { title: "t", body: "b" })).toEqual({ ok: false, invalidToken: false, error: "503 UNAVAILABLE try later", unavailable: true });
   });
 
   it("never throws: a failed sign-in or network error becomes a result", async () => {
@@ -119,6 +119,6 @@ describe("FcmClient", () => {
     const offline: FetchLike = async () => {
       throw new Error("getaddrinfo ENOTFOUND fcm.googleapis.com");
     };
-    expect(await new FcmClient(ACCOUNT, offline).send("a", { title: "t", body: "b" })).toEqual({ ok: false, error: "getaddrinfo ENOTFOUND fcm.googleapis.com" });
+    expect(await new FcmClient(ACCOUNT, offline).send("a", { title: "t", body: "b" })).toEqual({ ok: false, error: "getaddrinfo ENOTFOUND fcm.googleapis.com", unavailable: true });
   });
 });

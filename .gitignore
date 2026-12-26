@@ -25,3 +25,8 @@ Thumbs.db
 
 # Private files stored by a local API run (STORAGE_DRIVER=local): payment proofs, receipts
 backend/storage/
+
+# Copies of the database (npm run db:backup): personal data, never in Git
+backend/backups/
+*.sql.gz
+*.sql.gz.enc

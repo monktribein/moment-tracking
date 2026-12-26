@@ -4,15 +4,14 @@ import {
   Injectable,
   NotFoundException,
 } from "@nestjs/common";
-import { ConfigService } from "@nestjs/config";
-import { hash } from "bcryptjs";
 import { InjectModel } from "../../../database/orm-nest";
 import { Types, type Model } from "../../../database/orm";
+import { SqlService } from "../../../database/sql/sql.service";
+import { hashPassword } from "../../../common/auth/password";
 import { generateTemporaryPassword } from "../../../common/auth/temporary-password";
 import { escapeRegex } from "../../../common/utils/escape-regex";
 import {
   LEAD_CONNECTION,
-  LEAD_MODEL,
   LEAD_USER_MODEL,
 } from "../../lead-collection/domain/lead-collection.constants";
 import { ADMIN_USER_MODEL, SUPER_ADMIN_ROLE, adminCompanyIds } from "../../super-admin/domain/super-admin.constants";
@@ -65,6 +64,14 @@ export interface CompanyView {
   counts: CompanyCounts;
 }
 
+/** Numbers over every company of the platform. */
+export interface PlatformTotals {
+  companies: number;
+  active: number;
+  staff: number;
+  leads: number;
+}
+
 export interface CompanyAdminView {
   id: string;
   name: string;
@@ -97,14 +104,8 @@ export class PlatformService {
     private readonly admins: Model<any>,
     @InjectModel(LEAD_USER_MODEL, LEAD_CONNECTION)
     private readonly staff: Model<any>,
-    @InjectModel(LEAD_MODEL, LEAD_CONNECTION)
-    private readonly leads: Model<any>,
-    private readonly config: ConfigService,
+    private readonly sql: SqlService,
   ) {}
-
-  private get rounds(): number {
-    return this.config.get<number>("adminBcryptRounds") ?? 12;
-  }
 
   private static email(value: unknown): string {
     return String(value ?? "").trim().toLowerCase();
@@ -115,17 +116,28 @@ export class PlatformService {
     return new Types.ObjectId(id);
   }
 
-  private async counts(companyId: string): Promise<CompanyCounts> {
-    const [superAdmins, staff, activeStaff, leads] = await Promise.all([
-      this.admins.countDocuments(PlatformService.adminsOf(companyId)),
-      this.staff.countDocuments({ companyId }),
-      this.staff.countDocuments({ companyId, status: "active" }),
-      this.leads.countDocuments({ companyId }),
-    ]);
-    return { superAdmins, staff, activeStaff, leads };
+  /** The counts of any number of companies in one query. */
+  private async counts(companyIds: string[]): Promise<Map<string, CompanyCounts>> {
+    const rows = await this.sql.all<CompanyCounts & { id: string }>(
+      `SELECT c.id, coalesce(a.n, 0) AS super_admins, coalesce(s.n, 0) AS staff, coalesce(s.active, 0) AS active_staff, coalesce(l.n, 0) AS leads
+         FROM unnest($1::text[]) AS c(id)
+         LEFT JOIN (SELECT m.id, count(*)::int AS n FROM unnest($1::text[]) AS m(id)
+                      JOIN leads.admin_users u ON u.role = $2 AND (u.company_id = m.id OR m.id = ANY(u.extra_company_ids)) GROUP BY m.id) a ON a.id = c.id
+         LEFT JOIN (SELECT company_id, count(*)::int AS n, count(*) FILTER (WHERE status = 'active')::int AS active
+                      FROM leads.lead_users WHERE company_id = ANY($1::text[]) GROUP BY company_id) s ON s.company_id = c.id
+         LEFT JOIN (SELECT company_id, count(*)::int AS n FROM leads.leads WHERE company_id = ANY($1::text[]) GROUP BY company_id) l ON l.company_id = c.id`,
+      [companyIds, SUPER_ADMIN_ROLE],
+    );
+    return new Map(rows.map(({ id, ...counts }) => [id, counts]));
   }
 
-  private async companyView(row: any): Promise<CompanyView> {
+  private async companyViews(rows: any[]): Promise<CompanyView[]> {
+    if (!rows.length) return [];
+    const counts = await this.counts(rows.map((row) => String(row._id)));
+    return rows.map((row) => this.companyView(row, counts.get(String(row._id))!));
+  }
+
+  private companyView(row: any, counts: CompanyCounts): CompanyView {
     const id = String(row._id);
     return {
       id,
@@ -143,7 +155,7 @@ export class PlatformService {
       createdByAdminName: row.createdByAdminName ?? "",
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,
-      counts: await this.counts(id),
+      counts,
     };
   }
 
@@ -251,7 +263,8 @@ export class PlatformService {
 
   // ── Companies ─────────────────────────────────────────────────────────────
 
-  async listCompanies(query: CompanyQueryDto): Promise<CompanyView[]> {
+  /** Newest first: every company, or one page when the query asks for one. `total` counts all that match. */
+  async listCompanies(query: CompanyQueryDto): Promise<{ items: CompanyView[]; total: number; totals?: PlatformTotals }> {
     const filter: Record<string, unknown> = {};
     if (query.status) filter.status = query.status;
     if (query.industry === "pharma") filter.industry = "pharma";
@@ -260,8 +273,32 @@ export class PlatformService {
       const term = new RegExp(escapeRegex(query.search.trim()), "i");
       filter.$or = [{ name: term }, { contactPerson: term }, { contactEmail: term }, { contactPhone: term }];
     }
-    const rows = await this.companies.find(filter).sort({ createdAt: -1 }).lean<any[]>();
-    return Promise.all(rows.map((row) => this.companyView(row)));
+    const found = this.companies.find(filter).sort({ createdAt: -1, _id: -1 });
+    if (!query.page && !query.limit) {
+      const items = await this.companyViews(await found.lean<any[]>());
+      return { items, total: items.length };
+    }
+    const limit = query.limit ?? 20;
+    const [rows, total, totals] = await Promise.all([
+      found
+        .skip(((query.page ?? 1) - 1) * limit)
+        .limit(limit)
+        .lean<any[]>(),
+      this.companies.countDocuments(filter),
+      this.totals(),
+    ]);
+    return { items: await this.companyViews(rows), total, totals };
+  }
+
+  /** Every company together, whatever the search: a page alone cannot tell. */
+  private async totals(): Promise<PlatformTotals> {
+    const [row] = await this.sql.all<PlatformTotals>(
+      `SELECT count(*)::int AS companies, count(*) FILTER (WHERE status = 'active')::int AS active,
+              (SELECT count(*)::int FROM leads.lead_users WHERE company_id IN (SELECT id FROM leads.companies)) AS staff,
+              (SELECT count(*)::int FROM leads.leads WHERE company_id IN (SELECT id FROM leads.companies)) AS leads
+         FROM leads.companies`,
+    );
+    return row;
   }
 
   async getCompany(id: string): Promise<CompanyView & { admins: CompanyAdminView[] }> {
@@ -275,7 +312,7 @@ export class PlatformService {
       .find(PlatformService.adminsOf(String(row._id)))
       .sort({ createdAt: 1 })
       .lean<any[]>();
-    return { ...(await this.companyView(row)), admins: admins.map((a) => this.adminView(a)) };
+    return { ...(await this.companyViews([row]))[0], admins: admins.map((a) => this.adminView(a)) };
   }
 
   /** Creates a company and its first Super Admin. A generated password is returned once. */
@@ -293,7 +330,7 @@ export class PlatformService {
     const customDomain = dto.customDomain ? await this.pickDomain(dto.customDomain) : "";
 
     const temporaryPassword = existingAdmin || dto.adminPassword ? undefined : generateTemporaryPassword();
-    const passwordHash = existingAdmin ? "" : await hash(dto.adminPassword ?? temporaryPassword!, this.rounds);
+    const passwordHash = existingAdmin ? "" : await hashPassword(dto.adminPassword ?? temporaryPassword!);
 
     const company = await this.companies.create({
       name: dto.name.trim(),
@@ -319,7 +356,7 @@ export class PlatformService {
         await this.companies.deleteOne({ _id: company._id }).catch(() => undefined);
         throw new NotFoundException("Super Admin not found");
       }
-      return { company: await this.companyView(company.toObject ? company.toObject() : company), admin: this.adminView(admin) };
+      return { company: (await this.companyViews([company.toObject ? company.toObject() : company]))[0], admin: this.adminView(admin) };
     }
 
     let admin: any;
@@ -341,7 +378,7 @@ export class PlatformService {
     }
 
     return {
-      company: await this.companyView(company.toObject ? company.toObject() : company),
+      company: (await this.companyViews([company.toObject ? company.toObject() : company]))[0],
       admin: this.adminView(admin.toObject ? admin.toObject() : admin),
       ...(temporaryPassword ? { temporaryPassword } : {}),
     };
@@ -381,7 +418,7 @@ export class PlatformService {
     if (!row) throw new NotFoundException("Company not found");
     if (dto.status === "suspended" && existing.status !== "suspended")
       await this.signOutCompany(String(row._id));
-    return this.companyView(row);
+    return (await this.companyViews([row]))[0];
   }
 
   // ── A company's Super Admins ─────────────────────────────────────────────
@@ -446,7 +483,7 @@ export class PlatformService {
       admin = await this.admins.create({
         name: dto.name.trim(),
         email,
-        passwordHash: await hash(dto.password ?? temporaryPassword!, this.rounds),
+        passwordHash: await hashPassword(dto.password ?? temporaryPassword!),
         role: SUPER_ADMIN_ROLE,
         status: "active",
         companyId: String(company._id),
@@ -501,7 +538,7 @@ export class PlatformService {
     await this.admins.updateOne(
       { _id: existing._id, role: SUPER_ADMIN_ROLE },
       {
-        $set: { passwordHash: await hash(dto.password ?? temporaryPassword!, this.rounds) },
+        $set: { passwordHash: await hashPassword(dto.password ?? temporaryPassword!) },
         $inc: { tokenVersion: 1 },
       },
     );

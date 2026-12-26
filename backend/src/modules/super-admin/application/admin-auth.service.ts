@@ -8,7 +8,7 @@ import {
 } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { JwtService } from "@nestjs/jwt";
-import { compare, hash } from "bcryptjs";
+import { hashPassword, upgradePasswordHash, verifyNobody, verifyPassword } from "../../../common/auth/password";
 import { InjectModel } from "../../../database/orm-nest";
 import type { Model } from "../../../database/orm";
 import { LEAD_CONNECTION } from "../../lead-collection/domain/lead-collection.constants";
@@ -48,10 +48,6 @@ export class AdminAuthService implements OnApplicationBootstrap {
 
   static normaliseEmail(value: unknown): string {
     return String(value ?? "").trim().toLowerCase();
-  }
-
-  private get rounds(): number {
-    return this.config.get<number>("adminBcryptRounds") ?? 12;
   }
 
   /** A company as a Super Admin's session sees it (null when it no longer exists). */
@@ -148,7 +144,7 @@ export class AdminAuthService implements OnApplicationBootstrap {
       await this.admins.create({
         name: this.config.get<string>("platformOwnerName") || "Platform Owner",
         email,
-        passwordHash: await hash(password, this.rounds),
+        passwordHash: await hashPassword(password),
         role: PLATFORM_OWNER_ROLE,
         status: "active",
         companyId: null,
@@ -168,10 +164,10 @@ export class AdminAuthService implements OnApplicationBootstrap {
     const invalid = new UnauthorizedException("Invalid email or password");
     if (!admin) {
       // Same work as a real check, so response time does not reveal which emails exist.
-      await hash(dto.password, this.rounds);
+      await verifyNobody(dto.password);
       throw invalid;
     }
-    if (!admin.passwordHash || !(await compare(dto.password, admin.passwordHash))) throw invalid;
+    if (!(await verifyPassword(dto.password, admin.passwordHash))) throw invalid;
     if (admin.status !== "active")
       throw new UnauthorizedException("This admin account is suspended.");
 
@@ -179,6 +175,7 @@ export class AdminAuthService implements OnApplicationBootstrap {
 
     const lastLoginAt = new Date();
     await this.admins.updateOne({ _id: admin._id }, { $set: { lastLoginAt } });
+    await upgradePasswordHash(dto.password, admin.passwordHash, (next, previous) => this.admins.updateOne({ _id: admin._id, passwordHash: previous }, { $set: { passwordHash: next } }));
     return this.session({ ...admin, lastLoginAt }, company);
   }
 
@@ -207,7 +204,7 @@ export class AdminAuthService implements OnApplicationBootstrap {
   async changePassword(id: string, dto: ChangeAdminPasswordDto, companyId: string | null): Promise<AdminSession> {
     const admin = await this.admins.findById(id).select("+passwordHash").lean<any>();
     if (!admin) throw new UnauthorizedException("Admin account not found");
-    if (!admin.passwordHash || !(await compare(dto.currentPassword, admin.passwordHash)))
+    if (!(await verifyPassword(dto.currentPassword, admin.passwordHash)))
       throw new BadRequestException("Current password is incorrect");
     if (dto.currentPassword === dto.newPassword)
       throw new BadRequestException("Choose a new password that is different from the current one");
@@ -215,7 +212,7 @@ export class AdminAuthService implements OnApplicationBootstrap {
     const updated = await this.admins
       .findOneAndUpdate(
         { _id: admin._id },
-        { $set: { passwordHash: await hash(dto.newPassword, this.rounds) }, $inc: { tokenVersion: 1 } },
+        { $set: { passwordHash: await hashPassword(dto.newPassword) }, $inc: { tokenVersion: 1 } },
         { new: true },
       )
       .lean<any>();

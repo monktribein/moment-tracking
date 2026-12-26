@@ -1,7 +1,9 @@
 import { Body, Controller, Get, HttpCode, Post, UseGuards } from "@nestjs/common";
 import { ApiTags } from "@nestjs/swagger";
-import { SkipThrottle } from "@nestjs/throttler";
+import { SkipThrottle, Throttle } from "@nestjs/throttler";
 import { Public } from "../../../common/decorators/public.decorator";
+import { IssuesSession } from "../../../common/session/session-cookie";
+import { loginLimits } from "../../../common/throttling/login-limits";
 import { LeadAuthService } from "../application/lead-auth.service";
 import { LeadsService } from "../application/leads.service";
 import type { AuthenticatedLeadUser } from "../domain/lead-collection.types";
@@ -19,8 +21,12 @@ export class LeadAuthController {
     private readonly leads: LeadsService,
   ) {}
 
+  /** The rest of the field app is not limited, but sign-in is: otherwise passwords could be guessed without end. */
   @Post("login")
   @HttpCode(200)
+  @SkipThrottle({ default: false, ipAbuse: false })
+  @Throttle(loginLimits("phone"))
+  @IssuesSession()
   async login(@Body() dto: LeadLoginDto) {
     return { success: true, data: { ...(await this.auth.login(dto)), features: this.leads.features() } };
   }

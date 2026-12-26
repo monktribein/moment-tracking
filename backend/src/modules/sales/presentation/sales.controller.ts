@@ -1,5 +1,6 @@
 import { Body, Get, Headers, HttpCode, Param, Post, Query } from "@nestjs/common";
 import { ok, paged } from "../../../common/eco/http";
+import { SelfIdempotent } from "../../../common/idempotency/idempotency.interceptor";
 import { IdParam } from "../../../common/eco/params";
 import type { Principal } from "../../rbac/domain/principal";
 import { Actor, Permissions, RequireModule } from "../../rbac/presentation/decorators";
@@ -102,6 +103,7 @@ export class SalesController {
 
   @Post("call-logs")
   @Permissions("calls.log")
+  @SelfIdempotent()
   async createCall(@Actor() actor: Principal, @Body() dto: CreateCallLogDto, @Headers("idempotency-key") key?: string) {
     return ok(await this.sales.createCall(actor, dto, key));
   }

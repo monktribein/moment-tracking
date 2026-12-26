@@ -55,8 +55,7 @@ const isPoolFull = (error) => {
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-async function connect(applicationName) {
-  const url = databaseUrl();
+async function connect(applicationName, url = databaseUrl()) {
   const { Client } = require(path.join(BACKEND_DIR, "node_modules/pg"));
   const local = /localhost|127\.0\.0\.1|sslmode=disable/.test(url);
   // A deploy runs while the old API (and maybe other instances) hold pool

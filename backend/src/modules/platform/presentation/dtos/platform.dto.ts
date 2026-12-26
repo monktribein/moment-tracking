@@ -1,5 +1,5 @@
-import { Transform } from "class-transformer";
-import { ArrayUnique, IsArray, IsEmail, IsIn, IsOptional, IsString, Matches, MaxLength, MinLength, ValidateIf } from "class-validator";
+import { Transform, Type } from "class-transformer";
+import { ArrayUnique, IsArray, IsEmail, IsIn, IsInt, IsOptional, IsString, Matches, Max, MaxLength, Min, MinLength, ValidateIf } from "class-validator";
 import { ADMIN_STATUSES } from "../../../super-admin/domain/super-admin.constants";
 import { COMPANY_MODULES, INDUSTRIES } from "../../domain/company-modules";
 import { COMPANY_STATUSES, LOGO_INVALID_MESSAGE, LOGO_MAX_CHARS, LOGO_PATTERN } from "../../domain/platform.constants";
@@ -89,6 +89,9 @@ export class CompanyQueryDto {
   @IsOptional() @IsString() @MaxLength(120) search?: string;
   @IsOptional() @IsIn(COMPANY_STATUSES as unknown as string[]) status?: string;
   @IsOptional() @IsIn(INDUSTRIES as unknown as string[]) industry?: string;
+  /** With `page` or `limit` the answer is one page and has `meta`; without them it is every company. */
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) page?: number;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100) limit?: number;
 }
 
 /** Another Super Admin for an existing company. */

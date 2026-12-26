@@ -76,7 +76,8 @@ describe("LeadAutoCheckoutService", () => {
   const build = (closed: unknown[], measure: jest.Mock = jest.fn().mockResolvedValue(1.2)) => {
     const attendance = { autoCheckOutStale: jest.fn().mockResolvedValue(closed) };
     const tracking = { saveShiftDistance: measure };
-    return { service: new LeadAutoCheckoutService(attendance as never, tracking as never), attendance, measure };
+    const jobs = { onOneServer: (_name: string, _seconds: number, work: () => Promise<unknown>) => work() };
+    return { service: new LeadAutoCheckoutService(attendance as never, tracking as never, jobs as never), attendance, measure };
   };
 
   afterEach(() => {

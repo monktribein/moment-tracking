@@ -33,6 +33,7 @@ import {
 } from "./dtos/lead-tracking.dto";
 import { LeadAgentGuard } from "./guards/lead-agent.guard";
 import { LeadSupervisorGuard } from "./guards/lead-supervisor.guard";
+import { CacheFor } from "../../../common/cache/cache.interceptor";
 
 @ApiTags("Lead Collection")
 @Public()
@@ -48,6 +49,7 @@ export class LeadSupervisorController {
   ) { }
 
   @Get("dashboard")
+  @CacheFor(30)
   async dashboard(@CurrentLeadAgent() supervisor: AuthenticatedLeadUser) {
     const [stats, agents] = await Promise.all([
       this.leads.statsByDistrict(supervisor.companyId, supervisor.state, supervisor.district),
@@ -277,6 +279,7 @@ export class LeadSupervisorController {
 
   /** Attendance of this supervisor's company only. */
   @Get("attendance/summary")
+  @CacheFor(30)
   async getAttendanceSummary(@CurrentLeadAgent() supervisor: AuthenticatedLeadUser) {
     return {
       success: true,

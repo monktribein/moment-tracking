@@ -4,6 +4,9 @@ import { Throttle } from "@nestjs/throttler";
 import { CurrentUser, type AuthenticatedUser } from "../../../common/decorators/current-user.decorator";
 import { Public } from "../../../common/decorators/public.decorator";
 import { Roles } from "../../../common/decorators/roles.decorator";
+import { Repeatable } from "../../../common/idempotency/idempotency.interceptor";
+import { IssuesSession } from "../../../common/session/session-cookie";
+import { loginLimits } from "../../../common/throttling/login-limits";
 import { AdminAuthService } from "../application/admin-auth.service";
 import { PLATFORM_OWNER_ROLE, SUPER_ADMIN_ROLE } from "../domain/super-admin.constants";
 import { AdminLoginDto, ChangeAdminPasswordDto, SwitchAdminCompanyDto } from "./dtos/admin-auth.dto";
@@ -22,7 +25,8 @@ export class AdminAuthController {
   @Public()
   @Post("login")
   @HttpCode(200)
-  @Throttle({ default: { limit: 20, ttl: 900_000 } })
+  @Throttle(loginLimits("email"))
+  @IssuesSession()
   async login(@Body() dto: AdminLoginDto) {
     return { success: true, data: await this.auth.login(dto) };
   }
@@ -39,6 +43,8 @@ export class AdminAuthController {
   @Roles(SUPER_ADMIN_ROLE)
   @Post("switch-company")
   @HttpCode(200)
+  @Repeatable()
+  @IssuesSession()
   async switchCompany(@CurrentUser() user: AuthenticatedUser, @Body() dto: SwitchAdminCompanyDto) {
     return { success: true, data: await this.auth.switchCompany(user.id, dto.companyId) };
   }
@@ -48,6 +54,7 @@ export class AdminAuthController {
   @Post("change-password")
   @HttpCode(200)
   @Throttle({ default: { limit: 10, ttl: 900_000 } })
+  @IssuesSession()
   async changePassword(@CurrentUser() user: AuthenticatedUser, @Body() dto: ChangeAdminPasswordDto) {
     return { success: true, data: await this.auth.changePassword(user.id, dto, user.companyId ?? null) };
   }

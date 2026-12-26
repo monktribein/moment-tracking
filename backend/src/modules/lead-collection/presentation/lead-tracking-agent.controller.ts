@@ -12,6 +12,7 @@ import {
   TrackingHistoryQueryDto,
 } from "./dtos/lead-tracking.dto";
 import { LeadAgentGuard } from "./guards/lead-agent.guard";
+import { KeepsCache } from "../../../common/cache/cache.interceptor";
 
 /**
  * An agent's own movement data. Every route reads the agent from the token
@@ -55,6 +56,7 @@ export class LeadTrackingAgentController {
   }
 
   @Post("fixes")
+  @KeepsCache()
   async record(
     @CurrentLeadAgent() agent: AuthenticatedLeadUser,
     @Body() dto: RecordFixesDto,

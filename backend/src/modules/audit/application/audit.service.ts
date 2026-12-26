@@ -64,6 +64,17 @@ export class AuditService {
     );
   }
 
+  /** The same action on many records, in one statement. */
+  async logEach(actor: AuditActor, action: string, entity: string, records: { id: string; old?: unknown; new?: unknown }[], db: Db = this.sql): Promise<void> {
+    if (!records.length) return;
+    const text = (value: unknown) => (value === null || value === undefined ? null : JSON.stringify(redactForAudit(value)));
+    await db.exec(
+      `INSERT INTO leads.audit_logs (company_id, actor_id, actor_role, action, entity, entity_id, old_values, new_values, ip)
+       SELECT $1, $2, $3, $4, $5, r.id, r.old::jsonb, r.new::jsonb, $6 FROM unnest($7::text[], $8::text[], $9::text[]) AS r(id, old, new)`,
+      [actor.companyId, actor.id ?? null, actor.role ?? null, action, entity, actor.ip ?? null, records.map((r) => r.id), records.map((r) => text(r.old)), records.map((r) => text(r.new))],
+    );
+  }
+
   /** Best-effort variant for events outside a transaction (login, notifications): never fails the request. */
   async logQuietly(...args: Parameters<AuditService["log"]>): Promise<void> {
     try {

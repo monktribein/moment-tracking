@@ -61,7 +61,31 @@ export async function logStatus(db: Db, actor: Principal, r: Pick<RequestRow, "i
   await db.exec(`INSERT INTO leads.purchase_status_logs (company_id, request_id, from_status, to_status, actor_id, reason) VALUES ($1, $2, $3, $4, $5, $6)`, [r.companyId, r.id, from, to, actor.id, reason ?? null]);
 }
 
-/** The full request as the API returns it (header, items, active payment, proof metadata). */
+/** The active payment (with its proof's metadata) of each of these requests, by request id. */
+export async function activePayments(db: Db, requestIds: string[]): Promise<Map<string, Record<string, unknown>>> {
+  if (!requestIds.length) return new Map();
+  const rows = await db.all<{ requestId: string }>(
+    `SELECT p.request_id, p.id, p.amount, p.method, p.payment_date, p.utr_raw, p.utr_normalized, p.status, p.reviewer_id, p.reviewed_at, p.rejection_reason, p.created_at,
+            (SELECT json_build_object('id', f.id, 'mime', f.mime, 'sizeBytes', f.size_bytes) FROM leads.payment_proofs f WHERE f.payment_id = p.id ORDER BY f.created_at DESC LIMIT 1) AS proof
+       FROM leads.purchase_payments p WHERE p.request_id = ANY($1::text[]) AND p.is_active`,
+    [requestIds],
+  );
+  return new Map(rows.map(({ requestId, ...payment }) => [requestId, payment]));
+}
+
+/** Where each of these orders is in logistics (its latest shipment), by request id. An order has none before approval. */
+export async function latestShipments(db: Db, requestIds: string[]): Promise<Map<string, Record<string, unknown>>> {
+  if (!requestIds.length) return new Map();
+  const rows = await db.all<{ requestId: string }>(
+    `SELECT DISTINCT ON (s.request_id) s.request_id, s.id, s.shipment_no, s.status, s.transporter, s.vehicle_no, s.tracking_no, s.expected_date, s.dispatched_at, s.delivered_at, s.received_by,
+            s.rejection_reason, s.cancel_reason, e.name AS assigned_name
+       FROM leads.shipments s LEFT JOIN leads.employees e ON e.id = s.assigned_to WHERE s.request_id = ANY($1::text[]) ORDER BY s.request_id, s.created_at DESC`,
+    [requestIds],
+  );
+  return new Map(rows.map(({ requestId, ...shipment }) => [requestId, shipment]));
+}
+
+/** The full request as the API returns it (header, items, active payment, proof metadata, latest shipment). */
 export async function loadDetail(db: Db, companyId: string, id: string) {
   const header = await db.one<any>(
     `SELECT r.id, r.request_no, r.distributor_id, d.firm_name AS distributor_name, d.distributor_code, r.source, r.creator_user_id, u.name AS creator_name, r.status, r.payment_status, r.remarks,
@@ -72,19 +96,9 @@ export async function loadDetail(db: Db, companyId: string, id: string) {
   );
   if (!header) throw new NotFoundException("Purchase request not found");
   const items = await db.all(`SELECT id, product_id, product_snapshot, quantity, remarks FROM leads.purchase_request_items WHERE request_id = $1 ORDER BY created_at, id`, [id]);
-  const payment = await db.one(
-    `SELECT p.id, p.amount, p.method, p.payment_date, p.utr_raw, p.utr_normalized, p.status, p.reviewer_id, p.reviewed_at, p.rejection_reason, p.created_at,
-            (SELECT json_build_object('id', f.id, 'mime', f.mime, 'sizeBytes', f.size_bytes) FROM leads.payment_proofs f WHERE f.payment_id = p.id ORDER BY f.created_at DESC LIMIT 1) AS proof
-       FROM leads.purchase_payments p WHERE p.request_id = $1 AND p.is_active`,
-    [id],
-  );
+  const payment = (await activePayments(db, [id])).get(id) ?? null;
   const submissions = await db.one<{ n: number }>(`SELECT count(*)::int AS n FROM leads.purchase_payments WHERE request_id = $1`, [id]);
-  // Where the order is in logistics (the latest shipment), or null before approval.
-  const shipment = await db.one(
-    `SELECT s.id, s.shipment_no, s.status, s.transporter, s.vehicle_no, s.tracking_no, s.expected_date, s.dispatched_at, s.delivered_at, s.received_by, s.rejection_reason, s.cancel_reason, e.name AS assigned_name
-       FROM leads.shipments s LEFT JOIN leads.employees e ON e.id = s.assigned_to WHERE s.request_id = $1 ORDER BY s.created_at DESC LIMIT 1`,
-    [id],
-  );
+  const shipment = (await latestShipments(db, [id])).get(id) ?? null;
   return { ...header, items, payment, paymentSubmissions: submissions?.n ?? 0, shipment };
 }
 

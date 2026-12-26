@@ -34,7 +34,7 @@ export class PaymentsService {
     if (!Number.isFinite(dto.amount) || dto.amount <= 0 || dto.amount > 1e9 || Math.abs(dto.amount * 100 - Math.round(dto.amount * 100)) > 1e-6) throw new BadRequestException("Enter a valid amount (up to 2 decimals)");
     if (!file?.buffer?.length) throw new BadRequestException("The payment proof image is required (field \"file\", JPG or PNG up to 5 MB)");
     // Validates the real file type and size, then stores it privately before touching the database.
-    const stored = await this.storage.storeImage(actor.companyId, "proof", actor.id, file);
+    const stored = await this.storage.storeImage(actor.companyId, "proof", actor.id, file, { webp: await this.takesWebp() });
     const utr = normalizeUtr(dto.utr);
     const result = await guarded(
       () =>
@@ -65,6 +65,17 @@ export class PaymentsService {
       "This transaction reference is already in use",
     );
     return result;
+  }
+
+  private webp = false;
+
+  /** Before migration 0030 the proof table refuses WebP, so proofs are kept in the format they came in. */
+  private async takesWebp(): Promise<boolean> {
+    if (!this.webp) {
+      const check = await this.sql.one<{ rule: string }>(`SELECT pg_get_constraintdef(oid) AS rule FROM pg_constraint WHERE conrelid = 'leads.payment_proofs'::regclass AND conname = 'payment_proofs_2_chk'`);
+      this.webp = check?.rule.includes("image/webp") ?? true;
+    }
+    return this.webp;
   }
 
   /** Reviewer marks the request's active payment as verified (after checking the real bank record). */

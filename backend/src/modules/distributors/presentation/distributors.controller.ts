@@ -2,6 +2,7 @@ import { Body, Get, HttpCode, Param, Patch, Post, Query, UploadedFile, UseInterc
 import { FileInterceptor } from "@nestjs/platform-express";
 import { memoryStorage } from "multer";
 import { ok, paged } from "../../../common/eco/http";
+import { AllowSeconds } from "../../../common/interceptors/timeout.interceptor";
 import { IdParam } from "../../../common/eco/params";
 import type { Principal } from "../../rbac/domain/principal";
 import { Actor, Permissions, RequireModule } from "../../rbac/presentation/decorators";
@@ -32,6 +33,7 @@ export class DistributorsController {
   @Post("import")
   @HttpCode(200)
   @Permissions("distributors.import")
+  @AllowSeconds(120)
   @UseInterceptors(FileInterceptor("file", { storage: memoryStorage(), limits: { fileSize: MAX_IMPORT_BYTES + 1, files: 1 } }))
   async import(@Actor() actor: Principal, @UploadedFile() file: Express.Multer.File, @Query() query: ImportQueryDto) {
     return ok(await this.distributors.importCsv(actor, file, query.dryRun ?? false));

@@ -1,7 +1,7 @@
 -- Eco Sor seed data: company, Super Admin, 9 roles + permissions, 10 products, 20 distributors, 8 employees, 2 holidays.
 -- Run with: npm run db:seed        (npm run db:seed -- --dry-run rolls everything back)
 -- Safe to re-run: every insert is ON CONFLICT DO NOTHING on a fixed id or a unique key.
--- {{PASSWORD_HASH}} is replaced by database/seed.js with a bcrypt hash; no password is stored in this file.
+-- {{PASSWORD_HASH}} is replaced by database/seed.js with an Argon2id hash; no password is stored in this file.
 -- Phones 9000000001-9000000008 and distributor mobiles 98000000xx are placeholders: replace before real use.
 
 INSERT INTO "leads"."companies" ("id","name","status","contact_person","contact_email","contact_phone","notes","created_by_admin_id","created_by_admin_name","created_at","updated_at")

@@ -2,6 +2,7 @@ import { Body, Controller, Delete, Get, HttpCode, Param, Post, Put, Query } from
 import { ApiBearerAuth, ApiTags } from "@nestjs/swagger";
 import { CurrentUser, type AuthenticatedUser } from "../../../common/decorators/current-user.decorator";
 import { Roles } from "../../../common/decorators/roles.decorator";
+import { ok, paged } from "../../../common/eco/http";
 import { PLATFORM_OWNER_ROLE } from "../../super-admin/domain/super-admin.constants";
 import { PlatformService } from "../application/platform.service";
 import {
@@ -28,7 +29,8 @@ export class PlatformController {
 
   @Get("companies")
   async list(@Query() query: CompanyQueryDto) {
-    return { success: true, data: await this.platform.listCompanies(query) };
+    const { items, total, totals } = await this.platform.listCompanies(query);
+    return query.page || query.limit ? { ...paged(items, query.page ?? 1, query.limit ?? 20, total), totals } : ok(items);
   }
 
   /** A company and its first Super Admin. Without `adminPassword` a temporary one is returned once. */

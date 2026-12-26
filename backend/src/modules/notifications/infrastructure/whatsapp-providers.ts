@@ -24,7 +24,8 @@ export const whatsappEnv = (env: NodeJS.ProcessEnv = process.env): WhatsAppEnv =
   timeoutMs: Number(env.WHATSAPP_TIMEOUT_MS) > 0 ? Number(env.WHATSAPP_TIMEOUT_MS) : 10_000,
 });
 
-const failure = (error: unknown): SendResult => ({ ok: false, error: String((error as Error)?.message ?? error).slice(0, 300) });
+const failure = (error: unknown): SendResult => ({ ok: false, error: String((error as Error)?.message ?? error).slice(0, 300), unavailable: true });
+const refused = (status: number, error: string): SendResult => ({ ok: false, error: error.slice(0, 300), ...(status >= 500 || status === 429 ? { unavailable: true } : {}) });
 
 async function post(url: string, init: RequestInit, timeoutMs: number): Promise<{ status: number; body: any }> {
   const response = await fetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
@@ -72,7 +73,7 @@ export class MetaCloudProvider implements WhatsAppProvider {
         this.env.timeoutMs,
       );
       if (r.status >= 200 && r.status < 300) return { ok: true, providerMsgId: r.body?.messages?.[0]?.id };
-      return { ok: false, error: `Meta ${r.status}: ${r.body?.error?.message ?? "request failed"}`.slice(0, 300) };
+      return refused(r.status, `Meta ${r.status}: ${r.body?.error?.message ?? "request failed"}`);
     } catch (error) {
       return failure(error);
     }
@@ -101,7 +102,7 @@ export class InteraktProvider implements WhatsAppProvider {
         this.env.timeoutMs,
       );
       if (r.status >= 200 && r.status < 300 && r.body?.result !== false) return { ok: true, providerMsgId: r.body?.id };
-      return { ok: false, error: `Interakt ${r.status}: ${r.body?.message ?? "request failed"}`.slice(0, 300) };
+      return refused(r.status, `Interakt ${r.status}: ${r.body?.message ?? "request failed"}`);
     } catch (error) {
       return failure(error);
     }
@@ -126,7 +127,7 @@ export class GupshupProvider implements WhatsAppProvider {
         this.env.timeoutMs,
       );
       if (r.status >= 200 && r.status < 300 && r.body?.status !== "error") return { ok: true, providerMsgId: r.body?.messageId };
-      return { ok: false, error: `Gupshup ${r.status}: ${r.body?.message ?? "request failed"}`.slice(0, 300) };
+      return refused(r.status, `Gupshup ${r.status}: ${r.body?.message ?? "request failed"}`);
     } catch (error) {
       return failure(error);
     }
@@ -190,13 +191,13 @@ export class AknexusProvider implements WhatsAppProvider {
         this.env.timeoutMs,
       );
       const b = r.body && typeof r.body === "object" ? r.body : {};
-      const refused = b.status === false || b.success === false || /^(error|failed|fail)$/i.test(String(b.status ?? ""));
-      if (r.status >= 200 && r.status < 300 && typeof r.body === "object" && !refused) {
+      const rejected = b.status === false || b.success === false || /^(error|failed|fail)$/i.test(String(b.status ?? ""));
+      if (r.status >= 200 && r.status < 300 && typeof r.body === "object" && !rejected) {
         const id = b.message?.key?.id ?? b.data?.key?.id ?? b.data?.id ?? b.id;
         return { ok: true, providerMsgId: typeof id === "string" ? id : undefined };
       }
       const said = typeof b.message === "string" ? b.message : typeof r.body === "string" ? r.body : "request failed";
-      return { ok: false, error: `AK Nexus ${r.status}: ${said}`.replaceAll(this.env.apiKey, "[token]").slice(0, 300) };
+      return refused(r.status, `AK Nexus ${r.status}: ${said}`.replaceAll(this.env.apiKey, "[token]"));
     } catch (error) {
       return failure(error);
     }

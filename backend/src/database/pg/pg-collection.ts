@@ -20,6 +20,7 @@ import type { PooledClient, Queryable } from "./pool";
 import type { ColumnDef, TableDef } from "./registry";
 import { PG_TYPES } from "./registry";
 import { compactParams, FilterTranslator, qi, sortToSql } from "./sql-filter";
+import { groupColumn, groupToSql } from "./sql-group";
 import type { PgStore } from "./pg-store";
 
 const { ObjectId } = mongoose.Types;
@@ -515,11 +516,51 @@ export class PgCollection {
       } else {
         const first = stages[0];
         const match = first && "$match" in first ? (first.$match as Filter) : undefined;
-        docs = (await this.select(q, match ?? {})).map((s) => s.doc);
+        const [next, afterNext] = match ? stages.slice(1) : stages;
+        const grouped = await this.groupInSql(q, match, next?.$group as Doc | undefined);
+        if (grouped) {
+          docs = grouped;
+          stages.splice(0, match ? 2 : 1);
+          if (!stages.length) return docs;
+        } else docs = (await this.firstPerGroup(q, match, next?.$sort, afterNext?.$group as Doc | undefined)) ?? (await this.select(q, match)).map((s) => s.doc);
       }
       const resolver = await this.lookupResolver(q, stages);
       return new Aggregator(rewriteCount(stages) as any, { ...MINGO_OPTIONS, collectionResolver: resolver } as any).run(docs) as Doc[];
     });
+  }
+
+  /** The first `$group`, worked out by Postgres instead of from every row, when that gives exactly the same answer. */
+  private async groupInSql(q: Queryable, filter: Filter | undefined, spec: Doc | undefined): Promise<Doc[] | null> {
+    if (!spec || this.missing) return null;
+    const tr = new FilterTranslator(this.table, this.columns);
+    const where = tr.translate(stripComment(filter));
+    const group = where.exact ? groupToSql(spec, this.columns, tr.params) : null;
+    if (!group || (await this.hasExtra(q, [...new Set([...tr.referencedFields, ...group.fields])]))) return null;
+    const { sql, values } = compactParams(
+      `SELECT ${group.select} FROM ${this.qualified} WHERE ${where.sql}${group.groupBy ? ` GROUP BY ${group.groupBy}` : ""} HAVING count(*) > 0 ORDER BY min("id" COLLATE "C")`,
+      tr.params.values,
+    );
+    return (await q.query(sql, values)).rows.map((row: Row) => group.toDoc(row));
+  }
+
+  /**
+   * `$sort` then a `$group` that keeps only the `$first` of each group (the newest point of every
+   * agent, say): one row per group is all the rest of the pipeline can see, so only those are read.
+   */
+  private async firstPerGroup(q: Queryable, filter: Filter | undefined, sort: unknown, spec: Doc | undefined): Promise<Doc[] | null> {
+    if (!spec || this.missing || !sort) return null;
+    const { _id, ...values } = spec;
+    const key = groupColumn(_id, this.columns);
+    if (!key || !Object.values(values).every((v) => v && typeof v === "object" && Object.keys(v as Doc).join() === "$first")) return null;
+    const tr = new FilterTranslator(this.table, this.columns);
+    const where = tr.translate(stripComment(filter));
+    const order = sortToSql(normalizeSort(sort), this.table, this.columns);
+    if (!where.exact || !order?.sql || (await this.hasExtra(q, [...new Set([...tr.referencedFields, ...order.fields, key.field])]))) return null;
+    const c = compactParams(
+      `SELECT * FROM (SELECT DISTINCT ON (${qi(key.column)}) * FROM ${this.qualified} WHERE ${where.sql} ORDER BY ${qi(key.column)}, ${order.sql}) AS s ORDER BY "id" COLLATE "C" ASC`,
+      tr.params.values,
+    );
+    return (await q.query(c.sql, c.values)).rows.map((row: Row) => this.toDoc(row));
   }
 
   private geoField(): string {

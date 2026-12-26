@@ -12,6 +12,8 @@ import { memoryStorage } from "multer";
 import { Public } from "../../../common/decorators/public.decorator";
 import { UploadsService } from "../../uploads/application/uploads.service";
 import { LeadAgentGuard } from "./guards/lead-agent.guard";
+import { KeepsCache } from "../../../common/cache/cache.interceptor";
+import { AllowSeconds } from "../../../common/interceptors/timeout.interceptor";
 
 @Public()
 @UseGuards(LeadAgentGuard)
@@ -21,6 +23,8 @@ export class LeadUploadController {
   constructor(private readonly uploads: UploadsService) {}
 
   @Post()
+  @KeepsCache()
+  @AllowSeconds(240)
   @UseInterceptors(
     FileInterceptor("file", {
       storage: memoryStorage(),

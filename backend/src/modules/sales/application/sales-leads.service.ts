@@ -333,18 +333,17 @@ export class SalesLeadsService {
         WHERE u.company_id = $1 AND u.is_active AND r.code = 'support_manager'`,
       [actor.companyId],
     );
-    for (const m of managers) {
-      if (m.userId === actor.id) continue;
-      await this.whatsapp.notify({
+    await this.whatsapp.notifyUsers(
+      managers.map((m) => m.userId).filter((id) => id !== actor.id),
+      {
         companyId: actor.companyId,
         event: "complaint_registered",
-        userId: m.userId,
         title: `New service request: ${complaintNo}`,
         body: `${lead.name} · Assign a Field Service Engineer`,
         entity: "complaint",
         entityId: complaintId,
-      }).catch(() => undefined);
-    }
+      },
+    );
 
     return { complaintId, complaintNo, lead };
   }

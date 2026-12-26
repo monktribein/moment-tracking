@@ -1,0 +1,43 @@
+# Started by hand: Actions > Deploy the API > Run workflow. Takes a version that does not work back by itself.
+# Setup: backend/README.md, "Deploying with automatic rollback".
+name: Deploy the API
+
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: Commit to deploy (empty = the newest of the chosen branch)
+        required: false
+        type: string
+      rollback:
+        description: Only put the previous version back
+        required: false
+        type: boolean
+        default: false
+
+concurrency:
+  group: deploy-backend
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Deploy and watch
+        env:
+          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+          RENDER_SERVICE_ID: ${{ vars.RENDER_SERVICE_ID }}
+          API_URL: ${{ vars.API_URL }}
+          METRICS_TOKEN: ${{ secrets.METRICS_TOKEN }}
+          COMMIT: ${{ inputs.commit || github.sha }}
+          ROLLBACK: ${{ inputs.rollback }}
+        run: |
+          if [ "$ROLLBACK" = "true" ]; then node tools/deploy-backend.mjs --rollback
+          else node tools/deploy-backend.mjs --commit "$COMMIT"; fi

@@ -23,7 +23,7 @@ module.exports = async () => {
   const EmbeddedPostgres = (await import("embedded-postgres")).default;
   const port = await freePort();
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mt-pg-"));
-  const pg = new EmbeddedPostgres({ databaseDir: dir, user: "postgres", password: "postgres", port, persistent: true, initdbFlags: ["--encoding=UTF8", "--locale=C"], onLog: () => {}, onError: () => {} });
+  const pg = new EmbeddedPostgres({ databaseDir: dir, user: "postgres", password: "postgres", port, persistent: true, initdbFlags: ["--encoding=UTF8", "--locale=C"], postgresFlags: ["-c", "max_connections=400"], onLog: () => {}, onError: () => {} });
   await pg.initialise();
   await pg.start();
   globalThis.__MT_EMBEDDED_PG__ = { pg, dir };

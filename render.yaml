@@ -1,0 +1,43 @@
+# The API on Render, as a Blueprint (https://render.com/docs/blueprint-spec). Nothing here happens by itself:
+# it takes effect only when you create a Blueprint from this repository (Render > New > Blueprint).
+#
+# The name must be the name of your service. An existing service with that name gets these settings; its
+# plan, region, number of instances, auto-deploy and every environment variable not listed here stay as they are.
+services:
+  - type: web
+    name: moment-tracking
+    runtime: node
+    # From the top folder, because the build also needs ../pharma/api. Node's version comes from package.json.
+    buildCommand: cd backend && npm ci --include=dev && npm run build && npm run db:migrate
+    startCommand: cd backend && npm run start:prod
+    # A new version gets visitors only when it says it is ready; if it never does, the old one stays.
+    healthCheckPath: /api/health/ready
+    # Time to finish running requests and jobs before an old server is closed.
+    maxShutdownDelaySeconds: 60
+    buildFilter:
+      paths:
+        - backend/**
+        - pharma/api/**
+        - package.json
+    # Several servers behind Render's load balancer (paid plans). Before you raise it: REDIS_URL set (below does
+    # that) and STORAGE_DRIVER=s3, because a server's own disk is not shared.
+    # numInstances: 2
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: SWAGGER_ENABLED
+        value: "false"
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: moment-tracking-redis
+          property: connectionString
+      - key: METRICS_TOKEN
+        generateValue: true
+
+  # Cache and rate limits only. Losing it loses nothing, so it needs no disk.
+  - type: keyvalue
+    name: moment-tracking-redis
+    plan: free
+    ipAllowList: [] # only your own services
+    maxmemoryPolicy: allkeys-lru

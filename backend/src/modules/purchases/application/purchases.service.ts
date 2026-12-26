@@ -12,7 +12,7 @@ import { LogisticsService } from "../../logistics/application/logistics.service"
 import { createShipmentForRequest } from "../../logistics/application/shipment-ledger";
 import { isEditable, itemsProblem, nextStatus, type PurchaseAction } from "../domain/purchase-state";
 import type { CreatePurchaseDto, ItemDto, PurchaseQueryDto, UpdateDraftDto } from "../presentation/purchases.dto";
-import { assertCanEdit, assertCanSee, loadDetail, lockRequest, logStatus, notifyParties, type RequestRow } from "./purchase-ledger";
+import { activePayments, assertCanEdit, assertCanSee, latestShipments, loadDetail, lockRequest, logStatus, notifyParties, type RequestRow } from "./purchase-ledger";
 
 const PAST: Record<PurchaseAction, string> = { submit: "submitted", verify_payment: "verified", reject_payment: "rejected", resubmit: "resubmitted", approve: "approved", reject: "rejected", cancel: "cancelled", process: "processed" };
 
@@ -40,7 +40,7 @@ export class PurchasesService {
       }
     }
     where.search(["r.request_no", "d.firm_name"], query.search);
-    return paginate(this.sql, {
+    const page = await paginate<{ id: string }>(this.sql, {
       select: `r.id, r.request_no, r.distributor_id, d.firm_name AS distributor_name, r.source, r.creator_user_id, u.name AS creator_name, r.status, r.payment_status, r.version, r.external_invoice_ref,
         r.submitted_at, r.approved_at, r.processed_at, r.created_at, r.updated_at,
         (SELECT count(*)::int FROM leads.purchase_request_items i WHERE i.request_id = r.id) AS item_count,
@@ -51,6 +51,9 @@ export class PurchasesService {
       query,
       tiebreak: "r.id",
     });
+    const ids = page.items.map((r) => r.id);
+    const [payments, shipments] = await Promise.all([activePayments(this.sql, ids), latestShipments(this.sql, ids)]);
+    return { ...page, items: page.items.map((r) => ({ ...r, payment: payments.get(r.id) ?? null, shipment: shipments.get(r.id) ?? null })) };
   }
 
   async get(actor: Principal, id: string) {
@@ -91,8 +94,12 @@ export class PurchasesService {
 
   private async writeItems(db: Db, companyId: string, requestId: string, items: Awaited<ReturnType<PurchasesService["buildItems"]>>) {
     await db.exec(`DELETE FROM leads.purchase_request_items WHERE request_id = $1`, [requestId]);
-    for (const i of items)
-      await db.exec(`INSERT INTO leads.purchase_request_items (company_id, request_id, product_id, product_snapshot, quantity, remarks) VALUES ($1, $2, $3, $4::jsonb, $5, $6)`, [companyId, requestId, i.productId, JSON.stringify(i.snapshot), i.quantity, i.remarks]);
+    await db.exec(
+      `INSERT INTO leads.purchase_request_items (company_id, request_id, product_id, product_snapshot, quantity, remarks)
+       SELECT $1, $2, i."productId", i.snapshot, i.quantity, i.remarks
+         FROM jsonb_to_recordset($3::jsonb) AS i("productId" text, snapshot jsonb, quantity double precision, remarks text)`,
+      [companyId, requestId, JSON.stringify(items)],
+    );
   }
 
   /**

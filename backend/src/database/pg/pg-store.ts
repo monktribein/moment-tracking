@@ -98,14 +98,30 @@ export class PgStore {
         const field = Object.keys(idx.keys)[0];
         const col = t.columns.find((c) => c.field === field);
         if (!col || PG_TYPES[col.kind] !== "timestamptz") continue;
-        const r = await this.pool.query(
+        deleted += await this.withoutTimeout(
           `DELETE FROM ${qi(t.schema)}.${qi(t.table)} WHERE ${qi(col.column)} < now() - make_interval(secs => $1::double precision)`,
           [idx.expireAfterSeconds],
         );
-        deleted += r.rowCount ?? 0;
       }
     }
     return deleted;
+  }
+
+  /** The first sweep after a long pause can delete a lot; stopped half-way it would never get done. */
+  private async withoutTimeout(sql: string, params: unknown[]): Promise<number> {
+    const client = await this.pool.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query("SET LOCAL statement_timeout = 0");
+      const result = await client.query(sql, params);
+      await client.query("COMMIT");
+      return result.rowCount ?? 0;
+    } catch (error) {
+      await client.query("ROLLBACK").catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
   }
 }
 

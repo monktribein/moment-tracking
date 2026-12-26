@@ -20,6 +20,7 @@ import type { AuthenticatedLeadUser } from "../domain/lead-collection.types";
 import { CurrentLeadAgent } from "./decorators/current-lead-agent.decorator";
 import { AssignLeadDto, CompleteLeadDto, LeadOtpDto, LeadQueryDto, LeadVisitDto, SaveLeadDto } from "./dtos/lead.dto";
 import { LeadAgentGuard } from "./guards/lead-agent.guard";
+import { CacheFor } from "../../../common/cache/cache.interceptor";
 
 @ApiTags("Lead Collection")
 @Public()
@@ -54,6 +55,7 @@ export class LeadAgentController {
   }
 
   @Get("stats")
+  @CacheFor(30)
   async stats(@CurrentLeadAgent() agent: AuthenticatedLeadUser) {
     return {
       success: true,

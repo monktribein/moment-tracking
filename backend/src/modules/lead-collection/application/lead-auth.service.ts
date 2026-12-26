@@ -1,7 +1,7 @@
 import { Injectable, UnauthorizedException } from "@nestjs/common";
 import { JwtService } from "@nestjs/jwt";
+import { upgradePasswordHash, verifyNobody, verifyPassword } from "../../../common/auth/password";
 import { InjectModel } from "../../../database/orm-nest";
-import { compare, hash } from "bcryptjs";
 import type { Model } from "../../../database/orm";
 import { leadCollectionConfig } from "../config/lead-collection.config";
 import {
@@ -65,12 +65,10 @@ export class LeadAuthService {
 
     const invalid = new UnauthorizedException("Invalid phone or password");
     if (!user) {
-      await hash(dto.password, this.config.bcryptRounds);
+      await verifyNobody(dto.password);
       throw invalid;
-    } else {
-      if (!user.passwordHash) throw invalid;
-      if (!(await compare(dto.password, user.passwordHash))) throw invalid;
     }
+    if (!user.passwordHash || !(await verifyPassword(dto.password, user.passwordHash))) throw invalid;
 
     if (!user.createdByAdminId?.trim() || !user.companyId?.trim()) throw invalid;
     // Suspending a company also bumps every staff tokenVersion, so sessions
@@ -95,6 +93,7 @@ export class LeadAuthService {
       { _id: user._id },
       { $set: { lastLoginAt: new Date() } },
     );
+    await upgradePasswordHash(dto.password, user.passwordHash, (next, previous) => this.leadUsers.updateOne({ _id: user._id, passwordHash: previous }, { $set: { passwordHash: next } }));
 
     const authUser = this.toAuthenticated(user);
 

@@ -6,6 +6,17 @@ import {
 } from "@nestjs/common";
 import { v2 as cloudinary } from "cloudinary";
 import { ConfigService } from "@nestjs/config";
+import { CircuitBreaker, CircuitOpenError } from "../../../common/resilience/circuit-breaker";
+
+/** Kept as they are: a GIF can be animated and a drawing has no pixels. */
+const KEEP_FORMAT = ["image/gif", "image/svg+xml"];
+
+/** Cloudinary answered that the file itself is the problem, so the service is working. */
+const isRefusal = (error: unknown): boolean => {
+  const code = Number((error as { http_code?: unknown })?.http_code);
+  return code >= 400 && code < 500 && code !== 420 && code !== 499;
+};
+
 @Injectable()
 export class UploadsService {
   static readonly SIZE_LIMITS: Record<"image" | "pdf" | "audio" | "video", number> =
@@ -16,6 +27,8 @@ export class UploadsService {
       video: 100 * 1024 * 1024,
     };
   static readonly MAX_UPLOAD_BYTES = 100 * 1024 * 1024;
+
+  private readonly circuit = new CircuitBreaker("photo storage");
 
   constructor(private readonly config: ConfigService) {
     if (this.config.get<string>("cloudinaryCloudName"))
@@ -80,31 +93,49 @@ export class UploadsService {
           .toLowerCase()
           .replace(/[^a-z0-9_-]/g, "-")
           .slice(0, 50) || "uploads";
-      const result: any = await new Promise((resolve, reject) => {
+      const send = () => new Promise<any>((resolve, reject) => {
         const stream = cloudinary.uploader.upload_stream(
           {
+            // A big video over a slow line takes longer than a photo.
+            timeout: detected.kind === "video" ? 150_000 : 60_000,
             folder: `${this.config.get<string>("cloudinaryFolder") ?? "movement-tracking"}/${safeFolder}`,
             resource_type:
               detected.kind === "pdf"
                 ? "raw"
                 : detected.kind === "audio" || detected.kind === "video"
                   ? "video"
-                  : "auto",
+                  : "image",
+            // Photos are stored as WebP of at most 2000 pixels a side: a fraction of the size, and iPhone HEIC photos open everywhere.
+            ...(detected.kind === "image" && !KEEP_FORMAT.includes(detected.mime)
+              ? { format: "webp", transformation: [{ width: 2000, height: 2000, crop: "limit", quality: "auto:good" }] }
+              : {}),
           },
           (error, value) => (error ? reject(error) : resolve(value)),
         );
         stream.end(file.buffer);
       });
+      // A refused file is thrown outside the circuit breaker: it says nothing about Cloudinary's health.
+      const { result, refused } = await this.circuit.run(() =>
+        send().then(
+          (value) => ({ result: value, refused: undefined }),
+          (error: unknown) => {
+            if (isRefusal(error)) return { result: undefined, refused: error };
+            throw error;
+          },
+        ),
+      );
+      if (refused) throw refused;
       return {
         url: result.secure_url,
         publicId: result.public_id,
         resourceType: result.resource_type,
         bytes: result.bytes,
         format: result.format,
-        mimeType: detected.mime,
+        mimeType: detected.kind === "image" && result.format === "webp" ? "image/webp" : detected.mime,
         kind: detected.kind,
       };
     } catch (error) {
+      if (error instanceof CircuitOpenError) throw new ServiceUnavailableException("Photo storage is not answering right now. Please try again in a minute.");
       const raw = error as {
         message?: unknown;
         error?: { message?: unknown } | string;

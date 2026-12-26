@@ -18,6 +18,15 @@ export const paged = <T>(items: T[], page: number, limit: number, total: number)
 /** Today's date (YYYY-MM-DD) in India, where every Eco Sor day starts. */
 export const todayIst = (): string => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
 
+/** The last `count` days in India up to today, oldest first. */
+export const lastDaysIst = (count: number): string[] => {
+  const today = Date.parse(`${todayIst()}T00:00:00Z`);
+  return Array.from({ length: count }, (_, i) => new Date(today - (count - 1 - i) * 86_400_000).toISOString().slice(0, 10));
+};
+
+/** The day (YYYY-MM-DD) in India of a moment. India has no summer time, so the shift is always 5 h 30 min. */
+export const dayInIst = (at: Date | string): string => new Date(new Date(at).getTime() + 19_800_000).toISOString().slice(0, 10);
+
 export const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 export const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
 

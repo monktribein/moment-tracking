@@ -5,8 +5,8 @@ import {
   NestInterceptor,
 } from "@nestjs/common";
 import type { Request, Response } from "express";
-import { randomUUID } from "node:crypto";
 import type { Observable } from "rxjs";
+import { requestIdFrom } from "../logging/request-id";
 
 @Injectable()
 export class RequestIdInterceptor implements NestInterceptor {
@@ -15,10 +15,8 @@ export class RequestIdInterceptor implements NestInterceptor {
       .switchToHttp()
       .getRequest<Request & { id?: string }>();
     const response = context.switchToHttp().getResponse<Response>();
-    const supplied = String(request.headers["x-request-id"] ?? "");
-    request.id = /^[A-Za-z0-9._:-]{1,128}$/.test(supplied)
-      ? supplied
-      : randomUUID();
+    // requestIdMiddleware has set it already, unless the app was started without it.
+    request.id ??= requestIdFrom(request.headers["x-request-id"]);
     response.setHeader("x-request-id", request.id);
     return next.handle();
   }

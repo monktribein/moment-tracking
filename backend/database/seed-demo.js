@@ -13,8 +13,8 @@
  * Payment proofs and receipts go to this process's storage (STORAGE_DRIVER, default local disk).
  *
  * The company's existing Super Admin acts as the admin (a token is signed in-process; no password
- * needed, no extra account). Every demo login gets one password: DEMO_PASSWORD from the environment,
- * or a random one printed once at the end. Run it once per company: it stops if the demo products
+ * needed, no extra account). Every demo login gets one password: DEMO_PASSWORD from the environment
+ * (4 to 6 characters), or a random one printed once at the end. Run it once per company: it stops if the demo products
  * are already there.
  */
 const path = require("path");
@@ -30,7 +30,7 @@ if (!COMPANY) {
   console.error("Usage: npm run db:seed-demo -- --company <companyId>");
   process.exit(1);
 }
-const PASSWORD = process.env.DEMO_PASSWORD || `Demo-${crypto.randomBytes(5).toString("hex")}`;
+const PASSWORD = process.env.DEMO_PASSWORD || String(crypto.randomInt(100_000, 1_000_000)); // staff passwords have 4 to 6 characters
 const MARKER_SKU = "DEMO-INV-1100";
 
 Object.assign(process.env, loadEnv(), {
@@ -44,16 +44,31 @@ Object.assign(process.env, loadEnv(), {
 });
 registerTypeScript();
 
-const PNG = Buffer.concat([Buffer.from("89504e470d0a1a0a", "hex"), Buffer.alloc(64, 1)]);
+/** A made-up slip as a real picture, so payment proofs and receipts can be opened in the demo. */
+const slip = (title) => {
+  const line = (y, width) => `<rect x="40" y="${y}" width="${width}" height="14" rx="7" fill="#cbd5e1"/>`;
+  return require(path.join(BACKEND_DIR, "node_modules/sharp"))(
+    Buffer.from(
+      `<svg xmlns="http://www.w3.org/2000/svg" width="480" height="640"><rect width="480" height="640" fill="#f8fafc"/><rect width="480" height="96" fill="#1e40af"/>` +
+        `<text x="40" y="60" font-family="Arial, sans-serif" font-size="30" font-weight="700" fill="#fff">${title}</text>` +
+        [140, 180, 220, 280, 320, 360, 420, 460].map((y, i) => line(y, [300, 380, 240, 340, 400, 260, 360, 200][i])).join("") +
+        `<text x="40" y="580" font-family="Arial, sans-serif" font-size="22" fill="#64748b">Demo picture, not a real slip</text></svg>`,
+    ),
+  )
+    .png()
+    .toBuffer();
+};
 const day = (offsetDays = 0) => new Date(Date.now() + offsetDays * 864e5).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
 const today = day(0);
 
 (async () => {
+  const [PAYMENT_SLIP, RECEIPT] = await Promise.all([slip("Payment slip"), slip("Receipt")]);
   const request = require(path.join(BACKEND_DIR, "node_modules/supertest"));
   const { ValidationPipe, VERSION_NEUTRAL, VersioningType } = require(path.join(BACKEND_DIR, "node_modules/@nestjs/common"));
   const { NestFactory } = require(path.join(BACKEND_DIR, "node_modules/@nestjs/core"));
   const { configureDatabase } = require(path.join(BACKEND_DIR, "src/database/database"));
   configureDatabase();
+  const { closePostgresDriver } = require(path.join(BACKEND_DIR, "src/database/pg/pg-driver"));
   const { AppModule } = require(path.join(BACKEND_DIR, "src/app.module"));
   const { ApiExceptionFilter } = require(path.join(BACKEND_DIR, "src/common/filters/api-exception.filter"));
   const { WhatsAppService } = require(path.join(BACKEND_DIR, "src/modules/notifications/application/whatsapp.service"));
@@ -110,7 +125,7 @@ const today = day(0);
     const auth = app.get(AdminAuthService);
     const admin = await auth.admins.findOne({ companyId: COMPANY, role: "super_admin", status: "active" }).lean();
     if (!admin) throw new Error(`${company.name} has no active Super Admin.`);
-    tokens.admin = auth.session(admin, null).token;
+    tokens.admin = (await auth.switchCompany(String(admin._id), COMPANY)).token;
     console.log(`Filling ${company.name} (${COMPANY}) with demo data, acting as its Super Admin ${admin.email}...`);
 
     // -------------------------------------------------------------------------------- staff
@@ -263,7 +278,7 @@ const today = day(0);
       let n = 0;
       const utr = () => `UTRDEMO${Date.now().toString().slice(-6)}${String(++n).padStart(3, "0")}`;
       const create = async (who, items, remarks, distributorId) => (await ok(call("post", "/purchase-requests", who).send({ items, remarks, ...(distributorId ? { distributorId } : {}) }), `request ${remarks}`)).request;
-      const pay = (who, pr, amount, method = "upi") => ok(call("post", `/purchase-requests/${pr.id}/payment-proof`, who).field("amount", String(amount)).field("method", method).field("paymentDate", today).field("utr", utr()).attach("file", PNG, "proof.png"), "payment proof");
+      const pay = (who, pr, amount, method = "upi") => ok(call("post", `/purchase-requests/${pr.id}/payment-proof`, who).field("amount", String(amount)).field("method", method).field("paymentDate", today).field("utr", utr()).attach("file", PAYMENT_SLIP, "proof.png"), "payment proof");
       const submit = (who, pr) => ok(call("post", `/purchase-requests/${pr.id}/submit`, who), "submit");
       const it = (a, qa, b, qb) => [{ productId: products[a], quantity: qa }, ...(b ? [{ productId: products[b], quantity: qb }] : [])];
 
@@ -353,10 +368,8 @@ const today = day(0);
       await assign(e, "eng1");
       await visit(e, "eng1");
       await ok(call("post", `/complaints/${e.id}/service-report`, "eng1").send({ diagnosis: "Dust in the cooling fan", actionTaken: "Cleaned the fan and the vents", outcome: "resolved" }), "report resolved 2");
+      // The customer rates the service first; that sends them the code the engineer closes the complaint with.
       otps.length = 0;
-      await ok(call("post", `/complaints/${e.id}/send-otp`, "eng1"), "send OTP");
-      await ok(call("post", `/complaints/${e.id}/verify-otp`, "eng1").send({ otp: otps.at(-1) }), "verify OTP");
-      await ok(call("post", `/complaints/${e.id}/close`, "eng1"), "close");
       await ok(
         call("post", `/complaints/${e.id}/feedback`, "c5").send({
           rating: 4,
@@ -369,6 +382,8 @@ const today = day(0);
         }),
         "customer review",
       );
+      await ok(call("post", `/complaints/${e.id}/verify-otp`, "eng1").send({ otp: otps.at(-1) }), "verify OTP");
+      await ok(call("post", `/complaints/${e.id}/close`, "eng1"), "close");
       return "5 customers (they sign in on the customer app), 7 products, 7 complaints: open x2, assigned, in progress, pending, resolved, closed (with a 4-star customer review)";
     });
 
@@ -386,7 +401,7 @@ const today = day(0);
       await ok(call("post", `/leaves/${l3.id}/reject`, "hr").send({ note: "Peak service season; please pick dates next month" }), "reject leave");
       await leave("ts", 20, 20, "other", "Exam");
 
-      const receipt = async (who) => (await ok(call("post", "/uploads", who).field("scope", "receipt").attach("file", PNG, "receipt.png"), "receipt upload")).key;
+      const receipt = async (who) => (await ok(call("post", "/uploads", who).field("scope", "receipt").attach("file", RECEIPT, "receipt.png"), "receipt upload")).key;
       const expense = async (who, off, category, amount, description, withReceipt) => ok(call("post", "/expenses", who).send({ expenseDate: day(off), category, amount, description, ...(withReceipt ? { receiptKey: await receipt(who) } : {}) }), `expense ${who}`);
       const e1 = await expense("fs1", -3, "Travel", 1450, "Jaipur to Ajmer and back", true);
       await ok(call("post", `/expenses/${e1.id}/approve`, "hr"), "approve e1");
@@ -415,6 +430,7 @@ const today = day(0);
     report.push(`STOP  ${e.message}`);
   } finally {
     await app.close();
+    await closePostgresDriver(); // its idle connections would keep this process open for minutes
   }
 
   console.log("\n" + report.join("\n"));

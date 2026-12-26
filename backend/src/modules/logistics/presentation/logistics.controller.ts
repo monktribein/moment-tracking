@@ -6,6 +6,7 @@ import { Actor, Permissions, RequireModule, RequireRoles } from "../../rbac/pres
 import { EcoController } from "../../rbac/presentation/eco-controller.decorator";
 import { LogisticsService } from "../application/logistics.service";
 import { CreateShipmentDto, DeliverDto, DispatchDto, NoteDto, ReasonDto, ShipmentQueryDto, TransferDto } from "./logistics.dto";
+import { CacheFor } from "../../../common/cache/cache.interceptor";
 
 /** Logistics: shipments of approved orders (part of the Orders & payments module). */
 @RequireModule("orders")
@@ -15,6 +16,7 @@ export class LogisticsController {
 
   /** Counts for the dashboard: pending, dispatched, delivered, rejected, cancelled, overdue, today. */
   @Get("summary")
+  @CacheFor(30)
   @Permissions("logistics.view")
   async summary(@Actor() actor: Principal) {
     return ok(await this.logistics.summary(actor));

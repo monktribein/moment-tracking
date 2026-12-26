@@ -10,7 +10,8 @@ const USER_SQL = `
          c.status AS company_status, c.name AS company_name, c.disabled_modules AS company_disabled_modules, c.industry AS company_industry,
          e.id AS employee_id, e.is_active AS employee_active,
          d.id AS distributor_id, d.is_active AS distributor_active, d.portal_access, d.partner_type,
-         cu.id AS customer_id, cu.mobile_verified, cu.name AS customer_name
+         cu.id AS customer_id, cu.mobile_verified, cu.name AS customer_name,
+         ARRAY(SELECT p.code FROM leads.role_permissions rp JOIN leads.permissions p ON p.id = rp.permission_id WHERE rp.role_id = u.role_id) AS permissions
     FROM leads.lead_users u
     LEFT JOIN leads.roles r ON r.id = u.role_id
     LEFT JOIN leads.companies c ON c.id = u.company_id
@@ -47,6 +48,8 @@ export interface UserRow {
   partnerType: string | null;
   customerId: string | null;
   mobileVerified: boolean | null;
+  /** Codes of the permissions the role holds. */
+  permissions: string[];
 }
 
 /** Why a login or token is refused, or null when the account is in good standing. */
@@ -171,7 +174,7 @@ export class RbacService implements OnApplicationBootstrap {
       name: u.customerId && u.roleCode === "customer" ? (u.name ?? "") : u.name,
       email: u.email ?? "",
       phone: u.phone ?? "",
-      permissions: await this.permissionsOf(u.roleId!),
+      permissions: u.permissions,
       modules: enabledModules(u.companyDisabledModules, u.companyIndustry),
       industry: industryOf(u.companyIndustry),
       employeeId: u.employeeId,

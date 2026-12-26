@@ -16,7 +16,7 @@ const csv = (value: string | undefined, fallback: string): string[] =>
 
 /**
  * Settings read through ConfigService. The field-agent (lead) settings —
- * LEAD_JWT_*, LEAD_BCRYPT_ROUNDS, LEAD_AUTO_CHECKOUT_ENABLED — are read by
+ * LEAD_JWT_*, LEAD_AUTO_CHECKOUT_ENABLED — are read by
  * modules/lead-collection itself (see its config/lead-collection.config.ts).
  */
 export interface Environment {
@@ -40,7 +40,6 @@ export interface Environment {
   jwtExpiresIn: string;
   jwtIssuer: string;
   jwtAudience: string;
-  adminBcryptRounds: number;
   /**
    * The platform owner (higher authority), created at startup only while no
    * platform owner exists. It creates companies and their Super Admins.
@@ -80,7 +79,6 @@ export const environment = (): Environment => ({
   jwtExpiresIn: process.env.JWT_EXPIRES_IN ?? "12h",
   jwtIssuer: process.env.JWT_ISSUER ?? "movement-tracking-api",
   jwtAudience: process.env.JWT_AUDIENCE ?? "movement-tracking-admin",
-  adminBcryptRounds: integer(process.env.ADMIN_BCRYPT_ROUNDS, 12),
   platformOwnerEmail: process.env.PLATFORM_OWNER_EMAIL ?? "",
   platformOwnerName: process.env.PLATFORM_OWNER_NAME ?? "Platform Owner",
   platformOwnerPassword: process.env.PLATFORM_OWNER_PASSWORD ?? "",
@@ -108,8 +106,9 @@ export function validateEnvironment(input: Record<string, unknown>): Record<stri
     "THROTTLE_LIMIT",
     "THROTTLE_IP_ABUSE_TTL_MS",
     "THROTTLE_IP_ABUSE_LIMIT",
-    "ADMIN_BCRYPT_ROUNDS",
-    "LEAD_BCRYPT_ROUNDS",
+    "REQUEST_TIMEOUT_MS",
+    "PG_STATEMENT_TIMEOUT_MS",
+    "P95_ALERT_MS",
   ]) {
     if (input[name] !== undefined && (!Number.isInteger(Number(input[name])) || Number(input[name]) < 1))
       throw new Error(`${name} must be a positive integer`);
@@ -132,6 +131,15 @@ export function validateEnvironment(input: Record<string, unknown>): Record<stri
       throw new Error("SUPABASE_DB_URL must be a valid URL");
     }
   }
+  for (const [name, protocols] of [
+    ["REDIS_URL", ["redis:", "rediss:"]],
+    ["ALERT_WEBHOOK_URL", ["https:"]],
+    ["OTEL_EXPORTER_OTLP_ENDPOINT", ["http:", "https:"]],
+  ] as const) {
+    const value = String(input[name] ?? "").trim();
+    if (value && !(protocols as readonly string[]).includes(URL.canParse(value) ? new URL(value).protocol : "")) throw new Error(`${name} must be a valid ${protocols.join(" or ")}// address`);
+  }
+  if (String(input.METRICS_TOKEN ?? "").trim() && String(input.METRICS_TOKEN).trim().length < 24) throw new Error("METRICS_TOKEN must contain at least 24 characters");
   if (String(input.PLATFORM_OWNER_PASSWORD ?? "") && String(input.PLATFORM_OWNER_PASSWORD).length < 6)
     throw new Error("PLATFORM_OWNER_PASSWORD must contain at least 6 characters");
   requireTogether(input, ["PLATFORM_OWNER_EMAIL", "PLATFORM_OWNER_PASSWORD"]);

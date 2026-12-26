@@ -305,6 +305,111 @@ describe("Postgres storage driver for Mongoose", () => {
     expect(out.map((g: any) => [g.total, g.n, g.owner[0]?.name ?? null])).toEqual([[5, 2, "O"], [4, 1, null]]);
   });
 
+  describe("lets Postgres do simple grouping", () => {
+    const day = (n: number) => new Date(Date.UTC(2026, 0, n));
+    let owners: any[];
+    let queries: string[];
+    let restore: () => void;
+
+    beforeEach(async () => {
+      owners = [new mongoose.Types.ObjectId(), new mongoose.Types.ObjectId()];
+      await Widget.insertMany(
+        Array.from({ length: 40 }, (_, i) => ({
+          name: `w${i}`,
+          qty: (i * 7) % 11,
+          status: i % 3 ? "live" : "draft",
+          active: i % 4 === 0,
+          ...(i % 5 ? { ownerId: owners[i % 2] } : {}), // every fifth has no owner
+          ...(i % 6 ? { when: day(1 + ((i * 5) % 20)) } : {}), // some without a date, several on the same day
+          meta: { requested: i % 2 === 0, level: i % 3 },
+        })),
+      );
+      queries = [];
+      const real = db.pool.query.bind(db.pool);
+      const spy = jest.spyOn(db.pool, "query").mockImplementation((text: string, params?: unknown[]) => {
+        queries.push(text);
+        return real(text, params);
+      });
+      restore = () => spy.mockRestore();
+    });
+    afterEach(() => restore());
+
+    /** The same pipeline, grouped in JavaScript: the extra empty stage is one the shortcut does not take. */
+    const both = async (pipeline: any[]) => {
+      const fast = await Widget.aggregate(pipeline);
+      const used = queries.splice(0);
+      const at = pipeline.findIndex((s) => "$sort" in s || "$group" in s);
+      const slow = await Widget.aggregate([...pipeline.slice(0, at), { $addFields: { unused: 1 } }, ...pipeline.slice(at)]);
+      expect(queries.some((q) => /GROUP BY|DISTINCT ON|count\(\*\)/.test(q))).toBe(false);
+      queries.splice(0);
+      const plain = (rows: any[]) => rows.map((r) => ({ ...r, _id: r._id ?? null }));
+      expect(plain(fast)).toEqual(plain(slow));
+      return { rows: fast, used: used.join("\n") };
+    };
+
+    it("counts, sums, smallest and largest values are the same as in JavaScript", async () => {
+      const each = {
+        n: { $sum: 1 },
+        qty: { $sum: "$qty" },
+        first: { $min: "$when" },
+        last: { $max: "$when" },
+        name: { $max: "$name" },
+        live: { $sum: { $cond: [{ $eq: ["$status", "live"] }, 1, 0] } },
+        active: { $sum: { $cond: [{ $eq: ["$active", true] }, 1, 0] } },
+        recent: { $sum: { $cond: [{ $gte: ["$when", day(10)] }, 1, 0] } },
+        requested: { $sum: { $cond: [{ $eq: ["$meta.requested", true] }, 1, 0] } },
+        top: { $sum: { $cond: [{ $eq: ["$meta.level", 2] }, 1, 0] } },
+      };
+      const byOwner = await both([{ $match: { qty: { $gte: 2 } } }, { $group: { _id: "$ownerId", ...each } }]);
+      expect(byOwner.used).toMatch(/GROUP BY "owner_id"/);
+      expect(byOwner.rows).toHaveLength(3);
+      const all = await both([{ $group: { _id: null, ...each } }, { $project: { _id: 0 } }]);
+      expect(all.used).toMatch(/count\(\*\) FILTER/);
+      expect(all.rows[0]).toMatchObject({ n: 40, requested: 20 });
+      await both([{ $match: { $or: [{ ownerId: owners[0] }, { status: "draft" }] } }, { $group: { _id: "$status", n: { $sum: 1 } } }, { $sort: { n: -1 } }]);
+    });
+
+    it("gives no group when nothing matches, as MongoDB does", async () => {
+      expect((await both([{ $match: { name: "nobody" } }, { $group: { _id: null, n: { $sum: 1 } } }])).rows).toEqual([]);
+    });
+
+    it("reads one row per group for the newest of each", async () => {
+      const newest = await both([
+        { $match: { qty: { $gte: 1 } } },
+        { $sort: { when: -1 } },
+        { $group: { _id: "$ownerId", name: { $first: "$name" }, when: { $first: "$when" } } },
+        { $sort: { when: -1 } },
+        { $limit: 500 },
+      ]);
+      expect(newest.used).toMatch(/DISTINCT ON \("owner_id"\)/);
+      expect(newest.rows).toHaveLength(3);
+    });
+
+    it("leaves the rest to JavaScript: a filter or a value SQL cannot judge exactly, and a value outside its column", async () => {
+      const count = { $group: { _id: null, n: { $sum: 1 }, qty: { $sum: "$qty" } } };
+      expect((await both([{ $match: { "meta.level": 1 } }, count])).used).not.toMatch(/count\(\*\)/);
+      expect((await both([{ $match: { name: /^W1/i } }, count])).used).not.toMatch(/count\(\*\)/);
+      expect((await both([{ $group: { _id: "$ownerId", names: { $push: "$name" } } }])).used).not.toMatch(/GROUP BY/);
+      // Stored as text next to the column: only JavaScript sees it.
+      await Widget.collection.insertOne({ name: "odd", qty: "5" } as any);
+      const odd = await both([count]);
+      expect(odd.used).not.toMatch(/sum\("qty"\)/);
+      expect(odd.rows[0].n).toBe(41);
+    });
+  });
+
+  it("stops a statement that runs too long, but not the clean-up of expired rows", async () => {
+    expect((await db.pool.query("SHOW statement_timeout")).rows[0].statement_timeout).toBe("30s");
+    const client = await db.pool.connect();
+    try {
+      await client.query("SET statement_timeout = 50");
+      await expect(client.query("SELECT pg_sleep(5)")).rejects.toMatchObject({ code: "57014" });
+    } finally {
+      await client.query("SET statement_timeout = '30s'");
+      client.release();
+    }
+  });
+
   it("answers $geoNear and $nearSphere by distance", async () => {
     const point = (lng: number, lat: number) => ({ type: "Point" as const, coordinates: [lng, lat] as [number, number] });
     await Widget.insertMany([

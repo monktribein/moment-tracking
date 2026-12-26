@@ -8,7 +8,9 @@ import { EcoController } from "../../rbac/presentation/eco-controller.decorator"
 import { DashboardService } from "../application/dashboard.service";
 import { REPORT_SECTIONS, ReportsService } from "../application/reports.service";
 import { ReportQueryDto } from "./reports.dto";
+import { CacheFor } from "../../../common/cache/cache.interceptor";
 
+@CacheFor(30)
 @EcoController("dashboard", "Eco Sor - Dashboard")
 export class DashboardController {
   constructor(private readonly dashboard: DashboardService) {}
@@ -86,6 +88,7 @@ const SECTION_PERMISSION: Record<string, string> = {
   "hr.payroll": "payroll.manage",
 };
 
+@CacheFor(30)
 @EcoController("reports", "Eco Sor - Reports")
 export class ReportsController {
   constructor(private readonly reports: ReportsService) {}

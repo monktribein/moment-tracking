@@ -1,0 +1,75 @@
+# A copy of the database every night, encrypted, and tried out on an empty database each time.
+# Off until it is set up: backend/README.md, "Backups".
+name: Back up the database
+
+on:
+  schedule:
+    - cron: "30 20 * * *" # 02:00 in India
+  workflow_dispatch:
+
+concurrency:
+  group: backup
+
+permissions:
+  contents: read
+
+jobs:
+  backup:
+    if: vars.BACKUPS_ENABLED == 'true' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+      FILE: ${{ github.workspace }}/movement-tracking.sql.gz.enc
+    steps:
+      - name: Check the settings
+        working-directory: .
+        env:
+          DATABASE_URL: ${{ secrets.BACKUP_DATABASE_URL }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          stop() { echo "::error::$1 No backup was made."; exit 1; }
+          [ -n "$DATABASE_URL" ] || stop "The secret BACKUP_DATABASE_URL is missing."
+          [ "${#BACKUP_PASSPHRASE}" -ge 20 ] || stop "The secret BACKUP_PASSPHRASE is missing or shorter than 20 characters."
+          [ "$(gh api "repos/$GITHUB_REPOSITORY" --jq .visibility)" != "public" ] || stop "This repository is public, so anyone could download the backups."
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci --omit=dev --ignore-scripts
+      - name: Back up
+        env:
+          SUPABASE_DB_URL: ${{ secrets.BACKUP_DATABASE_URL }}
+        run: npm run db:backup -- --out "$FILE"
+      - name: Keep it for 30 days
+        uses: actions/upload-artifact@v7
+        with:
+          name: database-${{ github.run_id }}
+          path: ${{ env.FILE }}
+          retention-days: 30
+          compression-level: 0
+          if-no-files-found: error
+      - name: Prove that it can be restored
+        env:
+          RESTORE_DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable
+        run: |
+          docker run -d --name postgres -p 5432:5432 -e POSTGRES_PASSWORD=postgres postgres:17
+          timeout 60 bash -c 'until docker exec postgres pg_isready -h localhost -U postgres; do sleep 1; done'
+          npm run db:restore -- "$FILE"
+      # Optional: a second copy outside GitHub, for longer. It keeps the last 7 days and the last 12 months.
+      - name: Copy it to a storage bucket
+        if: vars.BACKUP_S3_BUCKET != ''
+        env:
+          BUCKET: ${{ vars.BACKUP_S3_BUCKET }}
+          AWS_ENDPOINT_URL: ${{ vars.BACKUP_S3_ENDPOINT }}
+          AWS_DEFAULT_REGION: ${{ vars.BACKUP_S3_REGION || 'us-east-1' }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.BACKUP_S3_ACCESS_KEY }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.BACKUP_S3_SECRET_KEY }}
+        run: |
+          aws s3 cp --only-show-errors "$FILE" "s3://$BUCKET/daily/$(date -u +%u-%a).sql.gz.enc"
+          aws s3 cp --only-show-errors "$FILE" "s3://$BUCKET/monthly/$(date -u +%m-%b).sql.gz.enc"

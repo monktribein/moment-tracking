@@ -46,7 +46,10 @@ import { AttendanceQueryDto } from "./dtos/lead-attendance.dto";
 import {
   TrackingDayQueryDto,
   TrackingHistoryQueryDto,
+  TrendsQueryDto,
 } from "./dtos/lead-tracking.dto";
+import { CacheFor } from "../../../common/cache/cache.interceptor";
+import { lastDaysIst } from "../../../common/eco/http";
 
 @ApiTags("Lead Collection")
 @ApiBearerAuth()
@@ -114,11 +117,26 @@ export class LeadAdminController {
   }
 
   @Get("leads/stats")
+  @CacheFor(30)
   async leadStats(@CurrentUser() user: AuthenticatedUser) {
     return {
       success: true,
       data: await this.leads.stats(this.company(user), undefined, await this.scope(user)),
     };
+  }
+
+  /** Day by day for the overview charts: leads added, and kilometres travelled by the field team. */
+  @Get("trends")
+  @CacheFor(300)
+  async trends(@CurrentUser() user: AuthenticatedUser, @Query() query: TrendsQueryDto) {
+    const companyId = this.company(user);
+    const scope = await this.scope(user);
+    const days = lastDaysIst(query.days ?? 14);
+    const [leads, km] = await Promise.all([
+      this.leads.countByDay(companyId, days[0], scope),
+      this.leadUsers.fieldTeamIds(companyId, scope).then((ids) => this.tracking.kmByDay(companyId, ids, days[0])),
+    ]);
+    return { success: true, data: days.map((date) => ({ date, leads: leads.get(date) ?? 0, km: Math.round((km.get(date) ?? 0) * 100) / 100 })) };
   }
 
   @Get("leads/:id")
@@ -350,6 +368,7 @@ export class LeadAdminController {
   }
 
   @Get("attendance/summary")
+  @CacheFor(30)
   async attendanceSummary(@CurrentUser() user: AuthenticatedUser) {
     const companyId = this.company(user);
     const scope = await this.scope(user);

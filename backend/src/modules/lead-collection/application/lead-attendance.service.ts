@@ -303,10 +303,19 @@ export class LeadAttendanceService {
       this.attendanceModel.countDocuments(filter),
     ]);
 
-    // Calculate aggregated stats
-    const allRecords = await this.attendanceModel.find(filter).lean();
-    const totalDaysPresent = allRecords.filter((r) => r.checkedIn).length;
-    const totalMinutesWorked = allRecords.reduce((sum, r) => sum + (r.totalWorkingMinutes || 0), 0);
+    // Totals over every matching day, not just this page.
+    const [totals] = await this.attendanceModel.aggregate([
+      { $match: filter },
+      {
+        $group: {
+          _id: null,
+          daysPresent: { $sum: { $cond: [{ $eq: ["$checkedIn", true] }, 1, 0] } },
+          minutes: { $sum: "$totalWorkingMinutes" },
+        },
+      },
+    ]);
+    const totalDaysPresent: number = totals?.daysPresent ?? 0;
+    const totalMinutesWorked: number = totals?.minutes ?? 0;
     const totalHoursNum = Number((totalMinutesWorked / 60).toFixed(1));
 
     const defaultAddress = `${user.district || "Mathura"}, ${user.state || "Uttar Pradesh"}, India`;

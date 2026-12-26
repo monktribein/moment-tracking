@@ -22,6 +22,15 @@ export interface PgPool extends Queryable {
   end(): Promise<void>;
 }
 
+/**
+ * PG_STATEMENT_TIMEOUT_MS: how long one statement may run before Postgres stops it (default 30 seconds,
+ * shorter than a request may take). A query that hangs would otherwise keep its connection for good.
+ */
+export const statementTimeoutMs = (env: NodeJS.ProcessEnv = process.env): number => {
+  const n = Number(env.PG_STATEMENT_TIMEOUT_MS);
+  return Number.isInteger(n) && n > 0 ? n : 30_000;
+};
+
 /** Wraps a node-postgres Pool. */
 export function nodePgPool(connectionString: string, options: { max?: number; applicationName?: string } = {}): PgPool {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -39,6 +48,8 @@ export function nodePgPool(connectionString: string, options: { max?: number; ap
     keepAlive: true,
     keepAliveInitialDelayMillis: 10_000,
     connectionTimeoutMillis: 15_000,
+    // Set after connecting, because the pooler does not pass on settings from the connection request.
+    onConnect: (client: Queryable) => client.query(`SET statement_timeout = ${statementTimeoutMs()}`),
   });
   // node-postgres reports a broken idle connection on the pool; unhandled, it would crash the process.
   pool.on("error", (error: Error) => console.error(`[pg-pool] idle connection error: ${error.message}`));
