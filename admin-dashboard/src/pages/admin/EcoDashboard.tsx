@@ -27,7 +27,8 @@ import type { ModuleKey } from "../../modules";
 import { inDate, inDateTime, words } from "../../eco/format";
 import { CategoryBars, Donut, ECO_COLORS, TrendChart, changePct } from "../../eco/charts";
 import { Kpi, Panel, QuickTile, sumOf } from "../../eco/widgets";
-import { ErrorBox, Spinner } from "../../components/ui";
+import { DashboardSkeleton, ListSkeleton } from "../../components/Skeleton";
+import { ErrorBox } from "../../components/ui";
 import { useAsync } from "../../hooks";
 
 const OPEN_COMPLAINTS = ["open", "assigned", "in_progress", "pending", "reopened"];
@@ -54,7 +55,7 @@ export default function EcoDashboard() {
   const x = d.data;
 
   if (d.error) return <ErrorBox error={d.error} onRetry={() => d.reload()} />;
-  if (!x) return <Spinner />;
+  if (!x) return <DashboardSkeleton cards={5} grid="kpi-grid" panels={6} panelHeight={436} />;
 
   const trend: Row[] = x.trend ?? [];
   const thisMonth = trend.at(-1) ?? {};
@@ -112,7 +113,7 @@ export default function EcoDashboard() {
           {recent.error ? (
             <ErrorBox error={recent.error} />
           ) : !recent.data ? (
-            <Spinner />
+            <ListSkeleton rows={6} />
           ) : !recent.data.items.length ? (
             <p className="muted">Nothing yet.</p>
           ) : (
@@ -182,12 +183,12 @@ export default function EcoDashboard() {
             <p className="muted">No visits scheduled.</p>
           ) : (
             <div className="table-wrap">
-              <table className="table">
+              <table className="table table-cards">
                 <thead><tr><th>Date</th><th>Executive</th><th>Distributor / location</th><th>Purpose</th></tr></thead>
                 <tbody>
                   {x.upcomingVisits.map((v: Row) => (
                     <tr key={v.id} className="clickable" onClick={() => navigate(`/sales/visits/${v.id}`)}>
-                      <td>{inDate(v.visitDate)}</td><td>{v.employeeName}</td><td>{v.distributorName}{v.city ? `, ${v.city}` : ""}</td><td>{v.purpose || "—"}</td>
+                      <td>{inDate(v.visitDate)}</td><td data-label="Executive">{v.employeeName}</td><td data-label="Distributor / location">{v.distributorName}{v.city ? `, ${v.city}` : ""}</td><td data-label="Purpose">{v.purpose || "—"}</td>
                     </tr>
                   ))}
                 </tbody>

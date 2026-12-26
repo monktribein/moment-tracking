@@ -1,14 +1,15 @@
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { CalendarRange, Check, Pencil, Search, Send, Trash2, X } from "lucide-react";
+import { CalendarRange, Check, Pencil, Send, Trash2, X } from "lucide-react";
 import type { Row } from "../../../admin-dashboard/src/eco/api";
 import { inDate, inDateTime, monthLabel, todayIn, words } from "../../../admin-dashboard/src/eco/format";
 import { pharma, WORK_TYPES } from "../pharmaApi";
 import { DataTable, KV, ReasonModal, StatusBadge, useAction, usePaged } from "../../../admin-dashboard/src/eco/ui";
 import { useViewer } from "../../../admin-dashboard/src/eco/viewer";
 import { can, hasMod } from "../../../admin-dashboard/src/eco/access";
-import { Badge, Button, Drawer, ErrorBox, Field, Modal, PageHeader, Spinner, Tabs } from "../../../admin-dashboard/src/components/ui";
-import { useAsync, useDebounced } from "../../../admin-dashboard/src/hooks";
+import { DetailsSkeleton, ListSkeleton, TableSkeleton, TextSkeleton } from "../../../admin-dashboard/src/components/Skeleton";
+import { Badge, Button, Drawer, ErrorBox, Field, Modal, PageHeader, SearchBox, Tabs } from "../../../admin-dashboard/src/components/ui";
+import { changeRow, useAsync } from "../../../admin-dashboard/src/hooks";
 
 interface PlanDay {
   date: string;
@@ -75,7 +76,8 @@ function MyPlan() {
   const [dirty, setDirty] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
   const { busy, run } = useAction();
-  const p = plan.data;
+  // After changing the month, the plan on hand still belongs to the month before.
+  const p = plan.data?.month === month ? plan.data : undefined;
   const names: Record<string, string> = { ...(p?.names ?? {}) };
   const [extraNames, setExtraNames] = useState<Record<string, string>>({});
   Object.assign(names, extraNames);
@@ -137,10 +139,10 @@ function MyPlan() {
       {plan.error ? (
         <ErrorBox error={plan.error} onRetry={() => plan.reload()} />
       ) : !p ? (
-        <Spinner />
+        <TableSkeleton head={["Day", "Work", "Area", "Calls planned", "Joint working", ""]} rows={12} lines={1} />
       ) : (
         <div className="table-wrap">
-          <table className="table">
+          <table className="table table-cards">
             <thead>
               <tr><th>Day</th><th>Work</th><th>Area</th><th>Calls planned</th><th>Joint working</th>{p.adherence && <th>Done</th>}<th /></tr>
             </thead>
@@ -151,18 +153,18 @@ function MyPlan() {
                 return (
                   <tr key={date} className={editable ? "clickable" : undefined} onClick={editable ? () => setEditing(date) : undefined}>
                     <td><b>{date.slice(8)}</b> <span className="muted small">{weekday(date)}</span></td>
-                    <td>{d ? words(d.workType) : <span className="muted">—</span>}</td>
-                    <td>{d?.area || "—"}</td>
-                    <td className="small">
+                    <td data-label="Work" className={d ? undefined : "cell-none"}>{d ? words(d.workType) : <span className="muted">—</span>}</td>
+                    <td data-label="Area" className={d?.area ? undefined : "cell-none"}>{d?.area || "—"}</td>
+                    <td data-label="Calls planned" className="small">
                       {d ? (
                         [d.doctorIds.length && `${d.doctorIds.length} doctors`, d.chemistIds.length && `${d.chemistIds.length} chemists`, d.stockistIds.length && `${d.stockistIds.length} stockists`].filter(Boolean).join(", ") || "—"
                       ) : (
                         ""
                       )}
                     </td>
-                    <td>{d?.jointEmployeeId ? names[d.jointEmployeeId] ?? p.days.find((x: Row) => x.jointEmployeeId === d.jointEmployeeId)?.jointEmployeeName ?? "Manager" : "—"}</td>
-                    {p.adherence && <td>{a ? (a.planned ? `${a.met}/${a.planned}` : "") + (a.unplanned ? ` +${a.unplanned}` : "") : ""}</td>}
-                    <td>{editable && <Pencil size={14} className="muted" />}</td>
+                    <td data-label="Joint working" className={d?.jointEmployeeId ? undefined : "cell-none"}>{d?.jointEmployeeId ? names[d.jointEmployeeId] ?? p.days.find((x: Row) => x.jointEmployeeId === d.jointEmployeeId)?.jointEmployeeName ?? "Manager" : "—"}</td>
+                    {p.adherence && <td data-label="Done">{a ? (a.planned ? `${a.met}/${a.planned}` : "") + (a.unplanned ? ` +${a.unplanned}` : "") : ""}</td>}
+                    <td className="cell-corner">{editable && <Pencil size={14} className="muted" />}</td>
                   </tr>
                 );
               })}
@@ -192,6 +194,7 @@ function DayEditor({ date, day, names, onClose, onSave }: { date: string; day: P
     <Field label={title}>
       {() => (
         <div className="chip-list">
+          {!rows && <TextSkeleton lines={2} />}
           {(rows ?? []).map((r) => {
             const on = d[key].includes(r.id);
             return (
@@ -262,19 +265,21 @@ function TeamPlans() {
   const review = can(viewer, "tour_plans.approve");
   const [status, setStatus] = useState(review ? "submitted" : "");
   const [month, setMonth] = useState("");
-  const [search, setSearch] = useState("");
-  const term = useDebounced(search.trim());
+  const [term, setTerm] = useState("");
   const [open, setOpen] = useState<string | null>(null);
   const list = usePaged((page) => pharma.tourPlans({ page, limit: 25, status, month, search: term, sort: "month", order: "desc" }), [status, month, term]);
+  const { run } = useAction();
+  // Approved on screen at once; the plan comes back if the server refuses.
+  const approve = (id: string) => {
+    setOpen(null);
+    void run(() => list.optimistic(changeRow(id, status === "submitted" ? null : { status: "approved" }), () => pharma.approveTourPlan(id)), "Tour plan approved");
+  };
 
   return (
     <div className="card">
       <div className="toolbar">
         <div className="filters">
-          <div className="search">
-            <Search size={16} />
-            <input placeholder="Employee…" value={search} onChange={(e) => (setSearch(e.target.value), list.setPage(1))} />
-          </div>
+          <SearchBox placeholder="Employee…" value={term} onSearch={(t) => (setTerm(t), list.setPage(1))} />
           <select value={status} onChange={(e) => (setStatus(e.target.value), list.setPage(1))} aria-label="Status">
             <option value="">All</option>
             <option value="submitted">Waiting for approval</option>
@@ -286,7 +291,10 @@ function TeamPlans() {
       </div>
       <DataTable
         state={list}
-        empty={status === "submitted" ? "No plans waiting for approval" : "No tour plans"}
+        filtered={Boolean(term || month)}
+        empty={status === "submitted" ? "No plans waiting for approval" : "No tour plans yet"}
+        emptyIcon={<CalendarRange size={28} />}
+        emptyHint="Plans that your team submits appear here."
         onRow={(r) => setOpen(r.id)}
         columns={[
           { key: "month", label: "Month", render: (r) => monthLabel(r.month) },
@@ -296,16 +304,15 @@ function TeamPlans() {
           { key: "status", label: "Status", render: (r) => <StatusBadge status={r.status} label={r.status === "submitted" ? "Waiting" : r.status === "rejected" ? "Returned" : undefined} /> },
         ]}
       />
-      {open && <PlanDrawer id={open} onClose={() => setOpen(null)} onChanged={() => (setOpen(null), list.reload(true))} />}
+      {open && <PlanDrawer id={open} onClose={() => setOpen(null)} onApprove={() => approve(open)} onChanged={() => (setOpen(null), list.reload(true))} />}
     </div>
   );
 }
 
-function PlanDrawer({ id, onClose, onChanged }: { id: string; onClose: () => void; onChanged: () => void }) {
+function PlanDrawer({ id, onClose, onApprove, onChanged }: { id: string; onClose: () => void; onApprove: () => void; onChanged: () => void }) {
   const viewer = useViewer();
   const plan = useAsync(() => pharma.tourPlan(id), [id]);
   const [rejecting, setRejecting] = useState(false);
-  const { busy, run } = useAction();
   const p = plan.data;
   const waiting = p && p.status === "submitted" && can(viewer, "tour_plans.approve") && p.employeeId !== viewer.employeeId;
   const adherence = new Map<string, Row>((p?.adherence?.days ?? []).map((a: Row) => [a.date, a]));
@@ -320,7 +327,7 @@ function PlanDrawer({ id, onClose, onChanged }: { id: string; onClose: () => voi
         waiting && (
           <>
             <Button icon={<X size={15} />} onClick={() => setRejecting(true)}>Return</Button>
-            <Button variant="primary" icon={<Check size={15} />} busy={busy} onClick={async () => (await run(() => pharma.approveTourPlan(id), "Tour plan approved")) && onChanged()}>Approve</Button>
+            <Button variant="primary" icon={<Check size={15} />} onClick={onApprove}>Approve</Button>
           </>
         )
       }
@@ -328,7 +335,10 @@ function PlanDrawer({ id, onClose, onChanged }: { id: string; onClose: () => voi
       {plan.error ? (
         <ErrorBox error={plan.error} />
       ) : !p ? (
-        <Spinner />
+        <div className="stack">
+          <DetailsSkeleton rows={4} />
+          <ListSkeleton rows={6} />
+        </div>
       ) : (
         <div className="stack">
           <KV

@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { ArrowLeft, ArrowRightLeft, Ban, CheckCircle2, Clock, PackageX, Pencil, PieChart, RotateCcw, Search, Send, TrendingUp, Truck } from "lucide-react";
+import { ArrowLeft, ArrowRightLeft, Ban, CheckCircle2, Clock, PackageX, Pencil, PieChart, RotateCcw, Send, TrendingUp, Truck } from "lucide-react";
 import { eco, type Row } from "../../eco/api";
 import { can } from "../../eco/access";
 import { Donut, ECO_COLORS, TrendChart } from "../../eco/charts";
@@ -8,8 +8,9 @@ import { inDate, inDateTime, todayIn } from "../../eco/format";
 import { DataTable, KV, ReasonModal, StatusBadge, Timeline, useAction, usePaged } from "../../eco/ui";
 import { useViewer } from "../../eco/viewer";
 import { Kpi, Panel } from "../../eco/widgets";
-import { Button, ErrorBox, Field, Modal, PageHeader, Spinner, Tabs } from "../../components/ui";
-import { useAsync, useDebounced } from "../../hooks";
+import { RecordSkeleton, TextSkeleton } from "../../components/Skeleton";
+import { Button, ErrorBox, Field, Modal, PageHeader, SearchBox, Tabs } from "../../components/ui";
+import { useAsync } from "../../hooks";
 
 type StatusTab = "" | "pending" | "dispatched" | "delivered" | "rejected" | "cancelled";
 
@@ -39,10 +40,9 @@ export default function Logistics() {
   const navigate = useNavigate();
   const isAdmin = viewer.role === "admin";
   const [status, setStatus] = useState<StatusTab>("");
-  const [search, setSearch] = useState("");
+  const [term, setTerm] = useState("");
   const [assignedTo, setAssignedTo] = useState("");
   const [mine, setMine] = useState(false);
-  const term = useDebounced(search.trim());
   const summary = useAsync(() => eco.logisticsSummary(), []);
   const staff = useAsync(() => eco.logisticsStaff(), []);
   const awaiting = useAsync(() => (isAdmin ? eco.logisticsAwaiting() : Promise.resolve([] as Row[])), [isAdmin]);
@@ -58,13 +58,14 @@ export default function Logistics() {
       {summary.error && <ErrorBox error={summary.error} onRetry={() => summary.reload()} />}
       <div className="kpi-grid kpi-grid-4">
         <Kpi icon={<Clock size={22} />} tone="amber" label="Pending dispatch" value={n("pending")} hint={summary.data && c.mineOpen ? `${c.mineOpen} open with you` : "waiting to be sent"} />
-        <Kpi icon={<Truck size={22} />} tone="blue" label="Dispatched" value={n("dispatched")} hint={summary.data ? `${c.overdue ?? 0} overdue · ${c.dispatchedToday ?? 0} sent today` : undefined} />
-        <Kpi icon={<CheckCircle2 size={22} />} tone="green" label="Delivered" value={n("delivered")} hint={summary.data ? `${c.deliveredToday ?? 0} today` : undefined} />
-        <Kpi icon={<PackageX size={22} />} tone="red" label="Rejected" value={n("rejected")} hint={summary.data ? `${c.cancelled ?? 0} cancelled` : undefined} />
+        <Kpi icon={<Truck size={22} />} tone="blue" label="Dispatched" value={n("dispatched")} hint={summary.data ? `${c.overdue ?? 0} overdue · ${c.dispatchedToday ?? 0} sent today` : "\u00a0"} />
+        <Kpi icon={<CheckCircle2 size={22} />} tone="green" label="Delivered" value={n("delivered")} hint={summary.data ? `${c.deliveredToday ?? 0} today` : "\u00a0"} />
+        <Kpi icon={<PackageX size={22} />} tone="red" label="Rejected" value={n("rejected")} hint={summary.data ? `${c.cancelled ?? 0} cancelled` : "\u00a0"} />
       </div>
       <div className="dash-grid">
         <Panel title="Shipments by status" icon={<PieChart size={18} />}>
           <Donut
+            loading={!summary.data}
             centerLabel="Shipments"
             center={c.total ?? 0}
             parts={[
@@ -78,7 +79,7 @@ export default function Logistics() {
           />
         </Panel>
         <Panel title="Dispatched, last 14 days" icon={<TrendingUp size={18} />} className="span-2">
-          <TrendChart data={last14(summary.data?.trend ?? [])} bar={{ key: "dispatched", label: "Dispatched" }} />
+          <TrendChart loading={!summary.data} data={last14(summary.data?.trend ?? [])} bar={{ key: "dispatched", label: "Dispatched" }} />
         </Panel>
       </div>
 
@@ -89,7 +90,7 @@ export default function Logistics() {
             <span className="muted small">Their last shipment was cancelled</span>
           </div>
           <div className="table-wrap">
-            <table className="table">
+            <table className="table table-cards">
               <thead>
                 <tr><th>Order</th><th>Distributor</th><th>Approved</th><th /></tr>
               </thead>
@@ -97,8 +98,8 @@ export default function Logistics() {
                 {awaiting.data!.map((r) => (
                   <tr key={r.id}>
                     <td><Link to={`/purchase-requests/${r.id}`} className="mono">{r.requestNo}</Link></td>
-                    <td>{r.distributorName}</td>
-                    <td>{inDate(r.approvedAt)}</td>
+                    <td data-label="Distributor">{r.distributorName}</td>
+                    <td data-label="Approved">{inDate(r.approvedAt)}</td>
                     <td className="num">
                       <Button size="sm" icon={<Send size={14} />} busy={busy} onClick={() => run(() => eco.createShipment(r.id).then(reloadAll), `${r.requestNo} sent to logistics`)}>
                         Send to logistics
@@ -117,20 +118,17 @@ export default function Logistics() {
           value={status}
           onChange={(v) => (setStatus(v), list.setPage(1))}
           items={[
-            { value: "", label: "All", count: summary.data ? c.total : undefined },
-            { value: "pending", label: "Pending", count: summary.data ? c.pending : undefined },
-            { value: "dispatched", label: "Dispatched", count: summary.data ? c.dispatched : undefined },
-            { value: "delivered", label: "Delivered", count: summary.data ? c.delivered : undefined },
-            { value: "rejected", label: "Rejected", count: summary.data ? c.rejected : undefined },
-            { value: "cancelled", label: "Cancelled", count: summary.data ? c.cancelled : undefined },
+            { value: "", label: "All", count: n("total") },
+            { value: "pending", label: "Pending", count: n("pending") },
+            { value: "dispatched", label: "Dispatched", count: n("dispatched") },
+            { value: "delivered", label: "Delivered", count: n("delivered") },
+            { value: "rejected", label: "Rejected", count: n("rejected") },
+            { value: "cancelled", label: "Cancelled", count: n("cancelled") },
           ]}
         />
         <div className="toolbar">
           <div className="filters">
-            <div className="search">
-              <Search size={16} />
-              <input placeholder="Shipment, order, distributor, LR, vehicle…" value={search} onChange={(e) => (setSearch(e.target.value), list.setPage(1))} />
-            </div>
+            <SearchBox placeholder="Shipment, order, distributor, LR, vehicle…" value={term} onSearch={(t) => (setTerm(t), list.setPage(1))} />
             <select value={assignedTo} onChange={(e) => (setAssignedTo(e.target.value), list.setPage(1))} aria-label="Assigned to">
               <option value="">Everyone</option>
               {(staff.data ?? []).map((s) => (
@@ -147,8 +145,10 @@ export default function Logistics() {
         <DataTable
           state={list}
           onRow={(r) => navigate(`/logistics/shipments/${r.id}`)}
-          empty={term || status || assignedTo || mine ? "No shipments match" : "No shipments yet"}
-          emptyHint={!term && !status ? "When the Super Admin approves an order, it appears here as pending dispatch." : undefined}
+          filtered={Boolean(term || status || assignedTo || mine)}
+          empty="No shipments yet"
+          emptyIcon={<Truck size={28} />}
+          emptyHint="When the Super Admin approves an order, it appears here as pending dispatch."
           columns={[
             { key: "shipmentNo", label: "Shipment", render: (r) => (<><div className="cell-title mono">{r.shipmentNo}</div><div className="cell-sub">Order {r.requestNo} · {inDate(r.createdAt)}</div></>) },
             { key: "distributorName", label: "Distributor", render: (r) => (<><div>{r.distributorName}</div><div className="cell-sub">{r.distributorCity || ""}</div></>) },
@@ -178,7 +178,7 @@ export function ShipmentDetail() {
   const refresh = () => shipment.reload(true);
 
   if (shipment.error) return <ErrorBox error={shipment.error} onRetry={() => shipment.reload()} />;
-  if (!shipment.data) return <Spinner />;
+  if (!shipment.data) return <RecordSkeleton />;
   const s = shipment.data;
   const open = ["pending", "dispatched", "rejected"].includes(s.status);
   const timeline = (s.logs as Row[]).map((l) => {
@@ -251,11 +251,11 @@ export function ShipmentDetail() {
         <div className="card">
           <div className="card-head"><h2>Items</h2></div>
           <div className="table-wrap">
-            <table className="table">
+            <table className="table table-cards">
               <thead><tr><th>Product</th><th>Model</th><th>SKU</th><th className="num">Qty</th></tr></thead>
               <tbody>
                 {(s.items as Row[]).map((i) => (
-                  <tr key={i.id}><td>{i.productSnapshot?.name}</td><td>{i.productSnapshot?.model}</td><td className="mono">{i.productSnapshot?.sku}</td><td className="num">{i.quantity}</td></tr>
+                  <tr key={i.id}><td>{i.productSnapshot?.name}</td><td data-label="Model">{i.productSnapshot?.model}</td><td data-label="SKU" className="mono">{i.productSnapshot?.sku}</td><td data-label="Qty" className="num">{i.quantity}</td></tr>
                 ))}
               </tbody>
             </table>
@@ -421,7 +421,7 @@ function TransferModal({ shipment, onClose, onDone }: { shipment: Row; onClose: 
         {staff.error ? (
           <ErrorBox error={staff.error} />
         ) : !staff.data ? (
-          <Spinner />
+          <TextSkeleton lines={2} />
         ) : !people.length ? (
           <p className="muted">Nobody else is in the logistics team. Add an employee with the Logistics role first.</p>
         ) : (

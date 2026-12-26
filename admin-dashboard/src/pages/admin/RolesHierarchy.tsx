@@ -1,12 +1,13 @@
 import { useMemo, useState, type FormEvent, type ReactNode } from "react";
-import { AlertTriangle, ChevronDown, ChevronRight, GitBranch, Network, Pencil, Plus, Search, ShieldCheck, Trash2, UserPlus, Users } from "lucide-react";
+import { AlertTriangle, ChevronDown, ChevronRight, GitBranch, Network, Pencil, Plus, SearchX, ShieldCheck, Trash2, UserPlus, Users } from "lucide-react";
 import { AccessPicker } from "../../eco/AccessPicker";
 import { isCustomRole } from "../../eco/access";
 import { BASIC_ACCESS, forCustomRole } from "../../eco/accessGroups";
 import { eco } from "../../eco/api";
 import { useAction } from "../../eco/ui";
 import { Kpi } from "../../eco/widgets";
-import { Badge, Button, Empty, ErrorBox, Field, Modal, PageHeader, Spinner, Tabs } from "../../components/ui";
+import { DashboardSkeleton } from "../../components/Skeleton";
+import { Badge, Button, Empty, ErrorBox, Field, Modal, PageHeader, SearchBox, Tabs } from "../../components/ui";
 import { useAsync } from "../../hooks";
 import { CredentialsModal, LoginFields, UserForm, createLogin, emptyLogin, loginProblem, type Credentials } from "./RoleLogin";
 
@@ -77,6 +78,9 @@ function buildTree(roles: Role[]) {
 }
 export type Tree = ReturnType<typeof buildTree>;
 
+/** Shows a person's new role or manager at once, and saves it with `work`. */
+type SavePerson = (id: string, change: Partial<Emp>, work: () => Promise<unknown>) => Promise<unknown>;
+
 /**
  * The company's chain of command (Super Admin only): roles arranged in a tree (each role reports to a
  * parent role), new custom roles, who holds each role, and who reports to whom. A person can only
@@ -99,9 +103,10 @@ export default function RolesHierarchy() {
   const selected = (selectedId && tree.byId.get(selectedId)) || tree.roots[0] || null;
   const catalogue = data.data?.catalogue ?? {};
   const reload = () => data.reload(true);
+  const savePerson: SavePerson = (id, change, work) => data.optimistic((d) => ({ ...d, employees: d.employees.map((e) => (e.id === id ? { ...e, ...change } : e)) }), work);
 
   if (data.error) return <ErrorBox error={data.error} onRetry={() => data.reload()} />;
-  if (data.loading && !data.data) return <Spinner />;
+  if (!data.data) return <DashboardSkeleton heading tabs panels={2} panelGrid="rh-layout" panelHeight={568} />;
 
   const active = employees.filter((e) => e.isActive);
   const noManager = active.filter((e) => !e.managerId && tree.chain(e.roleId).length > 0).length;
@@ -173,12 +178,12 @@ export default function RolesHierarchy() {
               onAssign={() => setAssignTo(selected)}
               onAddUser={() => setAddingUser({ role: selected })}
               onDelete={() => setDeleting(selected)}
-              onChanged={reload}
+              onSave={savePerson}
             />
           )}
         </div>
       ) : (
-        <PeopleView tree={tree} employees={employees} onChanged={reload} />
+        <PeopleView tree={tree} employees={employees} onSave={savePerson} />
       )}
 
       {editing && (
@@ -279,7 +284,7 @@ function RoleDetail({
   onAssign,
   onAddUser,
   onDelete,
-  onChanged,
+  onSave,
 }: {
   role: Role;
   tree: Tree;
@@ -290,7 +295,7 @@ function RoleDetail({
   onAssign: () => void;
   onAddUser: () => void;
   onDelete: () => void;
-  onChanged: () => void;
+  onSave: SavePerson;
 }) {
   const above = tree.chain(role.id);
   const below = tree.children.get(role.id) ?? [];
@@ -364,7 +369,7 @@ function RoleDetail({
                     </div>
                   </td>
                   <td>
-                    <ReportsTo emp={e} tree={tree} employees={employees} onChanged={onChanged} />
+                    <ReportsTo emp={e} tree={tree} employees={employees} onSave={onSave} />
                   </td>
                 </tr>
               ))}
@@ -377,7 +382,7 @@ function RoleDetail({
 }
 
 /** Who this employee reports to: only people whose role is above theirs, nearest role first. */
-function ReportsTo({ emp, tree, employees, onChanged }: { emp: Emp; tree: Tree; employees: Emp[]; onChanged: () => void }) {
+function ReportsTo({ emp, tree, employees, onSave }: { emp: Emp; tree: Tree; employees: Emp[]; onSave: SavePerson }) {
   const { busy, run } = useAction();
   const above = tree.chain(emp.roleId);
   const current = employees.find((e) => e.id === emp.managerId);
@@ -389,7 +394,10 @@ function ReportsTo({ emp, tree, employees, onChanged }: { emp: Emp; tree: Tree; 
         value={emp.managerId ?? ""}
         disabled={busy}
         aria-label={`${emp.name} reports to`}
-        onChange={(ev) => run(() => eco.setReportingLine(emp.id, ev.target.value || null).then(onChanged), "Reporting line updated")}
+        onChange={(ev) => {
+          const managerId = ev.target.value || null;
+          run(() => onSave(emp.id, { managerId }, () => eco.setReportingLine(emp.id, managerId)), "Reporting line updated");
+        }}
       >
         <option value="">— Nobody —</option>
         {current && !fits && <option value={current.id}>{current.name} (role not above)</option>}
@@ -416,7 +424,7 @@ function ReportsTo({ emp, tree, employees, onChanged }: { emp: Emp; tree: Tree; 
 }
 
 /** The org chart: people under the person they report to, with their role and manager editable in place. */
-function PeopleView({ tree, employees, onChanged }: { tree: Tree; employees: Emp[]; onChanged: () => void }) {
+function PeopleView({ tree, employees, onSave }: { tree: Tree; employees: Emp[]; onSave: SavePerson }) {
   const [search, setSearch] = useState("");
   const [showInactive, setShowInactive] = useState(false);
   const people = employees.filter((e) => showInactive || e.isActive);
@@ -431,7 +439,7 @@ function PeopleView({ tree, employees, onChanged }: { tree: Tree; employees: Emp
   const order = (a: Emp, b: Emp) => rank(a) - rank(b) || a.name.localeCompare(b.name);
   roots.sort(order);
   for (const list of reports.values()) list.sort(order);
-  const term = search.trim().toLowerCase();
+  const term = search.toLowerCase();
   const matches = term ? people.filter((e) => [e.name, e.employeeCode, e.mobile, e.designation ?? ""].some((v) => v.toLowerCase().includes(term))) : [];
   const byId = new Map(employees.map((e) => [e.id, e]));
   const path = (e: Emp) => {
@@ -448,10 +456,7 @@ function PeopleView({ tree, employees, onChanged }: { tree: Tree; employees: Emp
     <div className="card">
       <div className="toolbar">
         <div className="filters">
-          <div className="search">
-            <Search size={16} />
-            <input placeholder="Find a person…" value={search} onChange={(e) => setSearch(e.target.value)} />
-          </div>
+          <SearchBox placeholder="Find a person…" value={search} onSearch={setSearch} />
           <label className="check">
             <input type="checkbox" checked={showInactive} onChange={(e) => setShowInactive(e.target.checked)} /> Show deactivated
           </label>
@@ -463,34 +468,34 @@ function PeopleView({ tree, employees, onChanged }: { tree: Tree; employees: Emp
         </Empty>
       ) : term ? (
         !matches.length ? (
-          <p className="muted">Nobody matches.</p>
+          <Empty icon={<SearchX size={28} />} title="Nobody matches">Try another name, code or mobile number.</Empty>
         ) : (
           <ul className="rh-people">
             {matches.map((e) => (
               <li key={e.id}>
-                <PersonRow emp={e} tree={tree} employees={employees} onChanged={onChanged} extra={path(e).length ? <span className="cell-sub">Reports via {path(e).join(" › ")}</span> : null} />
+                <PersonRow emp={e} tree={tree} employees={employees} onSave={onSave} extra={path(e).length ? <span className="cell-sub">Reports via {path(e).join(" › ")}</span> : null} />
               </li>
             ))}
           </ul>
         )
       ) : (
-        <PeopleBranch nodes={roots} reports={reports} tree={tree} employees={employees} onChanged={onChanged} />
+        <PeopleBranch nodes={roots} reports={reports} tree={tree} employees={employees} onSave={onSave} />
       )}
     </div>
   );
 }
 
-function PeopleBranch({ nodes, reports, tree, employees, onChanged }: { nodes: Emp[]; reports: Map<string, Emp[]>; tree: Tree; employees: Emp[]; onChanged: () => void }) {
+function PeopleBranch({ nodes, reports, tree, employees, onSave }: { nodes: Emp[]; reports: Map<string, Emp[]>; tree: Tree; employees: Emp[]; onSave: SavePerson }) {
   return (
     <ul className="rh-people rh-tree">
       {nodes.map((e) => (
-        <PersonNode key={e.id} emp={e} reports={reports} tree={tree} employees={employees} onChanged={onChanged} />
+        <PersonNode key={e.id} emp={e} reports={reports} tree={tree} employees={employees} onSave={onSave} />
       ))}
     </ul>
   );
 }
 
-function PersonNode({ emp, reports, tree, employees, onChanged }: { emp: Emp; reports: Map<string, Emp[]>; tree: Tree; employees: Emp[]; onChanged: () => void }) {
+function PersonNode({ emp, reports, tree, employees, onSave }: { emp: Emp; reports: Map<string, Emp[]>; tree: Tree; employees: Emp[]; onSave: SavePerson }) {
   const [open, setOpen] = useState(true);
   const kids = reports.get(emp.id) ?? [];
   return (
@@ -499,7 +504,7 @@ function PersonNode({ emp, reports, tree, employees, onChanged }: { emp: Emp; re
         emp={emp}
         tree={tree}
         employees={employees}
-        onChanged={onChanged}
+        onSave={onSave}
         toggle={
           kids.length ? (
             <button type="button" className="icon-btn rh-toggle" onClick={() => setOpen((v) => !v)} aria-label={open ? "Collapse" : "Expand"}>
@@ -511,12 +516,12 @@ function PersonNode({ emp, reports, tree, employees, onChanged }: { emp: Emp; re
         }
         extra={kids.length ? <span className="cell-sub">{kids.length} reporting</span> : null}
       />
-      {open && kids.length > 0 && <PeopleBranch nodes={kids} reports={reports} tree={tree} employees={employees} onChanged={onChanged} />}
+      {open && kids.length > 0 && <PeopleBranch nodes={kids} reports={reports} tree={tree} employees={employees} onSave={onSave} />}
     </li>
   );
 }
 
-function PersonRow({ emp, tree, employees, onChanged, toggle, extra }: { emp: Emp; tree: Tree; employees: Emp[]; onChanged: () => void; toggle?: ReactNode; extra?: ReactNode }) {
+function PersonRow({ emp, tree, employees, onSave, toggle, extra }: { emp: Emp; tree: Tree; employees: Emp[]; onSave: SavePerson; toggle?: ReactNode; extra?: ReactNode }) {
   const { busy, run } = useAction();
   const staffRoles = [...tree.byId.values()].filter((r) => r.staff && r.isActive).sort((a, b) => tree.chain(a.id).length - tree.chain(b.id).length || a.name.localeCompare(b.name));
   return (
@@ -537,7 +542,10 @@ function PersonRow({ emp, tree, employees, onChanged, toggle, extra }: { emp: Em
         <select
           value={emp.roleId ?? ""}
           disabled={busy || !emp.isActive}
-          onChange={(ev) => ev.target.value && run(() => eco.assignRole(ev.target.value, [emp.id]).then(onChanged), `${emp.name}'s role changed. They sign in again to get the new access.`)}
+          onChange={(ev) => {
+            const roleId = ev.target.value;
+            if (roleId) run(() => onSave(emp.id, { roleId }, () => eco.assignRole(roleId, [emp.id])), `${emp.name}'s role changed. They sign in again to get the new access.`);
+          }}
         >
           {!emp.roleId && <option value="">— No role —</option>}
           {staffRoles.map((r) => (
@@ -550,7 +558,7 @@ function PersonRow({ emp, tree, employees, onChanged, toggle, extra }: { emp: Em
       </label>
       <label className="rh-field">
         <span>Reports to</span>
-        <ReportsTo emp={emp} tree={tree} employees={employees} onChanged={onChanged} />
+        <ReportsTo emp={emp} tree={tree} employees={employees} onSave={onSave} />
       </label>
     </div>
   );
@@ -755,7 +763,7 @@ function AssignForm({ role, tree, employees, onClose, onSaved }: { role: Role; t
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [search, setSearch] = useState("");
   const { busy, run } = useAction();
-  const term = search.trim().toLowerCase();
+  const term = search.toLowerCase();
   const candidates = employees.filter((e) => e.isActive && e.roleId !== role.id && (!term || [e.name, e.employeeCode, e.mobile].some((v) => v.toLowerCase().includes(term))));
   return (
     <Modal
@@ -771,10 +779,7 @@ function AssignForm({ role, tree, employees, onClose, onSaved }: { role: Role; t
       }
     >
       <div className="form">
-        <div className="search">
-          <Search size={16} />
-          <input placeholder="Name, code, mobile…" value={search} onChange={(e) => setSearch(e.target.value)} autoFocus />
-        </div>
+        <SearchBox placeholder="Name, code, mobile…" value={search} onSearch={setSearch} autoFocus />
         <p className="muted small">Their access changes to this role&apos;s permissions and they sign in again. Set who they report to afterwards.</p>
         {!candidates.length ? (
           <p className="muted">No other active employees{term ? " match" : ""}.</p>

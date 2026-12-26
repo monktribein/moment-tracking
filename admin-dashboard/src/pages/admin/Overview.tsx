@@ -1,11 +1,12 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { CalendarClock, ClipboardList, Clock, RefreshCw, Users } from "lucide-react";
-import { adminApi, mapLimit } from "../../api";
+import { adminApi } from "../../api";
 import { LeadStatusBadge, RoleBadge } from "../../components/badges";
-import { ColumnChart, RingMeter, SegmentedBar, type Column, type Segment } from "../../components/charts";
-import { Badge, Button, Empty, ErrorBox, PageHeader, Spinner, StatCard } from "../../components/ui";
-import { addDays, dateString, fmtAgo, fmtDate, fmtKm, fmtTime, ROLE_LABELS, todayString } from "../../format";
+import { ChartCard, ColumnChart, RingMeter, SegmentedBar, type Column, type Segment } from "../../components/charts";
+import { CardsSkeleton, PanelsSkeleton } from "../../components/Skeleton";
+import { Badge, Button, Empty, ErrorBox, PageHeader, StatCard } from "../../components/ui";
+import { fmtAgo, fmtDate, fmtKm, fmtTime, ROLE_LABELS } from "../../format";
 import { useAsync, useInterval } from "../../hooks";
 import type { StaffRole } from "../../types";
 
@@ -21,19 +22,15 @@ const PIPELINE: { key: "pending" | "approved" | "converted" | "rejected"; label:
   { key: "rejected", label: "Rejected", color: "#e34948", ink: "#ffffff" },
 ];
 
-/** The last TREND_DAYS days, oldest first, as empty columns keyed by YYYY-MM-DD. */
-function trendDays(): Column[] {
-  const today = todayString();
-  return Array.from({ length: TREND_DAYS }, (_, i) => {
-    const key = addDays(today, i - (TREND_DAYS - 1));
-    const d = new Date(`${key}T12:00:00`);
-    return {
-      key,
-      label: d.toLocaleDateString([], { day: "numeric", month: "short" }),
-      fullLabel: d.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" }),
-      value: 0,
-    };
-  });
+/** One chart column for a day (YYYY-MM-DD). */
+function dayColumn(key: string, value: number): Column {
+  const d = new Date(`${key}T12:00:00`);
+  return {
+    key,
+    label: d.toLocaleDateString([], { day: "numeric", month: "short" }),
+    fullLabel: d.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" }),
+    value,
+  };
 }
 
 export default function Overview() {
@@ -53,25 +50,8 @@ export default function Overview() {
 
   // Daily trends load separately so the page does not wait for them.
   const trends = useAsync(async () => {
-    const since = addDays(todayString(), -(TREND_DAYS - 1));
-    const [leads, staff] = await Promise.all([adminApi.leadsSince(new Date(`${since}T00:00:00`)), adminApi.allStaff()]);
-    const field = staff.filter((s) => FIELD_ROLES.includes(s.role));
-    const histories = await mapLimit(field, 6, (s) => adminApi.agentDays(s._id, { startDate: since, endDate: todayString() }));
-
-    const leadDays = trendDays();
-    const leadIndex = new Map(leadDays.map((d, i) => [d.key, i]));
-    for (const lead of leads) {
-      const at = new Date(lead.capturedAt ?? lead.createdAt ?? "");
-      const i = Number.isNaN(at.getTime()) ? undefined : leadIndex.get(dateString(at));
-      if (i !== undefined) leadDays[i].value += 1;
-    }
-    const kmDays = trendDays();
-    const kmIndex = new Map(kmDays.map((d, i) => [d.key, i]));
-    for (const day of histories.flat()) {
-      const i = kmIndex.get(day.date);
-      if (i !== undefined) kmDays[i].value += Number(day.totalKm) || 0;
-    }
-    return { leadDays, kmDays };
+    const days = await adminApi.trends(TREND_DAYS);
+    return { leadDays: days.map((d) => dayColumn(d.date, d.leads)), kmDays: days.map((d) => dayColumn(d.date, d.km)) };
   }, []);
   useInterval(() => trends.reload(true), 300_000);
 
@@ -133,7 +113,11 @@ export default function Overview() {
       {data.error && !data.data ? (
         <ErrorBox error={data.error} onRetry={() => data.reload()} />
       ) : !view ? (
-        <Spinner />
+        <>
+          <CardsSkeleton grid="stat-grid" />
+          <PanelsSkeleton count={2} grid="two-col" height={259} />
+          <PanelsSkeleton count={2} grid="two-col" height={298} />
+        </>
       ) : (
         <>
           <div className="stat-grid">
@@ -281,43 +265,5 @@ export default function Overview() {
         </>
       )}
     </>
-  );
-}
-
-/** A chart card: title and total, a Chart/Table switch, and the previous chart kept (dimmed) while it reloads. */
-function ChartCard({
-  title,
-  summary,
-  table,
-  onToggleTable,
-  state,
-  children,
-}: {
-  title: string;
-  summary: string;
-  table: boolean;
-  onToggleTable: () => void;
-  state: { data?: unknown; error: Error | null; loading: boolean; reload: (silent?: boolean) => void };
-  children: ReactNode;
-}) {
-  return (
-    <section className="card chart-card">
-      <div className="card-head">
-        <div>
-          <h2>{title}</h2>
-          {summary && <div className="muted small">{summary}</div>}
-        </div>
-        <button type="button" className="chip" aria-pressed={table} onClick={onToggleTable} disabled={!state.data}>
-          {table ? "Chart" : "Table"}
-        </button>
-      </div>
-      {state.error && !state.data ? (
-        <ErrorBox error={state.error} onRetry={() => state.reload()} />
-      ) : !state.data ? (
-        <Spinner label="Loading…" />
-      ) : (
-        <div className={state.loading ? "chart-body reloading" : "chart-body"}>{children}</div>
-      )}
-    </section>
   );
 }

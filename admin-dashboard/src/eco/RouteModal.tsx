@@ -1,5 +1,6 @@
 import { Clock, MapPin, Navigation, Route as RouteIcon } from "lucide-react";
-import { ErrorBox, Modal, Spinner, StatCard } from "../components/ui";
+import { BlockSkeleton, CardsSkeleton } from "../components/Skeleton";
+import { ErrorBox, Modal, StatCard } from "../components/ui";
 import { fmtDuration } from "../format";
 import { useAsync } from "../hooks";
 import { eco, type Row } from "./api";
@@ -20,11 +21,14 @@ export default function RouteModal({ attendanceId, onClose }: { attendanceId: st
 
   return (
     <Modal title={title} onClose={onClose} wide>
-      {state.loading && !r ? (
-        <Spinner label="Loading the route…" />
-      ) : state.error ? (
+      {state.error ? (
         <ErrorBox error={state.error} onRetry={() => state.reload()} />
-      ) : r ? (
+      ) : !r ? (
+        <div className="form">
+          <CardsSkeleton grid="stat-grid" />
+          <BlockSkeleton height={380} label="Loading the route…" />
+        </div>
+      ) : (
         <div className="form">
           <p className="cell-sub">
             {words(r.employee?.role ?? "")}
@@ -69,7 +73,7 @@ export default function RouteModal({ attendanceId, onClose }: { attendanceId: st
             </div>
           )}
         </div>
-      ) : null}
+      )}
     </Modal>
   );
 }

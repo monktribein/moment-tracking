@@ -6,7 +6,8 @@ import { can } from "../../eco/access";
 import { inDate, inDateTime, todayIn, words } from "../../eco/format";
 import { KV, ReasonModal, StatusBadge, useAction } from "../../eco/ui";
 import { useViewer } from "../../eco/viewer";
-import { Button, ErrorBox, Field, Modal, PageHeader, Spinner, useFeedback } from "../../components/ui";
+import { BlockSkeleton, RecordSkeleton } from "../../components/Skeleton";
+import { Button, ErrorBox, Field, Modal, PageHeader, useFeedback } from "../../components/ui";
 import { useAsync } from "../../hooks";
 
 const PointMap = lazy(() => import("../../eco/PointMap"));
@@ -22,7 +23,7 @@ export default function VisitDetail() {
   const { busy, run } = useAction();
 
   if (v.error) return <ErrorBox error={v.error} onRetry={() => v.reload()} />;
-  if (!v.data) return <Spinner />;
+  if (!v.data) return <RecordSkeleton heading />;
   const x = v.data;
   const r = x.report;
 
@@ -58,7 +59,7 @@ export default function VisitDetail() {
         <div className="card">
           <div className="card-head"><h2>GPS check-in</h2></div>
           {x.checkinLat !== null && x.checkinLat !== undefined ? (
-            <Suspense fallback={<Spinner label="Loading map…" />}>
+            <Suspense fallback={<BlockSkeleton height={300} label="Loading map…" />}>
               <PointMap lat={x.checkinLat} lng={x.checkinLng} accuracy={x.checkinAccuracy} label={`${x.employeeName} · ${inDateTime(x.checkinAt)}`} />
             </Suspense>
           ) : (

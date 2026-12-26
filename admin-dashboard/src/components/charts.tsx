@@ -1,24 +1,12 @@
-import { useEffect, useId, useState, type ReactNode } from "react";
+import { useId, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Link } from "react-router-dom";
+import { fmtDateTime, fmtTime } from "../format";
+import { useWidth } from "../hooks";
+import { BlockSkeleton } from "./Skeleton";
+import { ErrorBox } from "./ui";
 
 /** Chart colours: one accent for single-series charts and meters, with a lighter step of it as the track. */
 export const VIZ = { accent: "#1e40af", track: "#dbe4ff", grid: "#e9ebf0", axis: "#cfd3dc" };
-
-/**
- * A callback ref and the content width in px of the element it is on (0 until measured).
- * Follows the element when a different one takes the ref.
- */
-function useWidth(): [(el: HTMLElement | null) => void, number] {
-  const [el, setEl] = useState<HTMLElement | null>(null);
-  const [width, setWidth] = useState(0);
-  useEffect(() => {
-    if (!el) return;
-    const observer = new ResizeObserver(([entry]) => setWidth(Math.floor(entry.contentRect.width)));
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [el]);
-  return [setEl, width];
-}
 
 // ── Ring meter ─────────────────────────────────────────────────────────────────
 
@@ -149,7 +137,9 @@ export function ColumnChart({
   const band = data.length ? plotW / data.length : 0;
   const barW = Math.max(2, Math.min(24, band * 0.62));
   const y = (v: number) => pad.top + plotH - (v / top) * plotH;
-  const labelEvery = band >= 44 ? 1 : band >= 22 ? 2 : Math.ceil(30 / Math.max(band, 1));
+  // As many day names as fit side by side.
+  const labelW = Math.max(0, ...data.map((d) => d.label.length)) * 6.4 + 8;
+  const labelEvery = Math.max(1, Math.ceil(labelW / Math.max(band, 1)));
   const peakIndex = peak > 0 ? data.findIndex((d) => d.value === peak) : -1;
   const lastIndex = data.length - 1;
   const labelled = new Set([peakIndex, data[lastIndex]?.value > 0 ? lastIndex : -1].filter((i) => i >= 0));
@@ -216,6 +206,256 @@ export function ColumnChart({
         </div>
       )}
     </div>
+  );
+}
+
+// ── Line chart ─────────────────────────────────────────────────────────────────
+
+export interface Point {
+  /** Milliseconds since 1970. */
+  at: number;
+  value: number;
+  /** What the value stands on, e.g. "214 requests", for the tooltip. */
+  note: string;
+  /** The same as a bare number, for the table, whose column has a heading. */
+  noteValue: string;
+}
+
+const MINUTE = 60_000;
+const DAY = 24 * 60 * MINUTE;
+/** Distances between two time labels, in minutes: only clean ones. */
+const TIME_STEPS = [10, 30, 60, 180, 360, 720, 1440, 2880, 4320, 7200].map((m) => m * MINUTE);
+
+/** Clean times (full hours, midnights) between two moments, at least a `count`th of the way apart. */
+function timeTicks(from: number, to: number, count: number): { at: number; label: string }[] {
+  const step = TIME_STEPS.find((s) => (to - from) / s <= count) ?? TIME_STEPS[TIME_STEPS.length - 1];
+  const ticks: { at: number; label: string }[] = [];
+  for (let at = new Date(from).setHours(0, 0, 0, 0); at <= to; at += step) {
+    const d = new Date(at);
+    const midnight = d.getHours() === 0 && d.getMinutes() === 0;
+    if (at >= from) ticks.push({ at, label: midnight || step >= DAY ? d.toLocaleDateString([], { day: "numeric", month: "short" }) : fmtTime(d) });
+  }
+  return ticks;
+}
+
+/**
+ * One value over time as a line: a crosshair with a tooltip (pointer, or the arrow keys once it has
+ * the focus), a dashed line for the limit, the highest and latest values labelled, a gap where nothing
+ * was measured, and a table view.
+ */
+export function LineChart({
+  data,
+  from,
+  to,
+  step,
+  format,
+  limit,
+  title,
+  valueName,
+  noteName,
+  showTable,
+}: {
+  data: Point[];
+  from: number;
+  to: number;
+  /** Milliseconds from one point to the next; a longer way than this is a gap. */
+  step: number;
+  format: (value: number) => string;
+  limit: { name: string; value: number };
+  title: string;
+  valueName: string;
+  noteName: string;
+  showTable: boolean;
+}) {
+  const [ref, width] = useWidth();
+  const [active, setActive] = useState<number | null>(null);
+  const limitText = `${limit.name} ${format(limit.value)}`;
+
+  if (showTable)
+    return (
+      <div ref={ref} className="viz-table-wrap">
+        <table className="viz-table">
+          <caption className="sr-only">{title}</caption>
+          <thead>
+            <tr>
+              <th scope="col">Time</th>
+              <th scope="col" className="num">
+                {valueName} ({limitText.toLowerCase()})
+              </th>
+              <th scope="col" className="num">
+                {noteName}
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {[...data].reverse().map((d) => (
+              <tr key={d.at}>
+                <td>{fmtDateTime(d.at)}</td>
+                <td className="num">{format(d.value)}</td>
+                <td className="num">{d.noteValue}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    );
+
+  const height = 230;
+  const pad = { top: 24, right: 10, bottom: 26, left: 54 };
+  const plotW = Math.max(0, width - pad.left - pad.right);
+  const plotH = height - pad.top - pad.bottom;
+  const peak = Math.max(0, ...data.map((d) => d.value));
+  // A limit far above everything measured would press the line flat on the axis: it is named below instead.
+  const limitShown = peak >= limit.value * 0.35;
+  const highest = Math.max(peak, limitShown ? limit.value : 0);
+  const unit = niceStep(highest || 1, 4, true);
+  const top = Math.max(unit, Math.ceil(highest / unit) * unit);
+  const ticks = Array.from({ length: Math.round(top / unit) + 1 }, (_, i) => i * unit);
+  const start = Math.min(from, data[0]?.at ?? from);
+  const x = (at: number) => pad.left + ((at - start) / Math.max(1, to - start)) * plotW;
+  const y = (v: number) => pad.top + plotH - (v / top) * plotH;
+
+  // Pieces of the line: a new one starts after a gap. One point alone is drawn as a dot.
+  const pieces: Point[][] = [];
+  data.forEach((d, i) => {
+    if (i && d.at - data[i - 1].at <= step * 1.5) pieces[pieces.length - 1].push(d);
+    else pieces.push([d]);
+  });
+  const lastIndex = data.length - 1;
+  const peakIndex = data.findIndex((d) => d.value === peak);
+  const labelled = [...new Set(lastIndex >= 0 && Math.abs(x(data[lastIndex].at) - x(data[peakIndex].at)) > 70 ? [peakIndex, lastIndex] : [peakIndex])].filter((i) => i >= 0);
+  const hovered = active === null ? null : data[active];
+  const nearest = (clientX: number, box: DOMRect) => {
+    const at = start + ((clientX - box.left) / Math.max(1, box.width)) * (to - start);
+    let best = 0;
+    data.forEach((d, i) => {
+      if (Math.abs(d.at - at) < Math.abs(data[best].at - at)) best = i;
+    });
+    setActive(best);
+  };
+  const byKey = (e: KeyboardEvent) => {
+    const move = { ArrowLeft: -1, ArrowRight: 1, Home: -data.length, End: data.length }[e.key];
+    if (move === undefined) return;
+    e.preventDefault();
+    setActive((i) => Math.min(lastIndex, Math.max(0, (i ?? lastIndex) + move)));
+  };
+
+  return (
+    <>
+      <div ref={ref} className="viz-plot" style={{ minHeight: height }} onPointerLeave={() => setActive(null)}>
+        {width > 0 && (
+          <svg width={width} height={height} role="group" aria-label={`${title}. Use the table view for every value.`}>
+            {ticks.map((t) => (
+              <g key={t}>
+                <line x1={pad.left} x2={width - pad.right} y1={y(t)} y2={y(t)} stroke={t === 0 ? VIZ.axis : VIZ.grid} strokeWidth="1" shapeRendering="crispEdges" />
+                <text x={pad.left - 8} y={y(t)} dy="0.32em" textAnchor="end" className="viz-tick">
+                  {t === 0 ? "0" : format(t)}
+                </text>
+              </g>
+            ))}
+            {timeTicks(start, to, Math.max(2, plotW / 78)).map((t) => (
+              <text key={t.at} x={x(t.at)} y={height - 8} textAnchor={x(t.at) > width - 34 ? "end" : x(t.at) < pad.left + 20 ? "start" : "middle"} className="viz-tick">
+                {t.label}
+              </text>
+            ))}
+            {limitShown && <line x1={pad.left} x2={width - pad.right} y1={y(limit.value)} y2={y(limit.value)} className="viz-limit" />}
+            {hovered && <line x1={x(hovered.at)} x2={x(hovered.at)} y1={pad.top} y2={pad.top + plotH} stroke={VIZ.axis} strokeWidth="1" shapeRendering="crispEdges" />}
+            {pieces.map((piece) =>
+              piece.length > 1 ? (
+                <polyline key={piece[0].at} points={piece.map((d) => `${x(d.at).toFixed(1)},${y(d.value).toFixed(1)}`).join(" ")} fill="none" stroke={VIZ.accent} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
+              ) : (
+                <circle key={piece[0].at} cx={x(piece[0].at)} cy={y(piece[0].value)} r="4" className="viz-dot" />
+              ),
+            )}
+            {labelled.map((i) => (
+              <g key={i}>
+                <circle cx={x(data[i].at)} cy={y(data[i].value)} r="4" className="viz-dot" />
+                <text x={x(data[i].at)} y={y(data[i].value) - 10} textAnchor={x(data[i].at) > width - 40 ? "end" : x(data[i].at) < pad.left + 24 ? "start" : "middle"} className="viz-value viz-halo">
+                  {format(data[i].value)}
+                </text>
+              </g>
+            ))}
+            {limitShown && (
+              <text x={width - pad.right} y={y(limit.value) - 6} textAnchor="end" className="viz-tick viz-halo">
+                {limitText}
+              </text>
+            )}
+            {hovered && <circle cx={x(hovered.at)} cy={y(hovered.value)} r="5" className="viz-dot" />}
+            {data.length > 0 && (
+              <rect
+                x={pad.left}
+                y={pad.top}
+                width={plotW}
+                height={plotH}
+                fill="transparent"
+                className="viz-hit"
+                tabIndex={0}
+                role="img"
+                aria-label={hovered ? `${fmtDateTime(hovered.at)}: ${format(hovered.value)}, ${hovered.note}` : `${title}. Highest ${format(peak)}, latest ${format(data[lastIndex].value)}. Arrow keys read the points.`}
+                aria-live="polite"
+                onPointerMove={(e) => nearest(e.clientX, e.currentTarget.getBoundingClientRect())}
+                onPointerDown={(e) => nearest(e.clientX, e.currentTarget.getBoundingClientRect())}
+                onKeyDown={byKey}
+                onFocus={() => setActive((i) => i ?? lastIndex)}
+                onBlur={() => setActive(null)}
+              />
+            )}
+          </svg>
+        )}
+        {hovered && (
+          <div className="viz-tooltip" style={{ left: Math.min(Math.max(x(hovered.at), 84), Math.max(84, width - 84)), ...(y(hovered.value) > 104 ? { bottom: height - y(hovered.value) + 12 } : { top: y(hovered.value) + 14 }) }} aria-hidden="true">
+            <b>{format(hovered.value)}</b>
+            <span>{hovered.note}</span>
+            <span>{fmtDateTime(hovered.at)}</span>
+            <span>{limitText}</span>
+          </div>
+        )}
+      </div>
+      {!limitShown && data.length > 0 && <p className="muted small viz-note">{limitText}: far above everything measured here, so its line is left out.</p>}
+    </>
+  );
+}
+
+// ── Chart card ─────────────────────────────────────────────────────────────────
+
+/** A chart card: title and total, a Chart/Table switch, and the previous chart kept (dimmed) while it reloads. */
+export function ChartCard({
+  title,
+  summary,
+  table,
+  onToggleTable,
+  state,
+  height = 210,
+  children,
+}: {
+  title: string;
+  summary: string;
+  table: boolean;
+  onToggleTable: () => void;
+  state: { data?: unknown; error: Error | null; loading: boolean; reload: (silent?: boolean) => void };
+  /** Of the chart, so nothing moves when it arrives. */
+  height?: number;
+  children: ReactNode;
+}) {
+  return (
+    <section className="card chart-card">
+      <div className="card-head">
+        <div>
+          <h2>{title}</h2>
+          {summary && <div className="muted small">{summary}</div>}
+        </div>
+        <button type="button" className="chip" aria-pressed={table} onClick={onToggleTable} disabled={!state.data}>
+          {table ? "Chart" : "Table"}
+        </button>
+      </div>
+      {state.error && !state.data ? (
+        <ErrorBox error={state.error} onRetry={() => state.reload()} />
+      ) : !state.data ? (
+        <BlockSkeleton height={height} />
+      ) : (
+        <div className={state.loading ? "chart-body reloading" : "chart-body"}>{children}</div>
+      )}
+    </section>
   );
 }
 

@@ -1,15 +1,16 @@
 import { useRef, useState, type FormEvent } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { ArrowLeft, Plus, Search, Wrench } from "lucide-react";
+import { ArrowLeft, Plus, Wrench } from "lucide-react";
 import { eco, type Row } from "../../eco/api";
 import { ClosurePanel } from "../../eco/ComplaintClosure";
 import { COMPLAINT_CATEGORIES, categoriesFor } from "../../eco/complaints";
-import { inDate, inDateTime, todayIn, words } from "../../eco/format";
+import { inDate, inDateTime, todayIn, uuid, words } from "../../eco/format";
 import { Stars } from "../../eco/Stars";
-import { KV, StatusBadge, Timeline, useAction, usePaged } from "../../eco/ui";
+import { KV, PagedList, StatusBadge, Timeline, useAction, usePaged } from "../../eco/ui";
 import { PincodeField } from "../../components/PincodeField";
-import { Button, Empty, ErrorBox, Field, PageHeader, Pagination, Spinner, Tabs } from "../../components/ui";
-import { useAsync, useDebounced } from "../../hooks";
+import { ListSkeleton, RecordSkeleton } from "../../components/Skeleton";
+import { Button, ErrorBox, Field, PageHeader, SearchBox, Tabs } from "../../components/ui";
+import { useAsync } from "../../hooks";
 import { fillAddress, fullAddress, withPin } from "../../pincode";
 
 const issue = (c: string) => COMPLAINT_CATEGORIES[c] ?? words(c);
@@ -18,8 +19,7 @@ const issue = (c: string) => COMPLAINT_CATEGORIES[c] ?? words(c);
 export function PortalComplaints() {
   const navigate = useNavigate();
   const [status, setStatus] = useState("");
-  const [search, setSearch] = useState("");
-  const term = useDebounced(search.trim());
+  const [term, setTerm] = useState("");
   const list = usePaged((page) => eco.complaints({ page, limit: 15, status, search: term }), [status, term]);
   return (
     <>
@@ -33,14 +33,21 @@ export function PortalComplaints() {
         onChange={(s) => (setStatus(s), list.setPage(1))}
         items={[{ value: "", label: "All" }, { value: "open", label: "Open" }, { value: "in_progress", label: "In progress" }, { value: "resolved", label: "To close" }, { value: "closed", label: "Closed" }]}
       />
-      <div className="search" style={{ margin: "10px 0" }}>
-        <Search size={16} />
-        <input placeholder="Complaint no., customer, model or serial" value={search} onChange={(e) => (setSearch(e.target.value), list.setPage(1))} />
+      <div style={{ margin: "10px 0" }}>
+        <SearchBox placeholder="Complaint no., customer, model or serial" value={term} onSearch={(t) => (setTerm(t), list.setPage(1))} />
       </div>
-      {list.error ? <ErrorBox error={list.error} onRetry={() => list.reload()} /> : !list.data ? <Spinner /> : !list.data.items.length ? <Empty title="No complaints" icon={<Wrench size={28} />} /> : (
-        <>
+      <PagedList
+        state={list}
+        skeleton={<ListSkeleton card rows={6} picture={false} />}
+        filtered={Boolean(term || status)}
+        empty="No complaints yet"
+        emptyIcon={<Wrench size={28} />}
+        emptyHint="When a customer's inverter or battery has a problem, raise it here and we send an engineer."
+        emptyAction={<Button variant="primary" icon={<Plus size={16} />} onClick={() => navigate("/portal/complaints/new")}>New complaint</Button>}
+      >
+        {(rows) => (
           <div className="portal-card-list">
-            {list.data.items.map((r: Row) => (
+            {rows.map((r) => (
               <button key={r.id} type="button" className="portal-request" onClick={() => navigate(`/portal/complaints/${r.id}`)}>
                 <div>
                   <div className="cell-title mono">{r.complaintNo}</div>
@@ -54,9 +61,8 @@ export function PortalComplaints() {
               </button>
             ))}
           </div>
-          <Pagination page={list.data.meta.page} limit={list.data.meta.limit} total={list.data.meta.total} onPage={list.setPage} />
-        </>
-      )}
+        )}
+      </PagedList>
     </>
   );
 }
@@ -70,7 +76,7 @@ export function NewPortalComplaint() {
   const [error, setError] = useState("");
   const { busy, run } = useAction();
   // Kept across retries, so pressing Submit again after a lost connection does not raise it twice.
-  const key = useRef(crypto.randomUUID());
+  const key = useRef(uuid());
   const uploaded = useRef(new Map<File, string>());
   const set = (k: keyof typeof EMPTY, v: string) => setF((x) => ({ ...x, [k]: v }));
 
@@ -152,7 +158,7 @@ export function PortalComplaint() {
     <>
       <Button size="sm" icon={<ArrowLeft size={15} />} onClick={() => navigate("/portal/complaints")}>Complaints</Button>
       <div style={{ height: 10 }} />
-      {c.error ? <ErrorBox error={c.error} onRetry={() => c.reload()} /> : !x ? <Spinner /> : (
+      {c.error ? <ErrorBox error={c.error} onRetry={() => c.reload()} /> : !x ? <RecordSkeleton heading single /> : (
         <>
           <PageHeader title={x.complaintNo} subtitle={<>{issue(x.category)} · raised {inDateTime(x.createdAt)} · <StatusBadge status={x.status} /></>} />
           <ClosurePanel complaint={x} onChange={(n) => c.setData(n)} />

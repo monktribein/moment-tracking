@@ -1,19 +1,17 @@
 import { useState } from "react";
-import { AlertTriangle, CheckCircle2, RefreshCw, Search, XCircle } from "lucide-react";
+import { AlertTriangle, CheckCircle2, RefreshCw, XCircle } from "lucide-react";
 import { eco, type Row } from "../../eco/api";
 import { inDate, inDateTime, inr } from "../../eco/format";
 import { DataTable, ReasonModal, SignedImageButton, StatusBadge, usePaged } from "../../eco/ui";
-import { Badge, Button, PageHeader, Tabs } from "../../components/ui";
-import { useDebounced } from "../../hooks";
+import { Badge, Button, PageHeader, SearchBox, Tabs } from "../../components/ui";
 
 type Tab = "pending" | "verified" | "rejected" | "duplicate";
 
 /** Reviewer queue: check each payment against the bank records, then verify or reject with a reason. */
 export default function PaymentQueue() {
   const [tab, setTab] = useState<Tab>("pending");
-  const [search, setSearch] = useState("");
+  const [term, setTerm] = useState("");
   const [history, setHistory] = useState(false);
-  const term = useDebounced(search.trim());
   const [acting, setActing] = useState<{ row: Row; kind: "verify" | "reject" } | null>(null);
   const list = usePaged((page) => eco.paymentQueue({ page, limit: 20, status: tab, search: term, includeHistory: history || undefined, sort: "createdAt", order: tab === "pending" ? "asc" : "desc" }), [tab, term, history]);
 
@@ -37,10 +35,7 @@ export default function PaymentQueue() {
             ]}
           />
           <div className="filters">
-            <div className="search">
-              <Search size={16} />
-              <input placeholder="Request no., firm, UTR…" value={search} onChange={(e) => (setSearch(e.target.value), list.setPage(1))} />
-            </div>
+            <SearchBox placeholder="Request no., firm, UTR…" value={term} onSearch={(t) => (setTerm(t), list.setPage(1))} />
             <label className="check">
               <input type="checkbox" checked={history} onChange={(e) => (setHistory(e.target.checked), list.setPage(1))} /> Include replaced submissions
             </label>
@@ -49,6 +44,9 @@ export default function PaymentQueue() {
         <DataTable
           state={list}
           empty={tab === "pending" ? "Nothing waiting for verification" : "No payments here"}
+          emptyHint={tab === "pending" ? "New payments appear here when a request with a payment proof is sent." : undefined}
+          emptyIcon={<CheckCircle2 size={28} />}
+          filtered={Boolean(term)}
           columns={[
             { key: "requestNo", label: "Request", render: (r) => (<><div className="cell-title mono">{r.requestNo}</div><div className="cell-sub">{r.distributorName}</div></>) },
             { key: "creator", label: "Submitted by", render: (r) => (<><div>{r.creatorName ?? "—"}</div><div className="cell-sub">{inDateTime(r.createdAt)}</div></>) },

@@ -1,14 +1,15 @@
 import { useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { CheckCircle2, FileCheck2, RefreshCw, Search } from "lucide-react";
+import { CheckCircle2, FileCheck2, RefreshCw, ShoppingCart } from "lucide-react";
 import { eco, type Row } from "../../eco/api";
 import { can } from "../../eco/access";
 import { inDate, inDateTime, inr, words } from "../../eco/format";
 import { PurchaseForm } from "../../eco/PurchaseForm";
 import { DataTable, KV, SignedImageButton, StatusBadge, useAction, usePaged } from "../../eco/ui";
 import { useViewer } from "../../eco/viewer";
-import { Button, ErrorBox, Field, Modal, PageHeader, Spinner, useFeedback } from "../../components/ui";
-import { useAsync, useDebounced } from "../../hooks";
+import { DetailsSkeleton } from "../../components/Skeleton";
+import { Button, ErrorBox, Field, Modal, PageHeader, SearchBox, useFeedback } from "../../components/ui";
+import { useAsync } from "../../hooks";
 
 export const PR_STATUSES = ["draft", "submitted", "under_review", "correction_required", "approved", "processed", "rejected", "cancelled"];
 
@@ -16,8 +17,7 @@ export default function PurchaseRequests() {
   const viewer = useViewer();
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
-  const [search, setSearch] = useState("");
-  const term = useDebounced(search.trim());
+  const [term, setTerm] = useState("");
   const status = params.get("status") ?? "";
   const source = params.get("source") ?? "";
   const distributorId = params.get("distributor") ?? "";
@@ -58,10 +58,7 @@ export default function PurchaseRequests() {
       <div className="card">
         <div className="toolbar">
           <div className="filters">
-            <div className="search">
-              <Search size={16} />
-              <input placeholder="Request no., firm…" value={search} onChange={(e) => (setSearch(e.target.value), list.setPage(1))} />
-            </div>
+            <SearchBox placeholder="Request no., firm…" value={term} onSearch={(t) => (setTerm(t), list.setPage(1))} />
             <select value={status} onChange={(e) => (setParam("status", e.target.value), list.setPage(1))} aria-label="Status">
               <option value="">All statuses</option>
               {PR_STATUSES.map((s) => <option key={s} value={s}>{words(s)}</option>)}
@@ -82,7 +79,10 @@ export default function PurchaseRequests() {
         </div>
         <DataTable
           state={list}
-          empty="No purchase requests"
+          empty="No purchase requests yet"
+          emptyHint="Orders from the portal, the field app and the office appear here."
+          emptyIcon={<ShoppingCart size={28} />}
+          filtered={Boolean(term || status || source || distributorId || from || to)}
           onRow={(r) => navigate(`/purchase-requests/${r.id}`)}
           columns={[
             { key: "requestNo", label: "Request", render: (r) => (<><div className="cell-title mono">{r.requestNo}</div><div className="cell-sub">{inDateTime(r.createdAt)}</div></>) },
@@ -161,7 +161,7 @@ function VerifyPaymentModal({ request, onClose, onDone }: { request: Row; onClos
       {detail.error ? (
         <ErrorBox error={detail.error} onRetry={() => detail.reload()} />
       ) : !detail.data ? (
-        <Spinner />
+        <DetailsSkeleton rows={5} />
       ) : !p ? (
         <p className="muted">No payment submitted for this request yet.</p>
       ) : (

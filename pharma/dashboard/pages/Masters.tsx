@@ -1,15 +1,15 @@
 import { useState, type FormEvent, type ReactNode } from "react";
 import { useSearchParams } from "react-router-dom";
-import { MapPin, Pencil, Plus, Search } from "lucide-react";
+import { MapPin, Pencil, Plus } from "lucide-react";
 import type { Row } from "../../../admin-dashboard/src/eco/api";
 import { inr, words } from "../../../admin-dashboard/src/eco/format";
 import { DOSAGE_FORMS, pharma, STOCKIST_KINDS, type MasterKind } from "../pharmaApi";
 import { DataTable, StatusBadge, useAction, usePaged, type Col } from "../../../admin-dashboard/src/eco/ui";
 import { useViewer } from "../../../admin-dashboard/src/eco/viewer";
 import { can, ROLE_NAMES } from "../../../admin-dashboard/src/eco/access";
-import { Button, Field, Modal, PageHeader } from "../../../admin-dashboard/src/components/ui";
+import { Button, Field, Modal, PageHeader, SearchBox } from "../../../admin-dashboard/src/components/ui";
 import { PincodeField } from "../../../admin-dashboard/src/components/PincodeField";
-import { useAsync, useDebounced } from "../../../admin-dashboard/src/hooks";
+import { useAsync } from "../../../admin-dashboard/src/hooks";
 import { fillAddress } from "../../../admin-dashboard/src/pincode";
 
 /** One form field of a master record. */
@@ -188,12 +188,13 @@ export function MasterPage({ config }: { config: MasterConfig }) {
   const viewer = useViewer();
   const manage = can(viewer, config.manage);
   const [params, setParams] = useSearchParams();
-  const [search, setSearch] = useState("");
+  const [term, setTerm] = useState("");
   const [active, setActive] = useState("true");
   const [assigned, setAssigned] = useState("");
-  const term = useDebounced(search.trim());
   const [editing, setEditing] = useState<Row | "new" | null>(params.get("new") && manage ? "new" : null);
   const team = useAsync(() => (config.assigned ? pharma.team() : Promise.resolve([] as Row[])), [config.kind]);
+  // A medical representative has no team; for the others the filter stands in its place from the start.
+  const byPerson = config.assigned && (team.data ? team.data.length > 1 : !team.error && viewer.role !== "mr");
   const list = usePaged(
     (page) => pharma.masters(config.kind, { page, limit: 20, search: term, active, assignedEmployeeId: assigned, sort: config.nameKey, order: "asc" }),
     [config.kind, term, active, assigned],
@@ -209,14 +210,11 @@ export function MasterPage({ config }: { config: MasterConfig }) {
       <div className="card">
         <div className="toolbar">
           <div className="filters">
-            <div className="search">
-              <Search size={16} />
-              <input placeholder={config.searchHint} value={search} onChange={(e) => (setSearch(e.target.value), list.setPage(1))} />
-            </div>
-            {config.assigned && (team.data?.length ?? 0) > 1 && (
+            <SearchBox placeholder={config.searchHint} value={term} onSearch={(t) => (setTerm(t), list.setPage(1))} />
+            {byPerson && (
               <select value={assigned} onChange={(e) => (setAssigned(e.target.value), list.setPage(1))} aria-label="Assigned to">
                 <option value="">Everyone in my view</option>
-                {team.data!.map((e) => (
+                {(team.data ?? []).map((e) => (
                   <option key={e.id} value={e.id}>{e.name}</option>
                 ))}
               </select>
@@ -230,8 +228,9 @@ export function MasterPage({ config }: { config: MasterConfig }) {
         </div>
         <DataTable
           state={list}
+          filtered={Boolean(term || assigned || active === "false")}
           empty={`No ${config.title.toLowerCase()} yet`}
-          emptyHint={manage ? `Add your first ${config.singular} with the button above.` : undefined}
+          emptyAction={manage && <Button variant="primary" icon={<Plus size={16} />} onClick={() => setEditing("new")}>Add your first {config.singular}</Button>}
           onRow={manage ? (r) => setEditing(r) : undefined}
           columns={[
             ...config.columns,

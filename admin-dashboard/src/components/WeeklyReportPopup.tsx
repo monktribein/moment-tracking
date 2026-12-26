@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { getSession } from "../api";
-import { tokenExpiry } from "../auth";
 import { eco, type WeeklyPerformance } from "../eco/api";
 import { inDate } from "../eco/format";
 import { PerformanceCard } from "./PerformanceReport";
@@ -18,9 +17,8 @@ export function WeeklyReportPopup() {
   const [report, setReport] = useState<WeeklyPerformance | null>(null);
 
   useEffect(() => {
-    // Every sign-in and company switch gets a new token, so its expiry tells sign-ins apart.
-    const token = getSession()?.token;
-    const signIn = token ? String(tokenExpiry(token)) : "";
+    // Every sign-in and company switch has its own id.
+    const signIn = getSession()?.id;
     if (!signIn || localStorage.getItem(SEEN_KEY) === signIn) return;
     let live = true;
     eco

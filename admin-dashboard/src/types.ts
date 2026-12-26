@@ -371,6 +371,8 @@ export interface TrackedDay {
   firstAt: string;
   lastAt: string;
   fixes: number;
+  /** The whole route, when it was asked for. */
+  day?: TrackingDay;
 }
 
 export interface ShiftPoint extends Coords {

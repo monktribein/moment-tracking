@@ -1,13 +1,14 @@
 import { useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { Crosshair, MapPin, Plus, Search, Trash2, Users } from "lucide-react";
+import { Crosshair, MapPin, Plus, Trash2, Users } from "lucide-react";
 import type { Row } from "../../../admin-dashboard/src/eco/api";
 import { inDate, inDateTime, todayIn, words } from "../../../admin-dashboard/src/eco/format";
 import { clientRef, currentFix, pharma, type PartyType } from "../pharmaApi";
 import { DataTable, KV, useAction, usePaged } from "../../../admin-dashboard/src/eco/ui";
 import { useViewer } from "../../../admin-dashboard/src/eco/viewer";
 import { can, hasMod } from "../../../admin-dashboard/src/eco/access";
-import { Badge, Button, Drawer, ErrorBox, Field, Modal, PageHeader, Spinner } from "../../../admin-dashboard/src/components/ui";
+import { DetailsSkeleton } from "../../../admin-dashboard/src/components/Skeleton";
+import { Badge, Button, Drawer, ErrorBox, Field, Modal, PageHeader, SearchBox } from "../../../admin-dashboard/src/components/ui";
 import { useAsync, useDebounced } from "../../../admin-dashboard/src/hooks";
 
 const PARTY_LABEL: Record<PartyType, string> = { doctor: "Doctor", chemist: "Chemist", stockist: "Stockist" };
@@ -28,11 +29,12 @@ export default function PharmaVisits() {
   const [to, setTo] = useState(params.get("to") ?? todayIn());
   const [partyType, setPartyType] = useState("");
   const [employeeId, setEmployeeId] = useState(params.get("employeeId") ?? "");
-  const [search, setSearch] = useState("");
-  const term = useDebounced(search.trim());
+  const [term, setTerm] = useState("");
   const [recording, setRecording] = useState(params.get("record") === "1" && record);
   const [open, setOpen] = useState<string | null>(null);
   const team = useAsync(() => pharma.team(), []);
+  // A medical representative has no team; for the others the filter stands in its place from the start.
+  const byPerson = team.data ? team.data.length > 1 : !team.error && viewer.role !== "mr";
   const list = usePaged((page) => pharma.visits({ page, limit: 25, from, to, partyType, employeeId, search: term, sort: "checkinAt", order: "desc" }), [from, to, partyType, employeeId, term]);
 
   return (
@@ -45,10 +47,7 @@ export default function PharmaVisits() {
       <div className="card">
         <div className="toolbar">
           <div className="filters">
-            <div className="search">
-              <Search size={16} />
-              <input placeholder="Employee, doctor, store…" value={search} onChange={(e) => (setSearch(e.target.value), list.setPage(1))} />
-            </div>
+            <SearchBox placeholder="Employee, doctor, store…" value={term} onSearch={(t) => (setTerm(t), list.setPage(1))} />
             <input type="date" value={from} max={to} onChange={(e) => (setFrom(e.target.value), list.setPage(1))} aria-label="From" />
             <input type="date" value={to} min={from} onChange={(e) => (setTo(e.target.value), list.setPage(1))} aria-label="To" />
             <select value={partyType} onChange={(e) => (setPartyType(e.target.value), list.setPage(1))} aria-label="Type">
@@ -57,10 +56,10 @@ export default function PharmaVisits() {
               <option value="chemist">Chemists</option>
               <option value="stockist">Stockists</option>
             </select>
-            {(team.data?.length ?? 0) > 1 && (
+            {byPerson && (
               <select value={employeeId} onChange={(e) => (setEmployeeId(e.target.value), list.setPage(1))} aria-label="Employee">
                 <option value="">Whole team</option>
-                {team.data!.map((e) => (
+                {(team.data ?? []).map((e) => (
                   <option key={e.id} value={e.id}>{e.name}</option>
                 ))}
               </select>
@@ -69,7 +68,11 @@ export default function PharmaVisits() {
         </div>
         <DataTable
           state={list}
+          filtered={Boolean(term || partyType || employeeId)}
           empty="No visits in this period"
+          emptyIcon={<MapPin size={28} />}
+          emptyHint={record ? "Record each call while you are there." : "Visits that the field force records appear here."}
+          emptyAction={record && <Button icon={<Plus size={16} />} onClick={() => setRecording(true)}>Record visit</Button>}
           onRow={(r) => setOpen(r.id)}
           columns={[
             { key: "when", label: "When", render: (r) => (<><div>{inDate(r.visitDate)}</div><div className="cell-sub">{inDateTime(r.checkinAt).split(",").pop()}</div></>) },
@@ -94,7 +97,7 @@ function VisitDrawer({ id, onClose }: { id: string; onClose: () => void }) {
       {visit.error ? (
         <ErrorBox error={visit.error} />
       ) : !v ? (
-        <Spinner />
+        <DetailsSkeleton rows={7} />
       ) : (
         <div className="stack">
           <KV

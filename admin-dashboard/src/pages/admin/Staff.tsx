@@ -1,11 +1,12 @@
 import { useMemo, useState, type FormEvent } from "react";
-import { BarChart3, ClipboardList, Copy, KeyRound, MapPin, Pencil, PieChart, Plus, Power, RefreshCw, Search, Trash2, UserCheck, Users, Wand2 } from "lucide-react";
+import { BarChart3, ClipboardList, Copy, KeyRound, MapPin, Pencil, PieChart, Plus, Power, RefreshCw, Trash2, UserCheck, Users, Wand2 } from "lucide-react";
 import { adminApi, type StaffInput } from "../../api";
 import { RoleBadge, StaffStatusBadge } from "../../components/badges";
 import { regionKey } from "../../components/LeadForm";
 import { CategoryBars, Donut, ECO_COLORS } from "../../eco/charts";
 import { Kpi, Panel } from "../../eco/widgets";
-import { Button, Empty, ErrorBox, Field, Modal, PageHeader, Pagination, Spinner, Tabs, errorText, useFeedback } from "../../components/ui";
+import { TableSkeleton } from "../../components/Skeleton";
+import { Button, Empty, ErrorBox, Field, Modal, PageHeader, Pagination, SearchBox, Tabs, errorText, useFeedback } from "../../components/ui";
 import { fmtDateTime, generateStaffPassword, place, ROLE_LABELS, roleLabel, STAFF_PASSWORD_HINT, staffPasswordOk } from "../../format";
 import { useAsync } from "../../hooks";
 import type { Region, Staff, StaffRole } from "../../types";
@@ -80,7 +81,7 @@ export default function StaffPage() {
   }, [staff]);
 
   const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const q = search.toLowerCase();
     return staff.filter(
       (s) =>
         (role === "all" || s.role === role) &&
@@ -91,16 +92,17 @@ export default function StaffPage() {
   }, [staff, role, status, region, search]);
 
   const shown = filtered.slice((page - 1) * PAGE, page * PAGE);
+  const count = (key: RoleTab) => (data.data ? counts[key] ?? 0 : "—");
   const reset = <T,>(setter: (v: T) => void) => (v: T) => {
     setter(v);
     setPage(1);
   };
 
-  const replace = (next: Staff) =>
-    data.setData(([list, r] = [[], []]) => {
-      const exists = list.some((s) => s._id === next._id);
-      return [exists ? list.map((s) => (s._id === next._id ? { ...s, ...next, leadCount: s.leadCount } : s)) : [{ ...next, leadCount: 0 }, ...list], r];
-    });
+  const withStaff = ([list, r]: [Staff[], Region[]], next: Staff): [Staff[], Region[]] => {
+    const exists = list.some((s) => s._id === next._id);
+    return [exists ? list.map((s) => (s._id === next._id ? { ...s, ...next, leadCount: s.leadCount } : s)) : [{ ...next, leadCount: 0 }, ...list], r];
+  };
+  const replace = (next: Staff) => data.setData((current = [[], []]) => withStaff(current, next));
 
   const toggleStatus = async (s: Staff) => {
     const suspend = s.status === "active";
@@ -116,7 +118,8 @@ export default function StaffPage() {
       return;
     setBusy(s._id);
     try {
-      replace(await adminApi.updateStaff(s._id, { status: suspend ? "suspended" : "active" }));
+      const status = suspend ? "suspended" : "active";
+      await data.optimistic((d) => withStaff(d, { ...s, status }), () => adminApi.updateStaff(s._id, { status }), withStaff);
       toast(suspend ? `${s.name} suspended` : `${s.name} is active again`);
     } catch (err) {
       toast(errorText(err), "error");
@@ -135,8 +138,8 @@ export default function StaffPage() {
     if (!ok) return;
     setBusy(s._id);
     try {
-      const result = await adminApi.deleteStaff(s._id);
-      data.setData(([list, r] = [[], []]) => [list.filter((x) => x._id !== s._id), r]);
+      const without = ([list, r]: [Staff[], Region[]]): [Staff[], Region[]] => [list.filter((x) => x._id !== s._id), r];
+      const result = await data.optimistic(without, () => adminApi.deleteStaff(s._id), without);
       toast(`${s.name} deleted${result.leadsRetained ? ` (${result.leadsRetained} leads kept)` : ""}`);
     } catch (err) {
       toast(errorText(err), "error");
@@ -163,18 +166,19 @@ export default function StaffPage() {
       />
 
       <div className="kpi-grid kpi-grid-4">
-        <Kpi icon={<Users size={22} />} tone="blue" label="Total staff" value={data.loading && !data.data ? "—" : staff.length} hint={`${counts.field_agent ?? 0} field agents`} />
-        <Kpi icon={<UserCheck size={22} />} tone="green" label="Active accounts" value={data.loading && !data.data ? "—" : stats.activeCount} hint={`${stats.suspendedCount} suspended`} />
-        <Kpi icon={<ClipboardList size={22} />} tone="violet" label="Assigned leads" value={data.loading && !data.data ? "—" : stats.totalLeads} hint={`${stats.signedInCount} signed in`} />
-        <Kpi icon={<MapPin size={22} />} tone="teal" label="Districts covered" value={data.loading && !data.data ? "—" : stats.coveredDistricts} hint={`${regions.length} active regions`} />
+        <Kpi icon={<Users size={22} />} tone="blue" label="Total staff" value={data.data ? staff.length : "—"} hint={data.data ? `${counts.field_agent ?? 0} field agents` : "\u00a0"} />
+        <Kpi icon={<UserCheck size={22} />} tone="green" label="Active accounts" value={data.data ? stats.activeCount : "—"} hint={data.data ? `${stats.suspendedCount} suspended` : "\u00a0"} />
+        <Kpi icon={<ClipboardList size={22} />} tone="violet" label="Assigned leads" value={data.data ? stats.totalLeads : "—"} hint={data.data ? `${stats.signedInCount} signed in` : "\u00a0"} />
+        <Kpi icon={<MapPin size={22} />} tone="teal" label="Districts covered" value={data.data ? stats.coveredDistricts : "—"} hint={data.data ? `${regions.length} active regions` : "\u00a0"} />
       </div>
 
       <div className="dash-grid">
         <Panel title="Staff by role" icon={<BarChart3 size={18} />}>
-          <CategoryBars items={stats.roleBars} />
+          <CategoryBars loading={!data.data} items={stats.roleBars} />
         </Panel>
         <Panel title="Account status" icon={<PieChart size={18} />}>
           <Donut
+            loading={!data.data}
             centerLabel="Staff"
             center={staff.length}
             parts={[
@@ -185,7 +189,7 @@ export default function StaffPage() {
           />
         </Panel>
         <Panel title="Staff by district" icon={<MapPin size={18} />}>
-          <CategoryBars items={stats.districtBars} />
+          <CategoryBars loading={!data.data} items={stats.districtBars} />
         </Panel>
       </div>
 
@@ -195,18 +199,15 @@ export default function StaffPage() {
             value={role}
             onChange={reset(setRole)}
             items={[
-              { value: "all", label: "All", count: counts.all ?? 0 },
-              { value: "field_agent", label: "Field agents", count: counts.field_agent ?? 0 },
-              { value: "lead_executive", label: "Lead executives", count: counts.lead_executive ?? 0 },
-              { value: "field_supervisor", label: "Supervisors", count: counts.field_supervisor ?? 0 },
-              { value: "document_verifier", label: "Verifiers", count: counts.document_verifier ?? 0 },
+              { value: "all", label: "All", count: count("all") },
+              { value: "field_agent", label: "Field agents", count: count("field_agent") },
+              { value: "lead_executive", label: "Lead executives", count: count("lead_executive") },
+              { value: "field_supervisor", label: "Supervisors", count: count("field_supervisor") },
+              { value: "document_verifier", label: "Verifiers", count: count("document_verifier") },
             ]}
           />
           <div className="toolbar-right">
-            <div className="search">
-              <Search size={16} />
-              <input placeholder="Search name, phone, code…" value={search} onChange={(e) => reset(setSearch)(e.target.value)} />
-            </div>
+            <SearchBox placeholder="Search name, phone, code…" value={search} onSearch={reset(setSearch)} />
             <select value={region} onChange={(e) => reset(setRegion)(e.target.value)} aria-label="District">
               <option value="">All districts</option>
               {regions.map((r) => (
@@ -225,16 +226,20 @@ export default function StaffPage() {
 
         {data.error ? (
           <ErrorBox error={data.error} onRetry={() => data.reload()} />
-        ) : data.loading && !data.data ? (
-          <Spinner />
+        ) : !data.data ? (
+          <TableSkeleton head={["Name", "Mobile", "Role", "District", "Leads", "Last sign-in", "Status"]} />
         ) : !shown.length ? (
-          <Empty icon={<Users size={28} />} title={staff.length ? "Nobody matches" : "No staff yet"}>
-            {staff.length ? "Try another filter." : "Add your first field agent or lead executive with Add staff."}
+          <Empty
+            icon={<Users size={28} />}
+            title={staff.length ? "Nobody matches" : "No staff yet"}
+            action={!staff.length && <Button variant="primary" icon={<Plus size={16} />} onClick={() => setEditing("new")}>Add staff</Button>}
+          >
+            {staff.length ? "Try another search or filter." : "Add your first field agent or lead executive."}
           </Empty>
         ) : (
           <>
             <div className="table-wrap">
-              <table className="table">
+              <table className="table table-cards">
                 <thead>
                   <tr>
                     <th>Name</th>
@@ -256,14 +261,14 @@ export default function StaffPage() {
                         <div className="cell-title">{s.name}</div>
                         <div className="cell-sub">{[s.employeeCode, s.email].filter(Boolean).join(" · ") || "—"}</div>
                       </td>
-                      <td>{s.phone}</td>
-                      <td>
+                      <td data-label="Mobile">{s.phone}</td>
+                      <td data-label="Role">
                         <RoleBadge role={s.role} />
                       </td>
-                      <td>{place(s) || "—"}</td>
-                      <td className="num">{s.leadCount ?? 0}</td>
-                      <td className="nowrap">{s.lastLoginAt ? fmtDateTime(s.lastLoginAt) : <span className="muted">Never</span>}</td>
-                      <td>
+                      <td data-label="District">{place(s) || "—"}</td>
+                      <td data-label="Leads" className="num">{s.leadCount ?? 0}</td>
+                      <td data-label="Last sign-in" className="nowrap">{s.lastLoginAt ? fmtDateTime(s.lastLoginAt) : <span className="muted">Never</span>}</td>
+                      <td data-label="Status">
                         <StaffStatusBadge status={s.status} />
                       </td>
                       <td className="actions-col">
@@ -451,6 +456,8 @@ function StaffForm({
         <Field label="Role" required hint={ROLE_HELP[f.role]}>
           {(id) => (
             <select id={id} value={f.role} onChange={(e) => set("role", e.target.value)}>
+              {/* Logins of other parts (a customer, an accountant) are listed here too: show the role they have. */}
+              {staff && !(staff.role in ROLE_LABELS) && <option value={staff.role}>{roleLabel(staff.role)}</option>}
               {(Object.keys(ROLE_LABELS) as StaffRole[]).map((r) => (
                 <option key={r} value={r}>
                   {ROLE_LABELS[r]}

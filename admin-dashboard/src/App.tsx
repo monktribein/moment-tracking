@@ -1,10 +1,11 @@
-import { lazy, Suspense, useEffect } from "react";
+import { Suspense, useEffect } from "react";
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import {
   BarChart3,
   Building2,
   CalendarCheck,
   ClipboardList,
+  Gauge,
   LayoutDashboard,
   Map as MapIcon,
   MapPin,
@@ -16,53 +17,60 @@ import { useAuth } from "./auth";
 import { COMPANY_DOMAIN, applyDocumentBrand, domainBrand, rememberBrand, storedBrand } from "./brand";
 import { Layout, type NavItem } from "./components/Layout";
 import { CompanySwitcher } from "./components/CompanySwitcher";
+import { FrameSkeleton, Unreachable, rememberFrame } from "./components/FrameSkeleton";
 import { WeeklyReportPopup } from "./components/WeeklyReportPopup";
 import { Spinner } from "./components/ui";
+import { lazyPage } from "./lazyPage";
 import { place, roleLabel } from "./format";
 import Login from "./pages/Login";
-import Overview from "./pages/admin/Overview";
-import Leads from "./pages/admin/Leads";
-import StaffPage from "./pages/admin/Staff";
-import Attendance from "./pages/admin/Attendance";
-import Regions from "./pages/admin/Regions";
-import FieldReports from "./pages/admin/FieldReports";
-import Account from "./pages/admin/Account";
-import MyLeads from "./pages/staff/MyLeads";
-import FieldAgents from "./pages/staff/FieldAgents";
-import Companies from "./pages/platform/Companies";
-import { ForgotPassword, ResetPassword } from "./pages/PasswordReset";
-import EcoAccount from "./pages/EcoAccount";
-import Portal from "./pages/portal/Portal";
-import RateService from "./pages/RateService";
-import ReviewVisit from "./pages/ReviewVisit";
 import { ACCOUNT_ICON, ECO_ROUTES, allowed, ecoNav, landingFor } from "./eco/routes";
 import { ROLE_NAMES, SUPER_ADMIN_VIEWER, hasMod, viewerFromEco, type Viewer } from "./eco/access";
 import { ModuleOff, NoAccess } from "./eco/ui";
-import { initWebPush } from "./eco/webPush";
+import type { EcoUser } from "./eco/api";
+import type { StaffUser } from "./types";
 
-// The map library loads only when Live tracking is opened.
-const Tracking = lazy(() => import("./pages/admin/Tracking"));
+// Only the sign-in page is in the first download. Every other page loads when it is opened.
+const Overview = lazyPage(() => import("./pages/admin/Overview"), "default");
+const Leads = lazyPage(() => import("./pages/admin/Leads"), "default");
+const StaffPage = lazyPage(() => import("./pages/admin/Staff"), "default");
+const Attendance = lazyPage(() => import("./pages/admin/Attendance"), "default");
+const Tracking = lazyPage(() => import("./pages/admin/Tracking"), "default");
+const Regions = lazyPage(() => import("./pages/admin/Regions"), "default");
+const FieldReports = lazyPage(() => import("./pages/admin/FieldReports"), "default");
+const Account = lazyPage(() => import("./pages/admin/Account"), "default");
+const MyLeads = lazyPage<typeof import("./pages/staff/MyLeads"), { user: StaffUser }>(() => import("./pages/staff/MyLeads"), "default");
+const FieldAgents = lazyPage<typeof import("./pages/staff/FieldAgents"), { user: StaffUser }>(() => import("./pages/staff/FieldAgents"), "default");
+const Companies = lazyPage(() => import("./pages/platform/Companies"), "default");
+const Speed = lazyPage(() => import("./pages/platform/Speed"), "default");
+const EcoAccount = lazyPage<typeof import("./pages/EcoAccount"), { user: EcoUser }>(() => import("./pages/EcoAccount"), "default");
+const Portal = lazyPage<typeof import("./pages/portal/Portal"), { user: EcoUser }>(() => import("./pages/portal/Portal"), "default");
+const passwordReset = () => import("./pages/PasswordReset");
+const ForgotPassword = lazyPage(passwordReset, "ForgotPassword");
+const ResetPassword = lazyPage(passwordReset, "ResetPassword");
+const RateService = lazyPage(() => import("./pages/RateService"), "default");
+const ReviewVisit = lazyPage(() => import("./pages/ReviewVisit"), "default");
 
 const ADMIN_NAV: NavItem[] = [
-  { to: "/", label: "Overview", icon: <LayoutDashboard size={18} />, end: true },
-  { to: "/leads", label: "Leads", icon: <ClipboardList size={18} /> },
-  { to: "/staff", label: "Staff", icon: <Users size={18} /> },
-  { to: "/attendance", label: "Attendance", icon: <CalendarCheck size={18} /> },
-  { to: "/tracking", label: "Live tracking", icon: <MapPin size={18} /> },
-  { to: "/regions", label: "Regions", icon: <MapIcon size={18} /> },
-  { to: "/field-reports", label: "Reports", icon: <BarChart3 size={18} /> },
-  { to: "/account", label: "My account", icon: <UserCog size={18} /> },
+  { to: "/", label: "Overview", icon: <LayoutDashboard size={18} />, end: true, preload: Overview.preload },
+  { to: "/leads", label: "Leads", icon: <ClipboardList size={18} />, preload: Leads.preload },
+  { to: "/staff", label: "Staff", icon: <Users size={18} />, preload: StaffPage.preload },
+  { to: "/attendance", label: "Attendance", icon: <CalendarCheck size={18} />, preload: Attendance.preload },
+  { to: "/tracking", label: "Live tracking", icon: <MapPin size={18} />, preload: Tracking.preload },
+  { to: "/regions", label: "Regions", icon: <MapIcon size={18} />, preload: Regions.preload },
+  { to: "/field-reports", label: "Reports", icon: <BarChart3 size={18} />, preload: FieldReports.preload },
+  { to: "/account", label: "My account", icon: <UserCog size={18} />, preload: Account.preload },
 ];
 
 /** The platform owner: companies and their Super Admins only, no company's data. */
 const PLATFORM_NAV: NavItem[] = [
-  { to: "/", label: "Companies", icon: <Building2 size={18} />, end: true },
-  { to: "/account", label: "My account", icon: <UserCog size={18} /> },
+  { to: "/", label: "Companies", icon: <Building2 size={18} />, end: true, preload: Companies.preload },
+  { to: "/platform/speed", label: "API speed", icon: <Gauge size={18} />, preload: Speed.preload },
+  { to: "/account", label: "My account", icon: <UserCog size={18} />, preload: Account.preload },
 ];
 
 const STAFF_NAV: NavItem[] = [
-  { to: "/", label: "My leads", icon: <ClipboardList size={18} />, end: true },
-  { to: "/agents", label: "Field agents", icon: <Users size={18} /> },
+  { to: "/", label: "My leads", icon: <ClipboardList size={18} />, end: true, preload: MyLeads.preload },
+  { to: "/agents", label: "Field agents", icon: <Users size={18} />, preload: FieldAgents.preload },
 ];
 
 /** Every Eco Sor route; pages the viewer may not open show "no access" (or "module switched off") instead. */
@@ -73,7 +81,7 @@ const ecoRoutes = (viewer: Viewer) =>
       path={r.path}
       element={
         allowed(viewer, r) ? (
-          <Suspense fallback={<Spinner />}>{r.element}</Suspense>
+          r.element
         ) : r.modules && !hasMod(viewer, ...r.modules) ? (
           <ModuleOff modules={r.modules} />
         ) : (
@@ -83,14 +91,22 @@ const ecoRoutes = (viewer: Viewer) =>
     />
   ));
 
+/** The whole screen while a page outside the dashboard's frame loads its code. */
+const OpeningPage = () => (
+  <div className="fullscreen-center">
+    <Spinner />
+  </div>
+);
+
 export default function App() {
-  const { state, signOut } = useAuth();
+  const { state, signOut, retry } = useAuth();
   const { pathname } = useLocation();
 
   // Once per session: the server forgets a person's browsers when they sign out or change their password.
-  const session = getSession()?.token;
+  // (The Firebase library is large, so it loads only where browser notifications are set up.)
+  const session = getSession()?.id;
   useEffect(() => {
-    if (state.status === "eco") void initWebPush();
+    if (state.status === "eco" && import.meta.env.VITE_FIREBASE_API_KEY) void import("./eco/webPush").then((m) => m.initWebPush()).catch(() => undefined);
   }, [state.status, session]);
 
   // On a company's own domain only that company's accounts may stay signed in (not the platform
@@ -112,35 +128,43 @@ export default function App() {
   useEffect(() => {
     if (state.status === "eco") rememberBrand(state.user.company);
     else if (state.status === "admin") rememberBrand(state.admin.company);
-    if (state.status === "eco" || state.status === "admin" || state.status === "staff") applyDocumentBrand(storedBrand());
+    if (state.status === "eco" || state.status === "admin" || state.status === "staff") {
+      applyDocumentBrand(storedBrand());
+      rememberFrame(state.status === "eco" && state.user.role === "distributor");
+    }
   }, [state]);
 
   // The links customers get on WhatsApp: the same page whether or not someone is signed in here.
   if (/^\/(rate|lead-review)\/[^/]+\/?$/.test(pathname))
     return (
-      <Routes>
-        <Route path="/rate/:token" element={<RateService />} />
-        <Route path="/lead-review/:token" element={<ReviewVisit />} />
-      </Routes>
+      <Suspense fallback={<OpeningPage />}>
+        <Routes>
+          <Route path="/rate/:token" element={<RateService />} />
+          <Route path="/lead-review/:token" element={<ReviewVisit />} />
+        </Routes>
+      </Suspense>
     );
 
-  if (state.status === "loading")
-    return (
-      <div className="fullscreen-center">
-        <Spinner label="Signing you in…" />
-      </div>
-    );
+  if (state.status === "loading") return <FrameSkeleton />;
+  if (state.status === "unreachable") return <Unreachable error={state.error} onRetry={retry} onSignOut={() => signOut()} />;
 
   if (state.status === "signedOut")
     return (
-      <Routes>
-        <Route path="/forgot-password" element={<ForgotPassword />} />
-        <Route path="/reset-password" element={<ResetPassword />} />
-        <Route path="*" element={<Login message={state.message} />} />
-      </Routes>
+      <Suspense fallback={<OpeningPage />}>
+        <Routes>
+          <Route path="/forgot-password" element={<ForgotPassword />} />
+          <Route path="/reset-password" element={<ResetPassword />} />
+          <Route path="*" element={<Login message={state.message} />} />
+        </Routes>
+      </Suspense>
     );
 
-  if (state.status === "eco" && state.user.role === "distributor") return <Portal user={state.user} />;
+  if (state.status === "eco" && state.user.role === "distributor")
+    return (
+      <Suspense fallback={<FrameSkeleton />}>
+        <Portal user={state.user} />
+      </Suspense>
+    );
 
   if (state.status === "eco") {
     const user = state.user;
@@ -163,6 +187,7 @@ export default function App() {
       <Layout company={null} nav={PLATFORM_NAV} userName={state.admin.name || state.admin.email} userLine="Platform Owner">
         <Routes>
           <Route path="/" element={<Companies />} />
+          <Route path="/platform/speed" element={<Speed />} />
           <Route path="/account" element={<Account />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
@@ -193,7 +218,7 @@ export default function App() {
               <Route path="/leads" element={<Leads />} />
               <Route path="/staff" element={<StaffPage />} />
               <Route path="/attendance" element={<Attendance />} />
-              <Route path="/tracking" element={<Suspense fallback={<Spinner label="Loading map…" />}><Tracking /></Suspense>} />
+              <Route path="/tracking" element={<Tracking />} />
               <Route path="/regions" element={<Regions />} />
               <Route path="/field-reports" element={<FieldReports />} />
             </>

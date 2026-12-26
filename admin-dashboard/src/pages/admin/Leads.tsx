@@ -1,13 +1,14 @@
 import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { CheckCircle2, ClipboardList, Plus, RefreshCw, Search } from "lucide-react";
+import { CheckCircle2, ClipboardList, Plus, RefreshCw } from "lucide-react";
 import { adminApi } from "../../api";
 import { LeadStatusBadge } from "../../components/badges";
 import { LeadDrawer } from "../../components/LeadDrawer";
 import { LeadForm } from "../../components/LeadForm";
-import { Badge, Button, Empty, ErrorBox, PageHeader, Pagination, Spinner, Tabs } from "../../components/ui";
+import { TableSkeleton } from "../../components/Skeleton";
+import { Badge, Button, Empty, ErrorBox, PageHeader, Pagination, SearchBox, Tabs } from "../../components/ui";
 import { fmtDate } from "../../format";
-import { useAsync, useDebounced } from "../../hooks";
+import { useAsync } from "../../hooks";
 import type { Lead, LeadStatus } from "../../types";
 
 const LIMIT = 20;
@@ -16,12 +17,11 @@ type StatusTab = "all" | LeadStatus;
 export default function Leads() {
   const [params, setParams] = useSearchParams();
   const status = (params.get("status") as StatusTab) || "all";
-  const [search, setSearch] = useState("");
+  const [term, setTerm] = useState("");
   const [interest, setInterest] = useState("");
   const [page, setPage] = useState(1);
   const [creating, setCreating] = useState(false);
   const openId = params.get("lead");
-  const term = useDebounced(search.trim(), 300);
 
   const setParam = (key: string, value: string | null) =>
     setParams(
@@ -95,17 +95,7 @@ export default function Leads() {
             ]}
           />
           <div className="toolbar-right">
-            <div className="search">
-              <Search size={16} />
-              <input
-                placeholder="Search name, owner, phone, city…"
-                value={search}
-                onChange={(e) => {
-                  setSearch(e.target.value);
-                  setPage(1);
-                }}
-              />
-            </div>
+            <SearchBox placeholder="Search name, owner, phone, city…" value={term} onSearch={(t) => (setTerm(t), setPage(1))} />
             <select
               value={interest}
               onChange={(e) => {
@@ -124,16 +114,24 @@ export default function Leads() {
 
         {list.error ? (
           <ErrorBox error={list.error} onRetry={() => list.reload()} />
-        ) : list.loading && !list.data ? (
-          <Spinner />
-        ) : !list.data?.items.length ? (
-          <Empty icon={<ClipboardList size={28} />} title={term || interest || status !== "all" ? "No leads match" : "No leads yet"}>
-            {term || interest || status !== "all" ? "Try another filter." : "Add one with New lead, or wait for agents to send them from the app."}
-          </Empty>
+        ) : !list.data ? (
+          <TableSkeleton head={["Shop", "Owner", "Added by", "Field agent", "Status"]} />
+        ) : !list.data.items.length ? (
+          term || interest || status !== "all" ? (
+            <Empty icon={<ClipboardList size={28} />} title="No leads match">Try another search or filter.</Empty>
+          ) : (
+            <Empty
+              icon={<ClipboardList size={28} />}
+              title="No leads yet"
+              action={<Button variant="primary" icon={<Plus size={16} />} onClick={() => setCreating(true)} disabled={!support.data}>New lead</Button>}
+            >
+              Leads that agents send from the app also appear here.
+            </Empty>
+          )
         ) : (
           <>
-            <div className="table-wrap">
-              <table className="table">
+            <div className={`table-wrap${list.loading ? " is-reloading" : ""}`}>
+              <table className="table table-cards">
                 <thead>
                   <tr>
                     <th>Shop</th>
@@ -150,15 +148,15 @@ export default function Leads() {
                         <div className="cell-title">{lead.name}</div>
                         <div className="cell-sub">{[lead.location?.city, lead.location?.district].filter(Boolean).join(", ") || "—"}</div>
                       </td>
-                      <td>
+                      <td data-label="Owner">
                         <div>{lead.contact?.ownerName || "—"}</div>
                         <div className="cell-sub">{lead.contact?.phone}</div>
                       </td>
-                      <td>
+                      <td data-label="Added by">
                         <div>{lead.capturedByName || "—"}</div>
                         <div className="cell-sub">{fmtDate(lead.capturedAt ?? lead.createdAt)}</div>
                       </td>
-                      <td>
+                      <td data-label="Field agent">
                         {lead.assignedAgentName ? (
                           <span className="inline-gap">
                             {lead.assignedAgentName}
@@ -168,7 +166,7 @@ export default function Leads() {
                           <Badge>Unassigned</Badge>
                         )}
                       </td>
-                      <td>
+                      <td data-label="Status">
                         <LeadStatusBadge status={lead.status} />
                         {lead.completion && <div className="cell-sub">Completed by {lead.completion.byName}</div>}
                       </td>

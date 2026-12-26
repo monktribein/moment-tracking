@@ -1,13 +1,13 @@
 import { useState, type FormEvent } from "react";
 import { useSearchParams } from "react-router-dom";
-import { ImagePlus, Package, Pencil, Plus, Search } from "lucide-react";
+import { ImagePlus, Package, Pencil, Plus } from "lucide-react";
 import { eco, type Row } from "../../eco/api";
 import { inr, words } from "../../eco/format";
 import { DataTable, StatusBadge, useAction, usePaged } from "../../eco/ui";
 import { useViewer } from "../../eco/viewer";
 import { can } from "../../eco/access";
-import { Button, ErrorBox, Field, Modal, PageHeader, useFeedback } from "../../components/ui";
-import { useDebounced } from "../../hooks";
+import { Button, ErrorBox, Field, FilePreview, Modal, PageHeader, Photo, SearchBox, useFeedback } from "../../components/ui";
+import { changeRow } from "../../hooks";
 
 /** A JPG/PNG check before upload (the server checks the real bytes too). */
 export function checkImage(file: File | undefined | null, maxMb: number): string | null {
@@ -21,10 +21,9 @@ export default function Products() {
   const viewer = useViewer();
   const manage = can(viewer, "products.manage");
   const [params, setParams] = useSearchParams();
-  const [search, setSearch] = useState("");
+  const [term, setTerm] = useState("");
   const [category, setCategory] = useState("");
   const [active, setActive] = useState("");
-  const term = useDebounced(search.trim());
   const [editing, setEditing] = useState<Row | "new" | null>(params.get("new") && manage ? "new" : null);
   const { confirm } = useFeedback();
   const { run } = useAction();
@@ -37,7 +36,7 @@ export default function Products() {
       confirmLabel: p.isActive ? "Deactivate" : "Activate",
       danger: p.isActive,
     });
-    if (ok && (await run(() => eco.setProductActive(p.id, !p.isActive), p.isActive ? "Product deactivated" : "Product activated"))) list.reload(true);
+    if (ok) await run(() => list.optimistic(changeRow(p.id, { isActive: !p.isActive }), () => eco.setProductActive(p.id, !p.isActive)), p.isActive ? "Product deactivated" : "Product activated");
   };
 
   return (
@@ -50,10 +49,7 @@ export default function Products() {
       <div className="card">
         <div className="toolbar">
           <div className="filters">
-            <div className="search">
-              <Search size={16} />
-              <input placeholder="Name, model, SKU…" value={search} onChange={(e) => (setSearch(e.target.value), list.setPage(1))} />
-            </div>
+            <SearchBox placeholder="Name, model, SKU…" value={term} onSearch={(t) => (setTerm(t), list.setPage(1))} />
             <select value={category} onChange={(e) => (setCategory(e.target.value), list.setPage(1))} aria-label="Category">
               <option value="">All categories</option>
               <option value="inverter">Inverters</option>
@@ -70,9 +66,13 @@ export default function Products() {
         </div>
         <DataTable
           state={list}
-          empty="No products"
+          empty="No products yet"
+          emptyHint={manage ? "Add the inverters and batteries your distributors can order." : undefined}
+          emptyIcon={<Package size={28} />}
+          emptyAction={manage && <Button variant="primary" icon={<Plus size={16} />} onClick={() => setEditing("new")}>Add product</Button>}
+          filtered={Boolean(term || category || active)}
           columns={[
-            { key: "img", label: "", render: (r) => (r.imageUrl ? <img className="product-thumb" src={r.imageUrl} alt="" /> : <span className="product-thumb inline-gap"><Package size={18} className="muted" /></span>) },
+            { key: "img", label: "", render: (r) => <Photo className="product-thumb" src={r.imageUrl} alt="" size={40}><Package size={18} className="muted" /></Photo> },
             { key: "name", label: "Product", render: (r) => (<><div className="cell-title">{r.name}</div><div className="cell-sub">{r.productCode}</div></>) },
             { key: "category", label: "Category", render: (r) => words(r.category) },
             { key: "model", label: "Model" },
@@ -170,7 +170,7 @@ function ProductForm({ product, onClose, onSaved }: { product: Row | null; onClo
             </label>
           )}
         </Field>
-        {file && !checkImage(file, 2) && <img className="proof-preview" src={URL.createObjectURL(file)} alt="Preview" />}
+        {file && !checkImage(file, 2) && <FilePreview file={file} alt="Preview" />}
         {error && <ErrorBox error={error} />}
       </form>
     </Modal>

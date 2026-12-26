@@ -1,14 +1,14 @@
 import { useState, type FormEvent } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { Plus, Search } from "lucide-react";
+import { CalendarClock, Plus } from "lucide-react";
 import { eco, type Row } from "../../eco/api";
 import { can } from "../../eco/access";
 import { inDate, todayIn, words } from "../../eco/format";
 import { DataTable, StatusBadge, useAction, usePaged } from "../../eco/ui";
 import { useViewer } from "../../eco/viewer";
 import { MonthCalendar } from "../../eco/widgets";
-import { Button, ErrorBox, Field, Modal, PageHeader, Spinner, Tabs } from "../../components/ui";
-import { useAsync, useDebounced } from "../../hooks";
+import { Button, ErrorBox, Field, Modal, PageHeader, SearchBox, Tabs } from "../../components/ui";
+import { useAsync } from "../../hooks";
 
 const STATUSES = ["scheduled", "checked_in", "report_submitted", "completed", "cancelled", "rescheduled"];
 
@@ -20,10 +20,9 @@ export default function Visits() {
   const [view, setView] = useState<"calendar" | "list">("calendar");
   const [status, setStatus] = useState("");
   const [employeeId, setEmployeeId] = useState("");
-  const [search, setSearch] = useState("");
+  const [term, setTerm] = useState("");
   const [month, setMonth] = useState(todayIn().slice(0, 7));
   const [creating, setCreating] = useState(Boolean(params.get("new")) && assign);
-  const term = useDebounced(search.trim());
   const team = useAsync(() => (assign ? eco.employees({ limit: 100, active: true, sort: "name", order: "asc" }) : Promise.resolve(null)), [assign]);
   const sales = (team.data?.items ?? []).filter((e) => ["field_sales", "tele_sales", "sales_manager"].includes(e.role));
   const list = usePaged((page) => eco.visits({ page, limit: 20, status, employeeId, search: term, sort: "visitDate" }), [status, employeeId, term]);
@@ -42,10 +41,7 @@ export default function Visits() {
           <div className="filters">
             {view === "list" && (
               <>
-                <div className="search">
-                  <Search size={16} />
-                  <input placeholder="Distributor, employee, purpose…" value={search} onChange={(e) => (setSearch(e.target.value), list.setPage(1))} />
-                </div>
+                <SearchBox placeholder="Distributor, employee, purpose…" value={term} onSearch={(t) => (setTerm(t), list.setPage(1))} />
                 <select value={status} onChange={(e) => (setStatus(e.target.value), list.setPage(1))} aria-label="Status">
                   <option value="">All statuses</option>
                   {STATUSES.map((s) => <option key={s} value={s}>{words(s)}</option>)}
@@ -63,7 +59,11 @@ export default function Visits() {
         {view === "list" ? (
           <DataTable
             state={list}
-            empty="No visits"
+            filtered={Boolean(term || status || employeeId)}
+            empty="No visits yet"
+            emptyIcon={<CalendarClock size={28} />}
+            emptyHint={assign ? "Assign a distributor visit; the employee checks in and reports from the mobile app." : "Visits that your manager assigns to you appear here."}
+            emptyAction={assign && <Button variant="primary" icon={<Plus size={16} />} onClick={() => setCreating(true)}>Assign visit</Button>}
             onRow={(r) => navigate(`/sales/visits/${r.id}`)}
             columns={[
               { key: "visitDate", label: "Date", render: (r) => inDate(r.visitDate) },
@@ -74,16 +74,18 @@ export default function Visits() {
               { key: "status", label: "Status", render: (r) => <StatusBadge status={r.status} /> },
             ]}
           />
-        ) : cal.error ? (
-          <ErrorBox error={cal.error} />
-        ) : !cal.data ? (
-          <Spinner />
         ) : (
-          <MonthCalendar
-            month={month}
-            onMonth={setMonth}
-            events={cal.data.items.map((v: Row) => ({ date: v.visitDate, label: `${v.distributorName} · ${v.employeeName}`, onClick: () => navigate(`/sales/visits/${v.id}`) }))}
-          />
+          <>
+            {cal.error && <ErrorBox error={cal.error} onRetry={() => cal.reload()} />}
+            {/* The month stands at once; its visits fill in. */}
+            <div className={cal.loading ? "is-reloading" : undefined} aria-busy={cal.loading}>
+              <MonthCalendar
+                month={month}
+                onMonth={setMonth}
+                events={(cal.data?.items ?? []).map((v: Row) => ({ date: v.visitDate, label: `${v.distributorName} · ${v.employeeName}`, onClick: () => navigate(`/sales/visits/${v.id}`) }))}
+              />
+            </div>
+          </>
         )}
       </div>
       {creating && <AssignVisitModal team={sales} onClose={() => (setCreating(false), params.get("new") && setParams({}, { replace: true }))} onSaved={(v) => (setCreating(false), list.reload(true), cal.reload(true), navigate(`/sales/visits/${v.id}`))} />}

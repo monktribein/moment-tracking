@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
-import { Image as ImageIcon, Inbox, Lock } from "lucide-react";
+import { Image as ImageIcon, Inbox, Lock, SearchX } from "lucide-react";
 import type { PageMeta } from "../api";
+import { TableSkeleton } from "../components/Skeleton";
 import { Badge, Button, Empty, ErrorBox, Field, Modal, Pagination, Spinner, errorText, useFeedback } from "../components/ui";
 import { useAsync, type AsyncState } from "../hooks";
 import { toneOf, words } from "./format";
@@ -28,55 +29,67 @@ export interface Col {
   className?: string;
 }
 
-/** Table with loading, error, empty states and pagination. */
-export function DataTable({
-  state,
-  columns,
-  onRow,
-  empty = "Nothing here yet",
-  emptyHint,
-  rowKey = (r, i) => r.id ?? String(i),
-}: {
+interface ListProps {
   state: AsyncState<PagedData> & { page: number; setPage: (p: number) => void };
-  columns: Col[];
-  onRow?: (row: Row) => void;
   empty?: string;
   emptyHint?: ReactNode;
-  rowKey?: (row: Row, index: number) => string;
-}) {
-  if (state.error) return <ErrorBox error={state.error} onRetry={() => state.reload()} />;
-  if (state.loading && !state.data) return <Spinner />;
-  const rows = state.data?.items ?? [];
-  if (!rows.length) return <Empty icon={<Inbox size={28} />} title={empty}>{emptyHint}</Empty>;
-  const meta = state.data!.meta;
+  emptyIcon?: ReactNode;
+  /** Usually the button that adds the first one. */
+  emptyAction?: ReactNode;
+  /** A search or filter is on: an empty list then means "nothing matches", not "nothing here yet". */
+  filtered?: boolean;
+}
+
+/** A paged list with its loading (`skeleton`), error and empty states and its pagination; `children` draws the rows. */
+export function PagedList({ state, skeleton, children, empty = "Nothing here yet", emptyHint, emptyIcon = <Inbox size={28} />, emptyAction, filtered }: ListProps & { skeleton: ReactNode; children: (rows: Row[]) => ReactNode }) {
+  if (state.error && !state.data) return <ErrorBox error={state.error} onRetry={() => state.reload()} />;
+  if (!state.data) return skeleton;
+  const rows = state.data.items;
+  if (!rows.length && filtered) return <Empty icon={<SearchX size={28} />} title="Nothing matches">Try another search or filter.</Empty>;
+  if (!rows.length) return <Empty icon={emptyIcon} title={empty} action={emptyAction}>{emptyHint}</Empty>;
+  const meta = state.data.meta;
   return (
     <>
-      <div className="table-wrap">
-        <table className="table">
-          <thead>
-            <tr>
-              {columns.map((c) => (
-                <th key={c.key} className={c.className}>
-                  {c.label}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((row, i) => (
-              <tr key={rowKey(row, i)} className={onRow ? "clickable" : undefined} onClick={onRow ? () => onRow(row) : undefined}>
-                {columns.map((c) => (
-                  <td key={c.key} className={c.className}>
-                    {c.render ? c.render(row) : (row[c.key] ?? "—")}
-                  </td>
-                ))}
-              </tr>
-            ))}
-          </tbody>
-        </table>
+      {state.error && <ErrorBox error={state.error} onRetry={() => state.reload()} />}
+      <div className={`paged-list${state.loading ? " is-reloading" : ""}`} aria-busy={state.loading}>
+        {children(rows)}
       </div>
       <Pagination page={meta.page} limit={meta.limit} total={meta.total} onPage={state.setPage} />
     </>
+  );
+}
+
+/** A PagedList drawn as a table. */
+export function DataTable({ columns, onRow, rowKey = (r, i) => r.id ?? String(i), ...list }: ListProps & { columns: Col[]; onRow?: (row: Row) => void; rowKey?: (row: Row, index: number) => string }) {
+  return (
+    <PagedList {...list} skeleton={<TableSkeleton head={columns.map((c) => c.label)} />}>
+      {(rows) => (
+        <div className="table-wrap">
+          <table className="table table-cards">
+            <thead>
+              <tr>
+                {columns.map((c) => (
+                  <th key={c.key} className={c.className}>
+                    {c.label}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row, i) => (
+                <tr key={rowKey(row, i)} className={onRow ? "clickable" : undefined} onClick={onRow ? () => onRow(row) : undefined}>
+                  {columns.map((c, n) => (
+                    <td key={c.key} className={n === 0 && !c.label ? "cell-picture" : c.className} data-label={n && typeof c.label === "string" && c.label ? c.label : undefined}>
+                      {c.render ? c.render(row) : (row[c.key] ?? "—")}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </PagedList>
   );
 }
 
@@ -193,7 +206,10 @@ export function Timeline({ items, format }: { items: TimelineItem[]; format: (v:
 /** Opens a private image through a short-lived signed link. */
 export function SignedImageButton({ load, label = "View image" }: { load: () => Promise<{ url: string; expiresAt: string }>; label?: string }) {
   const [open, setOpen] = useState(false);
+  /** The link whose picture could not be shown. */
+  const [unreadable, setUnreadable] = useState("");
   const link = useAsync(() => (open ? load() : Promise.resolve(null)), [open]);
+  const url = link.data?.url;
   return (
     <>
       <Button size="sm" icon={<ImageIcon size={15} />} onClick={() => setOpen(true)}>
@@ -203,12 +219,14 @@ export function SignedImageButton({ load, label = "View image" }: { load: () => 
         <Modal title={label} onClose={() => setOpen(false)} wide>
           {link.error ? (
             <ErrorBox error={link.error} onRetry={() => link.reload()} />
-          ) : !link.data ? (
-            <Spinner label="Opening securely…" />
+          ) : url && unreadable === url ? (
+            <Empty title="This picture cannot be shown" icon={<ImageIcon size={28} />} action={<Button onClick={() => link.reload()}>Try again</Button>}>
+              The connection broke off, or the file is damaged. Ask for the picture to be sent again if it stays like this.
+            </Empty>
           ) : (
             <div className="proof-view">
-              <img src={link.data.url} alt={label} />
-              <p className="muted small">This private link expires at {new Date(link.data.expiresAt).toLocaleTimeString("en-IN")}.</p>
+              <div className="proof-box">{url ? <img src={url} alt={label} decoding="async" onError={() => setUnreadable(url)} /> : <Spinner label="Opening securely…" />}</div>
+              <p className="muted small">{link.data ? `This private link expires at ${new Date(link.data.expiresAt).toLocaleTimeString("en-IN")}.` : "\u00a0"}</p>
             </div>
           )}
         </Modal>

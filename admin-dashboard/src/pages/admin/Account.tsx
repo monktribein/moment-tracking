@@ -2,7 +2,7 @@ import { useState, type FormEvent } from "react";
 import { adminApi } from "../../api";
 import { useAuth } from "../../auth";
 import { Building2 } from "lucide-react";
-import { Badge, Button, ErrorBox, Field, PageHeader, errorText, useFeedback } from "../../components/ui";
+import { Badge, Button, ErrorBox, Field, PageHeader, Photo, errorText, useFeedback } from "../../components/ui";
 import { useSwitchCompany } from "../../components/CompanySwitcher";
 import type { AdminProfile } from "../../types";
 import { fmtDateTime } from "../../format";
@@ -122,7 +122,9 @@ function MyCompanies({ admin }: { admin: AdminProfile }) {
           return (
             <li key={c.id} className="list-row">
               <div className="list-main inline-gap">
-                {c.logo ? <img className="company-cell-logo" src={c.logo} alt="" /> : <Building2 size={20} className="muted" />}
+                <Photo className="company-cell-logo" src={c.logo} alt="" size={32}>
+                  <Building2 size={17} className="muted" />
+                </Photo>
                 <div>
                   <div className="cell-title inline-gap">
                     {c.name}

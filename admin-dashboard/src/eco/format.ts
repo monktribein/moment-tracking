@@ -23,7 +23,12 @@ export const monthLabel = (month: string): string => {
   return d ? d.toLocaleDateString("en-IN", { month: "long", year: "numeric" }) : month;
 };
 
-export const words = (s: unknown): string => String(s ?? "").replace(/_/g, " ").replace(/^\w/, (c) => c.toUpperCase());
+/** A stored name as people read it: "under_review" → "Under review", "hr" → "HR". */
+export const words = (s: unknown): string =>
+  String(s ?? "")
+    .replace(/_/g, " ")
+    .replace(/\b(hr|upi|gst|gps|neft|rtgs|imps)\b/g, (short) => short.toUpperCase())
+    .replace(/^\w/, (c) => c.toUpperCase());
 
 /** Today in India (YYYY-MM-DD), the same day the server uses. */
 export const todayIn = (): string => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });

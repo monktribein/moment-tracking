@@ -188,8 +188,14 @@ function ReportsView({ k, sections }: { k: Kind; sections: (typeof SECTIONS)[Kin
   const employees = useAsync(() => eco.employees({ limit: 100, sort: "name", order: "asc" }).catch(() => ({ items: [], meta: { page: 1, limit: 0, total: 0, pages: 1 } })), []);
   const distributors = useAsync(() => (["sales", "purchases"].includes(k) ? eco.distributors({ limit: 100, sort: "firmName", order: "asc" }).catch(() => null) : Promise.resolve(null)), [k]);
   const query = { section: current.value, ...f };
-  const list = usePaged((page) => eco.report(k, { ...query, page, limit: 25 }), [k, current.value, f.from, f.to, f.status, f.employeeId, f.distributorId]);
-  const columns = ((list.data?.columns as string[]) ?? []).map((c) => ({ key: c, label: words(c.replace(/([A-Z])/g, " $1").toLowerCase()), render: (r: Record<string, unknown>) => cell(c, r[c]) }));
+  const list = usePaged(
+    async (page) => ({ ...(await eco.report(k, { ...query, page, limit: 25 })), section: current.value }),
+    [k, current.value, f.from, f.to, f.status, f.employeeId, f.distributorId],
+  );
+  // After changing the section, the rows on hand still belong to the one before.
+  const report = list.data?.section === current.value ? list.data : undefined;
+  // The server names the columns, so until then the table has blank ones.
+  const columns = ((report?.columns as string[]) ?? Array<string>(6).fill("")).map((c) => ({ key: c, label: words(c.replace(/([A-Z])/g, " $1").toLowerCase()), render: (r: Record<string, unknown>) => cell(c, r[c]) }));
   const set = (key: keyof typeof f, v: string) => (setF((x) => ({ ...x, [key]: v })), list.setPage(1));
 
   const exportCsv = async () => {
@@ -204,7 +210,7 @@ function ReportsView({ k, sections }: { k: Kind; sections: (typeof SECTIONS)[Kin
   };
 
   const cards = SUMMARY_CARDS[`${k}.${current.value}`] ?? [];
-  const summary = (list.data?.summary as Record<string, number> | undefined) ?? { total: list.data?.meta?.total ?? 0 };
+  const summary = (report?.summary as Record<string, number> | undefined) ?? { total: report?.meta.total ?? 0 };
 
   return (
     <>
@@ -216,13 +222,13 @@ function ReportsView({ k, sections }: { k: Kind; sections: (typeof SECTIONS)[Kin
       {cards.length > 0 && (
         <div className="kpi-grid kpi-grid-4">
           {cards.map((c) => (
-            <Kpi key={c.label} tone={c.tone} icon={c.icon} label={c.label} value={list.loading && !list.data ? "—" : c.value(summary)} />
+            <Kpi key={c.label} tone={c.tone} icon={c.icon} label={c.label} value={report ? c.value(summary) : "—"} />
           ))}
         </div>
       )}
       <div className="card">
         <div className="toolbar">
-          <Tabs value={current.value} onChange={(s) => (setSection(s), setF((x) => ({ ...x, status: "" })), list.setPage(1))} items={SECTIONS[k].map((s) => ({ value: s.value, label: s.label }))} />
+          <Tabs value={current.value} onChange={(s) => (setSection(s), setF((x) => ({ ...x, status: "" })), list.setPage(1))} items={sections.map((s) => ({ value: s.value, label: s.label }))} />
           <div className="filters">
             <input type="date" aria-label="From" value={f.from} onChange={(e) => set("from", e.target.value)} />
             <input type="date" aria-label="To" value={f.to} onChange={(e) => set("to", e.target.value)} />
@@ -238,15 +244,15 @@ function ReportsView({ k, sections }: { k: Kind; sections: (typeof SECTIONS)[Kin
                 {(employees.data?.items ?? []).map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}
               </select>
             )}
-            {distributors.data && (
+            {["sales", "purchases"].includes(k) && distributors.data !== null && (
               <select value={f.distributorId} onChange={(e) => set("distributorId", e.target.value)} aria-label="Distributor">
                 <option value="">All distributors</option>
-                {distributors.data.items.map((d) => <option key={d.id} value={d.id}>{d.firmName}</option>)}
+                {(distributors.data?.items ?? []).map((d) => <option key={d.id} value={d.id}>{d.firmName}</option>)}
               </select>
             )}
           </div>
         </div>
-        <DataTable state={list} columns={columns} empty="No rows for these filters" rowKey={(_, i) => String(i)} />
+        <DataTable state={{ ...list, data: report }} columns={columns} filtered={Object.values(f).some(Boolean)} empty="No records yet" emptyIcon={<ClipboardList size={28} />} rowKey={(_, i) => String(i)} />
       </div>
     </>
   );

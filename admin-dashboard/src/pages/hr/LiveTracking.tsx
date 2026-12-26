@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { RefreshCw, Route as RouteIcon } from "lucide-react";
 import { clearOverlays, fitMap, htmlMarker, mapDot, useGoogleMap, type Overlay } from "../../components/useGoogleMap";
-import { Button, Empty, ErrorBox, PageHeader, Spinner } from "../../components/ui";
+import { TableSkeleton } from "../../components/Skeleton";
+import { Button, Empty, ErrorBox, PageHeader } from "../../components/ui";
 import { useAsync, useInterval } from "../../hooks";
 import { eco, type Row } from "../../eco/api";
 import { words } from "../../eco/format";
@@ -57,7 +58,7 @@ export function LiveTracking() {
       />
       <div className="card">
         <p className="cell-sub" style={{ marginBottom: 10 }}>
-          {people.length} on duty · {live} updating live · refreshed every 30 seconds
+          {board.data ? people.length : "—"} on duty · {board.data ? live : "—"} updating live · refreshed every 30 seconds
         </p>
         <div style={{ position: "relative", height: 460, borderRadius: 10, overflow: "hidden", border: "1px solid var(--border)" }}>
           <div ref={mapEl} className="map" />
@@ -65,15 +66,14 @@ export function LiveTracking() {
         </div>
       </div>
       <div className="card">
-        {board.loading && !board.data ? (
-          <Spinner />
-        ) : board.error ? (
-          <ErrorBox error={board.error} onRetry={() => board.reload()} />
+        {board.error && <ErrorBox error={board.error} onRetry={() => board.reload()} />}
+        {!board.data ? (
+          !board.error && <TableSkeleton head={["Employee", "Role", "Checked in", "Last location", "Status"]} rows={5} />
         ) : people.length === 0 ? (
           <Empty title="Nobody is on duty right now">Employees appear here once they check in on the Employee app.</Empty>
         ) : (
           <div className="table-wrap">
-            <table className="table">
+            <table className="table table-cards">
               <thead>
                 <tr>
                   <th>Employee</th>
@@ -93,10 +93,10 @@ export function LiveTracking() {
                         <div>{p.name}</div>
                         <div className="cell-sub">{p.employeeCode ?? ""}</div>
                       </td>
-                      <td>{words(p.role ?? "")}</td>
-                      <td>{clock(p.checkInTime)}</td>
-                      <td>{seen.text}</td>
-                      <td>
+                      <td data-label="Role">{words(p.role ?? "")}</td>
+                      <td data-label="Checked in">{clock(p.checkInTime)}</td>
+                      <td data-label="Last location">{seen.text}</td>
+                      <td data-label="Status">
                         <span className={`badge ${seen.tone === "live" ? "badge-green" : seen.tone === "stale" ? "badge-amber" : "badge-blue"}`}>{seen.badge}</span>
                       </td>
                       <td>

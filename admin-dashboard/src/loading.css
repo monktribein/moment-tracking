@@ -1,0 +1,160 @@
+/* What people see while something loads, and the movement between pages. Loaded last. */
+
+/* ── Skeletons ─────────────────────────────────────────────────────────────── */
+
+.sk {
+  display: block;
+  max-width: 100%;
+  border-radius: 6px;
+  background: #e6ebf4;
+  /* Hidden for a moment, so a fast answer shows no flicker; then a slow pulse. */
+  animation: sk-in 0.2s 0.15s both, sk-pulse 1.5s 0.35s ease-in-out infinite;
+}
+@keyframes sk-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes sk-pulse {
+  50% {
+    opacity: 0.45;
+  }
+}
+/* On the blue menu. */
+.sidebar .sk {
+  background: rgba(255, 255, 255, 0.18);
+}
+/* Said when an answer takes unusually long. */
+.sk-note {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  z-index: 40;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: calc(100vw - 32px);
+  margin: 0;
+  padding: 10px 16px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: 0 4px 14px rgba(16, 24, 40, 0.14);
+}
+.sk-grow {
+  flex: 1;
+  min-width: 0;
+}
+.sk-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 4px;
+  border-bottom: 1px solid #f1f4f9;
+}
+.sk-row:last-child {
+  border-bottom: 0;
+}
+/* The people beside the tracking map. */
+.tracking-wait {
+  padding: 2px 16px;
+}
+.sk-text {
+  display: grid;
+  gap: 12px;
+  padding: 6px 0;
+}
+.sk-kpi {
+  border-color: var(--border);
+}
+/* The ring of a donut chart. */
+.sk-ring {
+  flex-shrink: 0;
+  box-sizing: border-box;
+  width: 150px;
+  height: 150px;
+  margin: 10px;
+  border: 24px solid #e6ebf4;
+  border-radius: 50%;
+  background: none;
+}
+
+/* The old rows stay while a new page or search loads; they fade only when it takes a moment. */
+.is-reloading {
+  opacity: 0.55;
+  transition: opacity 0.2s 0.15s;
+}
+/* Loading again failed: the message stands above the old rows. */
+.error-box + .paged-list {
+  margin-top: 12px;
+}
+
+/* ── Pictures ──────────────────────────────────────────────────────────────── */
+
+.photo-missing {
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+.thumbs img,
+.thumbs .photo-missing,
+.proof-view img,
+.proof-preview {
+  background: var(--surface-2);
+}
+.thumbs img {
+  height: auto;
+}
+.thumbs .photo-missing {
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  color: var(--muted);
+}
+/* The box of a private picture is there before the picture is. */
+.proof-view .proof-box {
+  display: grid;
+  place-items: center;
+  min-height: min(420px, 60vh);
+}
+
+/* ── Empty states ──────────────────────────────────────────────────────────── */
+
+.empty .muted {
+  max-width: 46ch;
+}
+.empty-action {
+  margin-top: 10px;
+}
+.empty-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+/* ── No jumps when the scroll bar comes and goes ───────────────────────────── */
+
+html {
+  scrollbar-gutter: stable;
+}
+
+/* ── Less motion, for people who asked their device for it ─────────────────── */
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0s !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    transition-delay: 0s !important;
+    scroll-behavior: auto !important;
+  }
+  /* A turning circle is the only sign that a button is working, so it keeps turning, slowly. */
+  .spin {
+    animation-duration: 2.5s !important;
+    animation-iteration-count: infinite !important;
+  }
+}

@@ -3,7 +3,8 @@ import { Map as MapIcon, Plus, Trash2 } from "lucide-react";
 import { adminApi } from "../../api";
 import { regionKey } from "../../components/LeadForm";
 import { PincodeField } from "../../components/PincodeField";
-import { Badge, Button, Empty, ErrorBox, Field, PageHeader, Spinner, errorText, useFeedback } from "../../components/ui";
+import { TableSkeleton } from "../../components/Skeleton";
+import { Badge, Button, Empty, ErrorBox, Field, PageHeader, errorText, useFeedback } from "../../components/ui";
 import { useAsync } from "../../hooks";
 import type { Region } from "../../types";
 
@@ -46,9 +47,11 @@ export default function Regions() {
     if (!(await confirm({ title: `Remove ${r.district}?`, message: "Staff can no longer be placed in this district.", confirmLabel: "Remove", danger: true }))) return;
     setBusy(regionKey(r));
     try {
-      await adminApi.removeRegion(r.state, r.district);
+      await data.optimistic(
+        ([list, people]) => [list.filter((x) => regionKey(x) !== regionKey(r)), people],
+        () => adminApi.removeRegion(r.state, r.district),
+      );
       toast(`${r.district} removed`);
-      data.reload(true);
     } catch (err) {
       toast(errorText(err), "error");
     } finally {
@@ -66,13 +69,13 @@ export default function Regions() {
           </div>
           {data.error ? (
             <ErrorBox error={data.error} onRetry={() => data.reload()} />
-          ) : data.loading && !data.data ? (
-            <Spinner />
+          ) : !data.data ? (
+            <TableSkeleton head={["District", "State", "Staff", "Type"]} rows={6} />
           ) : !regions.length ? (
-            <Empty icon={<MapIcon size={28} />} title="No districts yet" />
+            <Empty icon={<MapIcon size={28} />} title="No districts yet">Add the first district your staff work in with the form on this page.</Empty>
           ) : (
             <div className="table-wrap">
-              <table className="table">
+              <table className="table table-cards">
                 <thead>
                   <tr>
                     <th>District</th>
@@ -90,9 +93,9 @@ export default function Regions() {
                     return (
                       <tr key={regionKey(r)}>
                         <td className="cell-title">{r.district}</td>
-                        <td>{r.state}</td>
-                        <td className="num">{count}</td>
-                        <td>{r.source === "builtin" ? <Badge>Built in</Badge> : <Badge tone="blue">Added</Badge>}</td>
+                        <td data-label="State">{r.state}</td>
+                        <td data-label="Staff" className="num">{count}</td>
+                        <td data-label="Type">{r.source === "builtin" ? <Badge>Built in</Badge> : <Badge tone="blue">Added</Badge>}</td>
                         <td className="actions-col">
                           {r.source === "custom" && (
                             <button

@@ -1,9 +1,10 @@
-import { useMemo, useState, type FormEvent } from "react";
-import { Building2, ClipboardList, Copy, ImagePlus, KeyRound, Plus, Power, RefreshCw, Search, Settings2, Trash2, Unlink, UserPlus, Users } from "lucide-react";
+import { useState, type FormEvent } from "react";
+import { Building2, ClipboardList, Copy, ImagePlus, KeyRound, Plus, Power, RefreshCw, Settings2, Trash2, Unlink, UserPlus, Users } from "lucide-react";
 import { platformApi, type CompanyInput } from "../../api";
-import { Badge, Button, Drawer, Empty, ErrorBox, Field, Modal, PageHeader, Spinner, StatCard, errorText, useFeedback } from "../../components/ui";
+import { DetailsSkeleton, TableSkeleton, TextSkeleton } from "../../components/Skeleton";
+import { Badge, Button, Drawer, Empty, ErrorBox, Field, Modal, PageHeader, Pagination, Photo, SearchBox, StatCard, errorText, useFeedback } from "../../components/ui";
 import { fmtDate, fmtDateTime, generatePassword } from "../../format";
-import { useAsync } from "../../hooks";
+import { changeRow, useAsync } from "../../hooks";
 import { INDUSTRIES, industryLabel, moduleLabel, modulesFor, toggleModules, type Industry, type ModuleKey } from "../../modules";
 import type { Company, CompanyAdmin, CompanyDetail } from "../../types";
 import { companySignInLink, domainProblem, normalizeDomain, slugFromName, slugProblem } from "../../brand";
@@ -48,7 +49,7 @@ function IndustryBadge({ industry }: { industry?: Industry }) {
 const LOGO_PX = 256;
 const LOGO_MAX_CHARS = 300_000;
 
-/** Reads an image file and shrinks it to a PNG data: URL the API accepts. */
+/** Reads an image file and shrinks it to a data: URL the API accepts: WebP, a fraction of the size of PNG. */
 async function readLogo(file: File): Promise<string> {
   if (!["image/png", "image/jpeg", "image/webp"].includes(file.type)) throw new Error("Choose a PNG, JPG or WEBP image.");
   if (file.size > 5 * 1024 * 1024) throw new Error("The image is larger than 5 MB.");
@@ -65,10 +66,9 @@ async function readLogo(file: File): Promise<string> {
     canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
     canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
     canvas.getContext("2d")!.drawImage(img, 0, 0, canvas.width, canvas.height);
-    let data = canvas.toDataURL("image/png");
-    if (data.length > LOGO_MAX_CHARS) data = canvas.toDataURL("image/webp", 0.85);
-    // A browser without WEBP encoding returns PNG again; JPEG is the last resort.
-    if (data.length > LOGO_MAX_CHARS || !/^data:image\/(png|webp);/.test(data)) data = canvas.toDataURL("image/jpeg", 0.85);
+    // A browser that cannot write WebP (Safari) returns a PNG instead; JPEG is the last resort.
+    let data = canvas.toDataURL("image/webp", 0.9);
+    if (data.length > LOGO_MAX_CHARS) data = canvas.toDataURL("image/jpeg", 0.85);
     if (data.length > LOGO_MAX_CHARS) throw new Error("The logo is too detailed to store. Try a simpler image.");
     return data;
   } finally {
@@ -162,36 +162,22 @@ async function copy(text: string, toast: (t: string) => void) {
   }
 }
 
+const PAGE_SIZE = 20;
+
 export default function Companies() {
   const { toast, confirm } = useFeedback();
-  const data = useAsync(() => platformApi.companies(), []);
-  const [search, setSearch] = useState("");
+  const [term, setTerm] = useState("");
   const [status, setStatus] = useState("");
+  const [page, setPage] = useState(1);
+  const list = useAsync(() => platformApi.companies({ page, limit: PAGE_SIZE, search: term || undefined, status: status || undefined }), [page, term, status]);
   const [creating, setCreating] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
   const [credentials, setCredentials] = useState<Credentials | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
 
-  const companies = data.data ?? [];
-  const totals = useMemo(
-    () => ({
-      active: companies.filter((c) => c.status === "active").length,
-      staff: companies.reduce((n, c) => n + c.counts.staff, 0),
-      leads: companies.reduce((n, c) => n + c.counts.leads, 0),
-    }),
-    [companies],
-  );
-  const shown = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return companies.filter(
-      (c) =>
-        (!status || c.status === status) &&
-        (!q || [c.name, c.contactPerson, c.contactEmail, c.contactPhone].some((v) => String(v ?? "").toLowerCase().includes(q))),
-    );
-  }, [companies, search, status]);
-
-  const replace = (next: Company) =>
-    data.setData((list = []) => (list.some((c) => c.id === next.id) ? list.map((c) => (c.id === next.id ? next : c)) : [next, ...list]));
+  const totals = list.data?.totals;
+  const filtered = Boolean(term || status);
+  const refresh = () => list.reload(true);
 
   const toggleStatus = async (c: Company) => {
     const suspend = c.status === "active";
@@ -208,7 +194,8 @@ export default function Companies() {
       return;
     setBusy(c.id);
     try {
-      replace(await platformApi.updateCompany(c.id, { status: suspend ? "suspended" : "active" }));
+      const next = suspend ? "suspended" : "active";
+      await list.optimistic(changeRow(c.id, { status: next }), () => platformApi.updateCompany(c.id, { status: next }));
       toast(suspend ? `${c.name} suspended` : `${c.name} is active again`);
     } catch (err) {
       toast(errorText(err), "error");
@@ -224,7 +211,7 @@ export default function Companies() {
         subtitle="Each company has its own Super Admin, staff, leads and tracking. Companies never see each other's data."
         actions={
           <>
-            <Button icon={<RefreshCw size={16} />} onClick={() => data.reload(true)}>
+            <Button icon={<RefreshCw size={16} />} onClick={refresh}>
               Refresh
             </Button>
             <Button variant="primary" icon={<Plus size={16} />} onClick={() => setCreating(true)}>
@@ -235,19 +222,16 @@ export default function Companies() {
       />
 
       <div className="stat-grid">
-        <StatCard label="Companies" value={companies.length} hint={`${totals.active} active`} icon={<Building2 size={20} />} />
-        <StatCard label="Staff accounts" value={totals.staff} hint="Across every company" tone="blue" icon={<Users size={20} />} />
-        <StatCard label="Leads" value={totals.leads} hint="Across every company" tone="violet" icon={<ClipboardList size={20} />} />
+        <StatCard label="Companies" value={totals?.companies ?? "—"} hint={totals ? `${totals.active} active` : "\u00a0"} icon={<Building2 size={20} />} />
+        <StatCard label="Staff accounts" value={totals?.staff ?? "—"} hint="Across every company" tone="blue" icon={<Users size={20} />} />
+        <StatCard label="Leads" value={totals?.leads ?? "—"} hint="Across every company" tone="violet" icon={<ClipboardList size={20} />} />
       </div>
 
       <div className="card">
         <div className="toolbar">
           <div className="toolbar-right">
-            <div className="search">
-              <Search size={16} />
-              <input placeholder="Search company or contact…" value={search} onChange={(e) => setSearch(e.target.value)} />
-            </div>
-            <select value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Status">
+            <SearchBox placeholder="Search company or contact…" value={term} onSearch={(t) => (setTerm(t), setPage(1))} />
+            <select value={status} onChange={(e) => (setStatus(e.target.value), setPage(1))} aria-label="Status">
               <option value="">Any status</option>
               <option value="active">Active</option>
               <option value="suspended">Suspended</option>
@@ -255,17 +239,22 @@ export default function Companies() {
           </div>
         </div>
 
-        {data.error ? (
-          <ErrorBox error={data.error} onRetry={() => data.reload()} />
-        ) : data.loading && !data.data ? (
-          <Spinner />
-        ) : !shown.length ? (
-          <Empty icon={<Building2 size={28} />} title={companies.length ? "No company matches" : "No companies yet"}>
-            {companies.length ? "Try another search." : "Add your first company with Add company. You create its Super Admin at the same time."}
+        {list.error ? (
+          <ErrorBox error={list.error} onRetry={() => list.reload()} />
+        ) : !list.data ? (
+          <TableSkeleton head={["Company", "Super Admins", "Staff", "Leads", "Modules", "Added", "Status"]} />
+        ) : !list.data.items.length ? (
+          <Empty
+            icon={<Building2 size={28} />}
+            title={filtered ? "No company matches" : "No companies yet"}
+            action={!filtered && <Button variant="primary" icon={<Plus size={16} />} onClick={() => setCreating(true)}>Add company</Button>}
+          >
+            {filtered ? "Try another search or status." : "Add your first company. You create its Super Admin at the same time."}
           </Empty>
         ) : (
-          <div className="table-wrap">
-            <table className="table">
+          <>
+          <div className={`table-wrap${list.loading ? " is-reloading" : ""}`}>
+            <table className="table table-cards">
               <thead>
                 <tr>
                   <th>Company</th>
@@ -281,12 +270,14 @@ export default function Companies() {
                 </tr>
               </thead>
               <tbody>
-                {shown.map((c) => (
+                {list.data.items.map((c) => (
                   // Clicking a company opens its details: modules, Super Admins, totals.
                   <tr key={c.id} className="clickable" onClick={() => setOpenId(c.id)}>
                     <td>
                       <div className="inline-gap">
-                        {c.logo && <img className="company-cell-logo" src={c.logo} alt="" />}
+                        <Photo className="company-cell-logo" src={c.logo} alt="" size={32}>
+                          <Building2 size={17} className="muted" />
+                        </Photo>
                         <div>
                           <div className="cell-title inline-gap">
                             {c.name} <IndustryBadge industry={c.industry} />
@@ -295,16 +286,16 @@ export default function Companies() {
                         </div>
                       </div>
                     </td>
-                    <td className="num">{c.counts.superAdmins}</td>
-                    <td className="num" title={`${c.counts.activeStaff} active`}>
+                    <td data-label="Super Admins" className="num">{c.counts.superAdmins}</td>
+                    <td data-label="Staff" className="num" title={`${c.counts.activeStaff} active`}>
                       {c.counts.staff}
                     </td>
-                    <td className="num">{c.counts.leads}</td>
-                    <td>
+                    <td data-label="Leads" className="num">{c.counts.leads}</td>
+                    <td data-label="Modules">
                       <ModulesBadge modules={c.modules ?? keysFor(c.industry)} industry={c.industry} />
                     </td>
-                    <td className="nowrap">{fmtDate(c.createdAt)}</td>
-                    <td>
+                    <td data-label="Added" className="nowrap">{fmtDate(c.createdAt)}</td>
+                    <td data-label="Status">
                       <CompanyStatus status={c.status} />
                     </td>
                     <td className="actions-col" onClick={(e) => e.stopPropagation()}>
@@ -329,6 +320,8 @@ export default function Companies() {
               </tbody>
             </table>
           </div>
+          <Pagination page={page} limit={PAGE_SIZE} total={list.data.total} onPage={setPage} />
+          </>
         )}
       </div>
 
@@ -337,7 +330,9 @@ export default function Companies() {
           onClose={() => setCreating(false)}
           onCreated={(company, admin, password) => {
             setCreating(false);
-            replace(company);
+            // The newest company is the first one of the first page.
+            setPage(1);
+            refresh();
             if (password === null) {
               toast(`${company.name} created. ${admin.name} can now switch to it from their dashboard with their usual sign-in.`);
               return;
@@ -358,7 +353,7 @@ export default function Companies() {
         <CompanyDrawer
           id={openId}
           onClose={() => setOpenId(null)}
-          onChanged={replace}
+          onChanged={refresh}
           onCredentials={setCredentials}
         />
       )}
@@ -665,7 +660,8 @@ function CompanyDrawer({
 }: {
   id: string;
   onClose: () => void;
-  onChanged: (company: Company) => void;
+  /** Something the list shows has changed. */
+  onChanged: () => void;
   onCredentials: (c: Credentials) => void;
 }) {
   const { toast, confirm } = useFeedback();
@@ -707,7 +703,7 @@ function CompanyDrawer({
         notes: form.notes?.trim(),
       });
       setDetail(saved);
-      onChanged(saved);
+      onChanged();
       setForm(null);
       toast("Company saved");
     } catch (err) {
@@ -738,9 +734,8 @@ function CompanyDrawer({
       return;
     setModuleBusy(key);
     try {
-      const saved = await platformApi.updateCompany(company.id, { modules: next });
-      setDetail(saved);
-      onChanged(saved);
+      await data.optimistic((d) => ({ ...d, modules: next }), () => platformApi.updateCompany(company.id, { modules: next }), (d, saved) => ({ ...d, ...saved }));
+      onChanged();
       toast(on ? `${[label, ...alsoOn].join(", ")} switched on for ${company.name}` : `${[label, ...alsoOff].join(", ")} switched off for ${company.name}`);
     } catch (err) {
       toast(errorText(err), "error");
@@ -758,7 +753,7 @@ function CompanyDrawer({
     try {
       const saved = await platformApi.updateCompany(company.id, { slug });
       setDetail(saved);
-      onChanged(saved);
+      onChanged();
       toast("Web address saved");
       return true;
     } catch (err) {
@@ -776,7 +771,7 @@ function CompanyDrawer({
     try {
       const saved = await platformApi.updateCompany(company.id, { customDomain });
       setDetail(saved);
-      onChanged(saved);
+      onChanged();
       toast(customDomain ? "Domain saved" : "Domain removed");
       return true;
     } catch (err) {
@@ -794,7 +789,7 @@ function CompanyDrawer({
     try {
       const saved = await platformApi.updateCompany(company.id, { logo });
       setDetail(saved);
-      onChanged(saved);
+      onChanged();
       toast(logo ? "Logo saved" : "Logo removed");
     } catch (err) {
       toast(errorText(err), "error");
@@ -817,8 +812,9 @@ function CompanyDrawer({
       return;
     setBusy(a.id);
     try {
-      const saved = await platformApi.updateAdmin(a.id, { status: suspend ? "suspended" : "active" });
-      data.setData((cur) => ({ ...(cur as CompanyDetail), admins: (cur?.admins ?? []).map((x) => (x.id === saved.id ? saved : x)) }));
+      const status = suspend ? "suspended" : "active";
+      const withAdmin = (d: CompanyDetail, next: CompanyAdmin) => ({ ...d, admins: d.admins.map((x) => (x.id === next.id ? next : x)) });
+      await data.optimistic((d) => withAdmin(d, { ...a, status }), () => platformApi.updateAdmin(a.id, { status }), withAdmin);
       toast(suspend ? `${a.name} suspended` : `${a.name} is active again`);
     } catch (err) {
       toast(errorText(err), "error");
@@ -842,9 +838,8 @@ function CompanyDrawer({
     setBusy(a.id);
     try {
       await platformApi.unlinkAdmin(company.id, a.id);
-      const admins = company.admins.filter((x) => x.id !== a.id);
-      setDetail(company, admins);
-      onChanged({ ...company, counts: { ...company.counts, superAdmins: admins.length } });
+      setDetail(company, company.admins.filter((x) => x.id !== a.id));
+      onChanged();
       toast(`${a.name} no longer runs ${company.name}`);
     } catch (err) {
       toast(errorText(err), "error");
@@ -862,7 +857,14 @@ function CompanyDrawer({
       {data.error ? (
         <ErrorBox error={data.error} onRetry={() => data.reload()} />
       ) : !company ? (
-        <Spinner />
+        <>
+          <section className="card">
+            <TextSkeleton lines={4} />
+          </section>
+          <section className="card">
+            <DetailsSkeleton rows={7} />
+          </section>
+        </>
       ) : (
         <>
           <section className="card">
@@ -1049,9 +1051,8 @@ function CompanyDrawer({
           onClose={() => setAdding(false)}
           onAdded={(admin, password) => {
             setAdding(false);
-            const admins = [...company.admins, admin];
-            setDetail(company, admins);
-            onChanged({ ...company, counts: { ...company.counts, superAdmins: admins.length } });
+            setDetail(company, [...company.admins, admin]);
+            onChanged();
             if (password === null) {
               toast(`${admin.name} can now switch to ${company.name} from their dashboard.`);
               return;

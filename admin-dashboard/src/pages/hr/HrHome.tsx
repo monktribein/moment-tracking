@@ -8,7 +8,8 @@ import { Donut, ECO_COLORS, TrendChart } from "../../eco/charts";
 import { ReasonModal, StatusBadge, useAction } from "../../eco/ui";
 import { useViewer } from "../../eco/viewer";
 import { Kpi, Panel, QuickTile } from "../../eco/widgets";
-import { Button, ErrorBox, Spinner, useFeedback } from "../../components/ui";
+import { DashboardSkeleton } from "../../components/Skeleton";
+import { Button, ErrorBox, useFeedback } from "../../components/ui";
 import { useAsync } from "../../hooks";
 import { LeaveMessageModal } from "./Hr";
 
@@ -24,14 +25,21 @@ export function HrHome() {
   const d = useAsync(() => eco.dashboard("hr"), []);
   const x = d.data;
   if (d.error) return <ErrorBox error={d.error} onRetry={() => d.reload()} />;
-  if (!x) return <Spinner />;
+  if (!x) return <DashboardSkeleton cards={6} grid="kpi-grid" panels={6} />;
   const trend: Row[] = x.trend ?? [];
   const notIn = Math.max(0, x.activeEmployees - x.presentToday - x.onLeaveToday);
   const expenses: Row[] = x.expensesByCategory ?? [];
 
   const approveLeave = async (l: Row) => {
     if (await confirm({ title: "Approve leave?", message: `${l.employeeName} · ${inDate(l.fromDate)} to ${inDate(l.toDate)} · ${words(l.leaveType)}`, confirmLabel: "Approve" }))
-      if (await run(() => eco.leaveAction(l.id, "approve"), "Leave approved")) d.reload(true);
+      await run(
+        () =>
+          d.optimistic(
+            (now) => ({ ...now, pendingLeaves: Math.max(0, now.pendingLeaves - 1), recentLeaves: now.recentLeaves.map((r: Row) => (r.id === l.id ? { ...r, status: "approved" } : r)) }),
+            () => eco.leaveAction(l.id, "approve"),
+          ),
+        "Leave approved",
+      );
   };
 
   return (
@@ -77,15 +85,15 @@ export function HrHome() {
             <p className="muted">No leave requests yet.</p>
           ) : (
             <div className="table-wrap">
-              <table className="table">
+              <table className="table table-cards">
                 <thead><tr><th>Employee</th><th>Type</th><th>From – to</th><th>Status</th>{canApproveLeaves && <th></th>}</tr></thead>
                 <tbody>
                   {x.recentLeaves.map((l: Row) => (
                     <tr key={l.id}>
                       <td>{l.employeeName}</td>
-                      <td>{words(l.leaveType)}</td>
-                      <td>{l.fromDate === l.toDate ? inDate(l.fromDate) : `${inDate(l.fromDate)} – ${inDate(l.toDate)}`}</td>
-                      <td>
+                      <td data-label="Type">{words(l.leaveType)}</td>
+                      <td data-label="From – to">{l.fromDate === l.toDate ? inDate(l.fromDate) : `${inDate(l.fromDate)} – ${inDate(l.toDate)}`}</td>
+                      <td data-label="Status">
                         <StatusBadge status={l.status} />
                         {l.lastMessage && <div className="cell-sub">Message: {l.lastMessage}</div>}
                       </td>

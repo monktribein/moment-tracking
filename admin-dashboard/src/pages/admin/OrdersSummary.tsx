@@ -5,7 +5,8 @@ import { CategoryBars, Donut, ECO_COLORS, TrendChart, changePct } from "../../ec
 import { inDateTime, inr } from "../../eco/format";
 import { StatusBadge } from "../../eco/ui";
 import { Kpi, Panel, sumOf } from "../../eco/widgets";
-import { Button, ErrorBox, PageHeader, Spinner } from "../../components/ui";
+import { DashboardSkeleton } from "../../components/Skeleton";
+import { Button, ErrorBox, PageHeader } from "../../components/ui";
 import { useAsync } from "../../hooks";
 
 /** Orders & payments summary: 4 KPI cards, 3 charts, top distributors, and recent requests. */
@@ -15,7 +16,7 @@ export default function OrdersSummary() {
   const x = d.data;
 
   if (d.error) return <ErrorBox error={d.error} onRetry={() => d.reload()} />;
-  if (!x) return <Spinner />;
+  if (!x) return <DashboardSkeleton heading panelHeight={357} />;
 
   const trend: Row[] = x.trend ?? [];
   const s = (x.requestsByStatus ?? {}) as Record<string, number>;
@@ -141,7 +142,7 @@ export default function OrdersSummary() {
             <p className="muted">No requests yet.</p>
           ) : (
             <div className="table-wrap">
-              <table className="table">
+              <table className="table table-cards">
                 <thead>
                   <tr>
                     <th>Request</th>
@@ -158,10 +159,10 @@ export default function OrdersSummary() {
                         <div className="cell-title mono">{r.requestNo}</div>
                         <div className="cell-sub">{inDateTime(r.createdAt)}</div>
                       </td>
-                      <td>{r.distributorName}</td>
-                      <td className="num">{r.units}</td>
-                      <td><StatusBadge status={r.paymentStatus} /></td>
-                      <td><StatusBadge status={r.status} /></td>
+                      <td data-label="Distributor">{r.distributorName}</td>
+                      <td data-label="Units" className="num">{r.units}</td>
+                      <td data-label="Payment"><StatusBadge status={r.paymentStatus} /></td>
+                      <td data-label="Status"><StatusBadge status={r.status} /></td>
                     </tr>
                   ))}
                 </tbody>

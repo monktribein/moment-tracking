@@ -9,7 +9,8 @@ import { Kpi, Panel, QuickTile } from "../../../admin-dashboard/src/eco/widgets"
 import { useViewer } from "../../../admin-dashboard/src/eco/viewer";
 import { can, hasMod } from "../../../admin-dashboard/src/eco/access";
 import type { ModuleKey } from "../../../admin-dashboard/src/modules";
-import { ErrorBox, PageHeader, Spinner } from "../../../admin-dashboard/src/components/ui";
+import { DashboardSkeleton } from "../../../admin-dashboard/src/components/Skeleton";
+import { ErrorBox, PageHeader } from "../../../admin-dashboard/src/components/ui";
 import { useAsync } from "../../../admin-dashboard/src/hooks";
 import { DistanceBadge } from "./Visits";
 
@@ -22,7 +23,7 @@ export default function PharmaDashboard() {
   const x = dash.data;
 
   if (dash.error) return <ErrorBox error={dash.error} onRetry={() => dash.reload()} />;
-  if (!x) return <Spinner />;
+  if (!x) return <DashboardSkeleton heading cards={6} grid="kpi-grid" panels={2} panelHeight={392} />;
 
   const todayTotal = x.today.visits.doctor + x.today.visits.chemist + x.today.visits.stockist;
   const leaders: Row[] = x.leaders ?? [];

@@ -6,7 +6,8 @@ import { can } from "../../eco/access";
 import { inDate } from "../../eco/format";
 import { KV, StatusBadge, TempPasswordModal, useAction } from "../../eco/ui";
 import { useViewer } from "../../eco/viewer";
-import { Badge, Button, Empty, ErrorBox, Field, Modal, PageHeader, Spinner, Tabs, useFeedback } from "../../components/ui";
+import { RecordSkeleton, TableSkeleton } from "../../components/Skeleton";
+import { Badge, Button, Empty, ErrorBox, Field, Modal, PageHeader, Tabs, useFeedback } from "../../components/ui";
 import { useAsync } from "../../hooks";
 import { DistributorForm, useSalesExecutives } from "./Distributors";
 import { GenerateLeadModal } from "../sales/SalesLeads";
@@ -30,7 +31,7 @@ export default function DistributorDetail() {
   const { busy, run } = useAction();
 
   if (d.error) return <ErrorBox error={d.error} onRetry={() => d.reload()} />;
-  if (!d.data) return <Spinner />;
+  if (!d.data) return <RecordSkeleton heading single />;
   const x = d.data;
   const h = history.data;
 
@@ -100,7 +101,7 @@ export default function DistributorDetail() {
           ) : history.error ? (
             <ErrorBox error={history.error} />
           ) : !h ? (
-            <Spinner />
+            <TableSkeleton head={HISTORY_HEAD[tab]} rows={5} lines={1} />
           ) : (
             <HistoryTable tab={tab} rows={h[tab] ?? []} />
           )}
@@ -124,19 +125,23 @@ export default function DistributorDetail() {
   );
 }
 
+const HISTORY_HEAD = {
+  visits: ["Date", "Purpose", "Employee", "Priority", "Status"],
+  followups: ["Due", "Source", "Employee", "Notes", "Status"],
+};
+
 function HistoryTable({ tab, rows }: { tab: Exclude<Tab, "profile">; rows: Row[] }) {
   if (!rows.length) return <Empty title={`No ${tab === "followups" ? "follow-ups" : tab} yet`} />;
-  const head = tab === "visits" ? ["Date", "Purpose", "Employee", "Priority", "Status"] : ["Due", "Source", "Employee", "Notes", "Status"];
   return (
     <div className="table-wrap">
-      <table className="table">
-        <thead><tr>{head.map((x) => <th key={x}>{x}</th>)}</tr></thead>
+      <table className="table table-cards">
+        <thead><tr>{HISTORY_HEAD[tab].map((x) => <th key={x}>{x}</th>)}</tr></thead>
         <tbody>
           {rows.map((r) =>
             tab === "visits" ? (
-              <tr key={r.id}><td>{inDate(r.visitDate)}</td><td>{r.purpose || "—"}</td><td>{r.employeeName}</td><td><StatusBadge status={r.priority} /></td><td><StatusBadge status={r.status} /></td></tr>
+              <tr key={r.id}><td>{inDate(r.visitDate)}</td><td data-label="Purpose">{r.purpose || "—"}</td><td data-label="Employee">{r.employeeName}</td><td data-label="Priority"><StatusBadge status={r.priority} /></td><td data-label="Status"><StatusBadge status={r.status} /></td></tr>
             ) : (
-              <tr key={r.id}><td>{inDate(r.dueDate)}</td><td><StatusBadge status={r.source} /></td><td>{r.employeeName}</td><td>{r.notes || "—"}</td><td><StatusBadge status={r.status} /></td></tr>
+              <tr key={r.id}><td>{inDate(r.dueDate)}</td><td data-label="Source"><StatusBadge status={r.source} /></td><td data-label="Employee">{r.employeeName}</td><td data-label="Notes">{r.notes || "—"}</td><td data-label="Status"><StatusBadge status={r.status} /></td></tr>
             ),
           )}
         </tbody>

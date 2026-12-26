@@ -23,22 +23,37 @@ import type {
   TrackingDay,
 } from "./types";
 import type { Industry, ModuleKey } from "./modules";
+import { uuid } from "./eco/format";
 
-/** The backend API base URL, e.g. http://localhost:5100/api (set VITE_API_URL to change it). */
+/** The backend API base URL, e.g. http://localhost:5100/api (set VITE_API_URL to change it). "/api" is this same address. */
 export const API_URL = String(import.meta.env.VITE_API_URL || "http://localhost:5100/api").replace(/\/+$/, "");
+const API_BASE = new URL(API_URL, window.location.origin).href.replace(/\/+$/, "");
+
+/**
+ * With the API on the dashboard's own address (VITE_API_URL=/api) the session is kept in a cookie that no
+ * script on the page can read. On another address the browser would not send such a cookie, so the token is
+ * kept in this browser's storage.
+ */
+const COOKIE_SESSION = new URL(API_BASE).origin === window.location.origin;
 
 /** admin: console (platform owner, Super Admin). staff: lead executives. eco: Eco Sor users (/api/v1). */
 export type SessionKind = "admin" | "staff" | "eco";
 interface StoredSession {
   kind: SessionKind;
+  /** Empty when the session is in the cookie. */
   token: string;
+  /** Tells one sign-in from another. */
+  id: string;
 }
 
 const SESSION_KEY = "mt-dashboard-session";
+/** Set while a sign-out has not reached the server yet. */
+const SIGN_OUT_KEY = "mt-sign-out-pending";
 
 export class ApiError extends Error {
   constructor(
     message: string,
+    /** The HTTP status, or 0 when no answer came. */
     readonly status: number,
     /** The API's error code, e.g. "MODULE_DISABLED". */
     readonly code?: string,
@@ -50,28 +65,61 @@ export class ApiError extends Error {
 /** The 403 code for a module the platform owner switched off for the company. */
 export const MODULE_DISABLED = "MODULE_DISABLED";
 
-let session: StoredSession | null = (() => {
+function readSession(raw: string | null): StoredSession | null {
   try {
-    const raw = localStorage.getItem(SESSION_KEY);
-    const parsed = raw ? (JSON.parse(raw) as StoredSession) : null;
-    return parsed?.token && (parsed.kind === "admin" || parsed.kind === "staff" || parsed.kind === "eco") ? parsed : null;
+    const parsed = raw ? (JSON.parse(raw) as Partial<StoredSession>) : null;
+    if (!parsed || !(parsed.token || COOKIE_SESSION) || !["admin", "staff", "eco"].includes(String(parsed.kind))) return null;
+    return { kind: parsed.kind as SessionKind, token: parsed.token ?? "", id: parsed.id ?? "" };
   } catch {
     return null;
   }
-})();
+}
+
+let session: StoredSession | null = readSession(localStorage.getItem(SESSION_KEY));
+// Signed in before sessions had an id.
+if (session && !session.id) setSession(session);
 
 let onSessionEnded: ((reason?: string) => void) | null = null;
 
 export const getSession = (): StoredSession | null => session;
 
-export function setSession(next: StoredSession | null): void {
-  session = next;
-  if (next) localStorage.setItem(SESSION_KEY, JSON.stringify(next));
+/** Remembers a sign-in (no `token` when the server put it in the cookie), or forgets it. */
+export function setSession(next: { kind: SessionKind; token?: string } | null): void {
+  session = next && { kind: next.kind, token: next.token ?? "", id: uuid() };
+  if (session) localStorage.setItem(SESSION_KEY, JSON.stringify(session));
   else localStorage.removeItem(SESSION_KEY);
 }
 
+let cookieRemoved: Promise<unknown> = Promise.resolve();
+
+/** Signs out in this browser. `first` is a last call that still needs the session, such as telling the server. */
+export function endSession(first: Promise<unknown> = Promise.resolve()): void {
+  setSession(null);
+  if (!COOKIE_SESSION) return;
+  localStorage.setItem(SIGN_OUT_KEY, "1");
+  cookieRemoved = first
+    .catch(() => undefined)
+    .then(() => attempt(address("/session/end"), { method: "POST" }, null))
+    .then(() => localStorage.removeItem(SIGN_OUT_KEY))
+    .catch(() => undefined);
+}
+// A sign-out that could not reach the server is finished the next time the dashboard opens.
+if (COOKIE_SESSION && !session && localStorage.getItem(SIGN_OUT_KEY)) endSession();
+
 /**
- * Called when the API rejects the stored token (expired, password changed, account suspended, or
+ * Called when someone signed in or out, or switched company, in another tab. With the session in a cookie all
+ * tabs share it, so this tab must not go on showing the previous person's or company's pages.
+ */
+export function onSessionChangedElsewhere(handler: () => void): () => void {
+  const listen = (event: StorageEvent) => {
+    if (COOKIE_SESSION && event.key === SESSION_KEY && readSession(event.newValue)?.id !== session?.id) handler();
+  };
+  window.addEventListener("storage", listen);
+  return () => window.removeEventListener("storage", listen);
+}
+
+/**
+ * Called when the API rejects the stored session (expired, password changed, account suspended, or
  * the company's module for this kind of account switched off), with the server's reason.
  */
 export function onUnauthorized(handler: ((reason?: string) => void) | null): void {
@@ -107,6 +155,8 @@ export interface PageMeta {
   pages: number;
 }
 
+type Payload<T = unknown> = { success?: boolean; data?: T; message?: string | string[]; code?: string } & Record<string, unknown>;
+
 async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
   return (await send<T>(path, options)).data as T;
 }
@@ -121,76 +171,151 @@ export async function requestPage<T>(path: string, options: RequestOptions = {})
 /** Any API call (data only). */
 export const apiRequest = request;
 
-async function send<T>(path: string, options: RequestOptions = {}): Promise<{ success?: boolean; data?: T; message?: string | string[] } & Record<string, unknown>> {
-  const { method = "GET", body, form, query, auth = true } = options;
-  const url = new URL(API_URL + path);
-  for (const [key, value] of Object.entries(query ?? {}))
-    if (value !== undefined && value !== null && value !== "") url.searchParams.set(key, String(value));
-
-  const headers: Record<string, string> = { Accept: "application/json" };
-  if (body !== undefined && !form) headers["Content-Type"] = "application/json";
-  Object.assign(headers, options.headers ?? {});
-  const sent = auth ? session : null;
-  if (sent) headers.Authorization = `Bearer ${sent.token}`;
-
-  let response: Response;
-  try {
-    response = await fetch(url, {
-      method,
-      headers,
-      body: form ?? (body === undefined ? undefined : JSON.stringify(body)),
-      cache: "no-store",
-    });
-  } catch {
-    throw new ApiError(`Cannot reach the server (${API_URL}). Check that the backend is running.`, 0);
-  }
-
-  let payload: ({ success?: boolean; data?: T; message?: string | string[] } & Record<string, unknown>) | null = null;
-  try {
-    payload = await response.json();
-  } catch {
-    /* empty or non-JSON body */
-  }
-
-  if (response.status === 401 && sent) {
-    const reason = typeof payload?.message === "string" && payload.message.trim() ? payload.message : undefined;
-    // Only end the session that made this call (a newer sign-in may have replaced it).
-    if (session?.token === sent.token) {
-      setSession(null);
-      onSessionEnded?.(reason);
-    }
-    throw new ApiError(reason ?? "Your session has ended. Please sign in again.", 401, typeof payload?.code === "string" ? payload.code : undefined);
-  }
-  if (!response.ok || payload?.success === false) {
-    const raw = payload?.message;
-    const message = Array.isArray(raw) ? raw.join(". ") : raw;
-    const code = typeof payload?.code === "string" ? payload.code : undefined;
-    if (response.status === 403 && code === MODULE_DISABLED && sent && session?.token === sent.token) onModuleSwitchedOff?.();
-    throw new ApiError(message || `Request failed (${response.status})`, response.status, code);
-  }
-  return payload ?? {};
+function address(path: string, query: Query = {}): URL {
+  const url = new URL(API_BASE + path);
+  for (const [key, value] of Object.entries(query)) if (value !== undefined && value !== null && value !== "") url.searchParams.set(key, String(value));
+  return url;
 }
 
-/** Downloads a file (e.g. a CSV report) with the signed-in token and saves it. */
-export async function apiDownload(path: string, query: Query, filename: string): Promise<void> {
-  const url = new URL(API_URL + path);
-  for (const [key, value] of Object.entries(query)) if (value !== undefined && value !== null && value !== "") url.searchParams.set(key, String(value));
-  const response = await fetch(url, { headers: session ? { Authorization: `Bearer ${session.token}` } : {}, cache: "no-store" });
-  if (response.status === 401) {
-    setSession(null);
-    onSessionEnded?.();
-    throw new ApiError("Your session has ended. Please sign in again.", 401);
+async function send<T>(path: string, options: RequestOptions = {}): Promise<Payload<T>> {
+  const { method = "GET", auth = true } = options;
+  const url = address(path, options.query);
+  const caller = auth ? session : null;
+  if (method === "GET") return read(url, options, caller) as Promise<Payload<T>>;
+  // Signing in waits for a sign-out that is still removing the old cookie.
+  if (!caller) await cookieRemoved;
+  return (caller ? save(url, options, caller) : attempt(url, options, null)) as Promise<Payload<T>>;
+}
+
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** A read. Tried once more when the connection dropped or the server was just restarting. */
+async function read(url: URL, options: RequestOptions, caller: StoredSession | null): Promise<Payload> {
+  try {
+    return await attempt(url, options, caller);
+  } catch (err) {
+    const passing = err instanceof ApiError && (err.code === "NETWORK" || err.status === 502 || err.status === 503);
+    if (!passing || !navigator.onLine) throw err;
+    await pause(600 + Math.random() * 600);
+    return attempt(url, options, caller);
   }
-  if (!response.ok) {
-    let message = `Download failed (${response.status})`;
-    try {
-      message = (await response.json()).message ?? message;
-    } catch {
-      /* not JSON */
+}
+
+// ── Saves happen once ──
+//
+// Every save carries a key, and the server does a save it has already done under that key only once. So a
+// second click while the first is on its way shares its answer, and pressing the button again after the
+// answer was lost (a weak connection, a restart) repeats the same key instead of saving a second copy.
+
+/** The save on its way for each address. */
+const sending = new Map<string, { what: string; answer: Promise<Payload> }>();
+/** Saves whose answer never came, by what they save. */
+const unanswered = new Map<string, { key: string; at: number }>();
+const REMEMBER_MS = 30 * 60_000;
+
+/** What a save holds, as text: the same text is the same save. */
+const contentOf = (options: RequestOptions): string =>
+  options.form
+    ? [...options.form.entries()].map(([name, value]) => `${name}=${typeof value === "string" ? value : `${value.name}|${value.size}|${value.lastModified}`}`).join("&")
+    : JSON.stringify(options.body ?? null);
+
+/** No answer, or the server broke off: the save may have been done or not. */
+const unsure = (err: unknown) => err instanceof ApiError && (err.status === 0 || err.status >= 500 || err.code === "SAVE_IN_PROGRESS");
+
+function save(url: URL, options: RequestOptions, caller: StoredSession): Promise<Payload> {
+  const place = `${caller.id} ${options.method} ${url.pathname}${url.search}`;
+  const what = `${place} ${contentOf(options)}`;
+  const running = sending.get(place);
+  if (running?.what === what) return running.answer;
+
+  const before = unanswered.get(what);
+  const key = before && Date.now() - before.at < REMEMBER_MS ? before.key : uuid();
+  const answer = attempt(url, { ...options, headers: { "Idempotency-Key": key, ...options.headers } }, caller)
+    .then(
+      (payload) => (unanswered.delete(what), payload),
+      (err: unknown) => {
+        if (unsure(err)) unanswered.set(what, { key, at: Date.now() });
+        else unanswered.delete(what);
+        throw err;
+      },
+    )
+    .finally(() => sending.get(place)?.answer === answer && sending.delete(place));
+  sending.set(place, { what, answer });
+  return answer;
+}
+
+// ── One HTTP call ──
+
+/** The server gives up after 45 seconds (files: up to 4 minutes) and says so; these limits end a dead connection. */
+const WAIT_MS = 60_000;
+const WAIT_FOR_FILES_MS = 5 * 60_000;
+
+/** Sends one request and hands its answer to `use`, all within the time limit. */
+async function call<R>(url: URL, options: RequestOptions, caller: StoredSession | null, waitMs: number, use: (response: Response) => Promise<R>): Promise<R> {
+  const { method = "GET", body, form } = options;
+  const headers: Record<string, string> = { Accept: "application/json" };
+  if (body !== undefined && !form) headers["Content-Type"] = "application/json";
+  if (COOKIE_SESSION) headers["X-Session"] = "cookie";
+  if (caller?.token) headers.Authorization = `Bearer ${caller.token}`;
+  Object.assign(headers, options.headers);
+
+  const limit = new AbortController();
+  let late = false;
+  const timer = setTimeout(() => ((late = true), limit.abort()), waitMs);
+  try {
+    const response = await fetch(url, { method, headers, body: form ?? (body === undefined ? undefined : JSON.stringify(body)), cache: "no-store", signal: limit.signal });
+    return await use(response);
+  } catch (err) {
+    if (err instanceof ApiError) throw err;
+    const again = method === "GET" ? "Try again." : "Try again: if it was saved already, it is not saved twice.";
+    if (late) throw new ApiError(`The server took too long to answer. ${again}`, 0, "TIMEOUT");
+    if (!navigator.onLine) throw new ApiError("You are offline. Check your internet connection and try again.", 0, "NETWORK");
+    throw new ApiError(import.meta.env.DEV ? `Cannot reach the server (${API_URL}). Check that the backend is running.` : `Cannot reach the server. Check your internet connection. ${again}`, 0, "NETWORK");
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Turns a refusal into an ApiError with the server's own words, and ends a session the server no longer accepts. */
+function refuse(response: Response, payload: Payload | null, caller: StoredSession | null): never {
+  const text = Array.isArray(payload?.message) ? payload.message.join(". ") : payload?.message?.trim();
+  const code = typeof payload?.code === "string" ? payload.code : undefined;
+  // Only for the session that made this call (a newer sign-in may have replaced it).
+  const current = Boolean(caller && session?.id === caller.id);
+  if (response.status === 401 && caller) {
+    if (current) {
+      endSession();
+      // "Unauthorized" alone tells nobody what to do: the sign-in page then has words of its own.
+      onSessionEnded?.(text && !/^unauthorized$/i.test(text) ? text : undefined);
     }
-    throw new ApiError(message, response.status);
+    throw new ApiError(text || "Your session has ended. Please sign in again.", 401, code);
   }
-  const blob = await response.blob();
+  if (response.status === 403 && code === MODULE_DISABLED && current) onModuleSwitchedOff?.();
+  // The first part of the request's id finds a server fault in the logs.
+  const reference = response.status >= 500 ? response.headers.get("X-Request-Id")?.slice(0, 8) : undefined;
+  throw new ApiError((text || `Request failed (${response.status})`) + (reference ? ` (reference ${reference})` : ""), response.status, code);
+}
+
+const attempt = (url: URL, options: RequestOptions, caller: StoredSession | null): Promise<Payload> =>
+  call(url, options, caller, options.form ? WAIT_FOR_FILES_MS : WAIT_MS, async (response) => {
+    const text = await response.text();
+    let payload: Payload | null = null;
+    try {
+      payload = text ? (JSON.parse(text) as Payload) : null;
+    } catch {
+      /* not JSON, e.g. a page of the host while the server restarts */
+    }
+    if (!response.ok || payload?.success === false) refuse(response, payload, caller);
+    return payload ?? {};
+  });
+
+/** Downloads a file (e.g. a CSV report) with the signed-in session and saves it. */
+export async function apiDownload(path: string, query: Query, filename: string): Promise<void> {
+  const caller = session;
+  const blob = await call(address(path, query), {}, caller, WAIT_FOR_FILES_MS, async (response) => {
+    if (!response.ok) refuse(response, (await response.json().catch(() => null)) as Payload | null, caller);
+    return response.blob();
+  });
   const link = document.createElement("a");
   link.href = URL.createObjectURL(blob);
   link.download = filename;
@@ -202,15 +327,13 @@ export async function apiDownload(path: string, query: Query, filename: string):
 
 const enc = encodeURIComponent;
 
-/** Loads every page of a paged list (100 per request). */
+/** Loads every page of a paged list (100 per request): the first tells how many there are, the rest load side by side. */
 async function everyPage<T>(load: (page: number) => Promise<Paged<T>>): Promise<T[]> {
-  const all: T[] = [];
-  for (let page = 1; page <= 100; page += 1) {
-    const data = await load(page);
-    all.push(...(data?.items ?? []));
-    if (!data?.items?.length || all.length >= Number(data.total ?? 0)) break;
-  }
-  return all;
+  const first = await load(1);
+  const items = first?.items ?? [];
+  const pages = items.length ? Math.min(100, Math.ceil(Number(first.total ?? 0) / items.length)) : 1;
+  const rest = await mapLimit(Array.from({ length: Math.max(0, pages - 1) }, (_, i) => i + 2), 4, load);
+  return items.concat(...rest.map((page) => page?.items ?? []));
 }
 
 export type LeadQuery = {
@@ -252,18 +375,8 @@ export const adminApi = {
 
   leadStats: () => request<LeadStats>(`${A}/leads/stats`),
   leads: (query: LeadQuery) => request<Paged<Lead>>(`${A}/leads`, { query }),
-  /** Every lead created since `since`. The list is newest first, so paging stops at the first older one. */
-  leadsSince: async (since: Date): Promise<Lead[]> => {
-    const all: Lead[] = [];
-    for (let page = 1; page <= 50; page += 1) {
-      const data = await request<Paged<Lead>>(`${A}/leads`, { query: { page, limit: 100 } });
-      const items = data?.items ?? [];
-      all.push(...items);
-      const oldest = items[items.length - 1];
-      if (!oldest || new Date(oldest.createdAt ?? oldest.capturedAt).getTime() < since.getTime() || all.length >= Number(data.total ?? 0)) break;
-    }
-    return all;
-  },
+  /** Leads added and kilometres travelled by the field team, per day, oldest first (today is the last one). */
+  trends: (days: number) => request<{ date: string; leads: number; km: number }[]>(`${A}/trends`, { query: { days } }),
   lead: (id: string) => request<Lead>(`${A}/leads/${enc(id)}`),
   createLead: (body: SaveLead) => request<Lead>(`${A}/leads`, { method: "POST", body }),
   updateLead: (id: string, body: SaveLead) => request<Lead>(`${A}/leads/${enc(id)}`, { method: "PUT", body }),
@@ -302,7 +415,7 @@ export const adminApi = {
       { query: { date } },
     ),
   /** Per-day totals for days with GPS points, newest first (at most 90 days). */
-  agentDays: (id: string, range: { startDate?: string; endDate?: string } = {}) =>
+  agentDays: (id: string, range: { startDate?: string; endDate?: string; routes?: "1" } = {}) =>
     request<TrackedDay[]>(`${A}/agents/${enc(id)}/tracking/history`, { query: range }),
   shiftRoute: (agentId: string, attendanceId: string) =>
     request<{ shift: ShiftRoute }>(`${A}/agents/${enc(agentId)}/shifts/${enc(attendanceId)}/route`),
@@ -337,8 +450,56 @@ export interface NewCompanyInput extends CompanyInput {
 }
 
 /** Platform owner routes (/api/platform): companies and their Super Admins. */
+/** Numbers over every company of the platform. */
+export interface PlatformTotals {
+  companies: number;
+  active: number;
+  staff: number;
+  leads: number;
+}
+
+/** How long some requests took: 95 of 100 were answered within `p95Ms`. */
+export interface Speed {
+  requests: number;
+  errors: number;
+  p50Ms: number | null;
+  p95Ms: number | null;
+  maxMs: number;
+}
+
+export interface SpeedReport {
+  hours: number;
+  overall: Speed;
+  stepMinutes: number;
+  timeline: { at: string; requests: number; p95Ms: number | null }[];
+  routes: (Speed & { method: string; route: string })[];
+  targetP95Ms: number;
+  jobs: { waiting: number; running: number; failed: number };
+  services: { name: string; state: "closed" | "open" | "half_open"; failures: number; opened: number }[];
+  cache: { enabled: boolean; shared: boolean; redisConfigured: boolean };
+}
+
 export const platformApi = {
-  companies: () => request<Company[]>("/platform/companies"),
+  /** How fast the server answered in the last hours. */
+  speed: (hours: number) => request<SpeedReport>("/platform/performance", { query: { hours } }),
+  /** One page of companies, with the totals of all of them. */
+  companies: async (query: { page: number; limit: number; search?: string; status?: string }): Promise<Paged<Company> & { totals: PlatformTotals }> => {
+    const { items, meta, totals } = await requestPage<Company>("/platform/companies", { query });
+    if (totals) return { items, total: meta.total, page: meta.page, limit: meta.limit, totals: totals as PlatformTotals };
+    // A server from before paging sends every company: search and page are done here.
+    const q = (query.search ?? "").toLowerCase();
+    const found = items.filter(
+      (c) => (!query.status || c.status === query.status) && (!q || [c.name, c.contactPerson, c.contactEmail, c.contactPhone].some((v) => String(v ?? "").toLowerCase().includes(q))),
+    );
+    const sum = (key: "staff" | "leads") => items.reduce((n, c) => n + c.counts[key], 0);
+    return {
+      items: found.slice((query.page - 1) * query.limit, query.page * query.limit),
+      total: found.length,
+      page: query.page,
+      limit: query.limit,
+      totals: { companies: items.length, active: items.filter((c) => c.status === "active").length, staff: sum("staff"), leads: sum("leads") },
+    };
+  },
   company: (id: string) => request<CompanyDetail>(`/platform/companies/${enc(id)}`),
   createCompany: (body: NewCompanyInput) =>
     request<{ company: Company; admin: CompanyAdmin; temporaryPassword?: string }>("/platform/companies", {

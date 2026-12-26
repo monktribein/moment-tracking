@@ -1,10 +1,9 @@
 import { useState } from "react";
-import { Search } from "lucide-react";
+import { ScrollText } from "lucide-react";
 import { eco, type Row } from "../../eco/api";
 import { inDateTime, words } from "../../eco/format";
 import { DataTable, usePaged } from "../../eco/ui";
-import { Button, Modal, PageHeader } from "../../components/ui";
-import { useDebounced } from "../../hooks";
+import { Button, Modal, PageHeader, SearchBox } from "../../components/ui";
 
 const ENTITIES = ["purchase_request", "purchase_payment", "distributor", "employee", "product", "complaint", "sales_visit", "followup", "call_log", "attendance", "expense", "leave", "payroll", "holiday", "role", "customer", "user"];
 
@@ -14,11 +13,9 @@ export default function AuditLogs() {
   const [action, setAction] = useState("");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
-  const [search, setSearch] = useState("");
+  const [term, setTerm] = useState("");
   const [open, setOpen] = useState<Row | null>(null);
-  const term = useDebounced(search.trim());
-  const act = useDebounced(action.trim());
-  const list = usePaged((page) => eco.auditLogs({ page, limit: 25, entity, action: act, from, to, search: term }), [entity, act, from, to, term]);
+  const list = usePaged((page) => eco.auditLogs({ page, limit: 25, entity, action, from, to, search: term }), [entity, action, from, to, term]);
 
   return (
     <>
@@ -26,22 +23,22 @@ export default function AuditLogs() {
       <div className="card">
         <div className="toolbar">
           <div className="filters">
-            <div className="search">
-              <Search size={16} />
-              <input placeholder="Search action, entity, reason…" value={search} onChange={(e) => (setSearch(e.target.value), list.setPage(1))} />
-            </div>
+            <SearchBox placeholder="Search action, entity, reason…" value={term} onSearch={(t) => (setTerm(t), list.setPage(1))} />
             <select value={entity} onChange={(e) => (setEntity(e.target.value), list.setPage(1))} aria-label="Record type">
               <option value="">All record types</option>
               {ENTITIES.map((x) => <option key={x} value={x}>{words(x)}</option>)}
             </select>
-            <input placeholder="Exact action, e.g. purchase.approve" value={action} onChange={(e) => (setAction(e.target.value), list.setPage(1))} aria-label="Action" />
+            <SearchBox placeholder="Exact action, e.g. purchase.approve" value={action} onSearch={(t) => (setAction(t), list.setPage(1))} />
             <input type="date" aria-label="From" value={from} onChange={(e) => (setFrom(e.target.value), list.setPage(1))} />
             <input type="date" aria-label="To" value={to} onChange={(e) => (setTo(e.target.value), list.setPage(1))} />
           </div>
         </div>
         <DataTable
           state={list}
-          empty="No audit entries"
+          empty="No audit entries yet"
+          emptyHint="Every change your team makes is written down here."
+          emptyIcon={<ScrollText size={28} />}
+          filtered={Boolean(term || entity || action || from || to)}
           onRow={setOpen}
           columns={[
             { key: "at", label: "When", render: (r) => inDateTime(r.at) },

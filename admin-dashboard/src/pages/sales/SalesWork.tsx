@@ -7,8 +7,9 @@ import { inDate, inDateTime, todayIn, words } from "../../eco/format";
 import { DataTable, StatusBadge, useAction, usePaged } from "../../eco/ui";
 import { useViewer } from "../../eco/viewer";
 import { Kpi, Panel } from "../../eco/widgets";
-import { Button, ErrorBox, Field, Modal, PageHeader, Spinner, Tabs, useFeedback } from "../../components/ui";
-import { useAsync } from "../../hooks";
+import { DashboardSkeleton } from "../../components/Skeleton";
+import { Button, ErrorBox, Field, Modal, PageHeader, Tabs, useFeedback } from "../../components/ui";
+import { changeRow, useAsync } from "../../hooks";
 
 // ── Dashboards ─────────────────────────────────────────────────────────────────
 
@@ -66,7 +67,7 @@ export function TeamPage() {
       {d.error ? (
         <ErrorBox error={d.error} onRetry={() => d.reload()} />
       ) : !x ? (
-        <Spinner />
+        <DashboardSkeleton panelHeight={331} />
       ) : (
         <>
           <div className="kpi-grid kpi-grid-4">
@@ -140,7 +141,8 @@ export function Followups() {
   );
   const act = async (r: Row, action: "complete" | "cancel") => {
     if (action === "cancel" && !(await confirm({ title: "Cancel this follow-up?", message: r.distributorName, confirmLabel: "Cancel follow-up", danger: true }))) return;
-    if (await run(() => eco.followupAction(r.id, action), action === "complete" ? "Follow-up done" : "Follow-up cancelled")) list.reload(true);
+    // It leaves the list at once, and comes back if the server refuses.
+    await run(() => list.optimistic(changeRow(r.id, null), () => eco.followupAction(r.id, action)), action === "complete" ? "Follow-up done" : "Follow-up cancelled");
   };
   return (
     <>
@@ -155,7 +157,9 @@ export function Followups() {
         </div>
         <DataTable
           state={list}
-          empty={tab === "due" ? "Nothing due. Well done." : "No follow-ups"}
+          empty={tab === "due" ? "Nothing due. Well done." : tab === "pending" ? "No follow-ups waiting" : `No ${tab} follow-ups`}
+          emptyIcon={<CalendarCheck size={28} />}
+          emptyAction={tab === "pending" && <Button icon={<Plus size={16} />} onClick={() => setCreating(true)}>New follow-up</Button>}
           columns={[
             { key: "dueDate", label: "Due", render: (r) => <span className={r.status === "pending" && r.dueDate < todayIn() ? "danger-text" : ""}>{inDate(r.dueDate)}</span> },
             { key: "distributorName", label: "Distributor" },
@@ -223,7 +227,8 @@ export function FollowupModal({ distributor, onClose, onSaved }: { distributor?:
   const visits = useAsync(() => (distributorId ? eco.visits({ distributorId, limit: 5 }) : Promise.resolve(null)), [distributorId]);
   const [linkId, setLinkId] = useState("");
   const { busy, run } = useAction();
-  const options = (source === "call" ? calls.data?.items : visits.data?.items) ?? [];
+  const links = source === "call" ? calls : visits;
+  const options = links.data?.items ?? [];
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -255,7 +260,7 @@ export function FollowupModal({ distributor, onClose, onSaved }: { distributor?:
               </select>
             )}
           </Field>
-          <Field label={source === "call" ? "Call" : "Visit"} required hint={distributorId && !options.length ? `No ${source} with this distributor yet. Log one first.` : undefined}>
+          <Field label={source === "call" ? "Call" : "Visit"} required hint={distributorId && !links.loading && !options.length ? `No ${source} with this distributor yet. Log one first.` : undefined}>
             {(id) => (
               <select id={id} value={linkId} onChange={(e) => setLinkId(e.target.value)} disabled={!options.length}>
                 {options.map((o) => <option key={o.id} value={o.id}>{source === "call" ? `${inDateTime(o.calledAt)} · ${o.outcome ?? words(o.direction)}` : `${inDate(o.visitDate)} · ${words(o.status)}`}</option>)}
@@ -295,7 +300,10 @@ export function CallLogs() {
         </div>
         <DataTable
           state={list}
-          empty="No calls logged"
+          filtered={Boolean(direction || from || to)}
+          empty="No calls logged yet"
+          emptyIcon={<PhoneCall size={28} />}
+          emptyAction={<Button icon={<PhoneCall size={16} />} onClick={() => setCreating(true)}>Log a call</Button>}
           columns={[
             { key: "calledAt", label: "When", render: (r) => inDateTime(r.calledAt) },
             { key: "distributorName", label: "Distributor" },

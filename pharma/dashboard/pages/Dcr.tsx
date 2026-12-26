@@ -1,14 +1,15 @@
 import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { Check, ClipboardCheck, Plus, Search, X } from "lucide-react";
+import { Check, ClipboardCheck, Plus, X } from "lucide-react";
 import type { Row } from "../../../admin-dashboard/src/eco/api";
 import { inDate, inDateTime, todayIn, words } from "../../../admin-dashboard/src/eco/format";
 import { pharma, WORK_TYPES, type PartyType } from "../pharmaApi";
 import { DataTable, KV, ReasonModal, StatusBadge, useAction, usePaged } from "../../../admin-dashboard/src/eco/ui";
 import { useViewer } from "../../../admin-dashboard/src/eco/viewer";
 import { can } from "../../../admin-dashboard/src/eco/access";
-import { Badge, Button, Drawer, Empty, ErrorBox, Field, PageHeader, Spinner, Tabs } from "../../../admin-dashboard/src/components/ui";
-import { useAsync, useDebounced } from "../../../admin-dashboard/src/hooks";
+import { ListSkeleton, TableSkeleton, TextSkeleton } from "../../../admin-dashboard/src/components/Skeleton";
+import { Badge, Button, Drawer, Empty, ErrorBox, Field, PageHeader, SearchBox, Tabs } from "../../../admin-dashboard/src/components/ui";
+import { changeRow, useAsync } from "../../../admin-dashboard/src/hooks";
 import { DistanceBadge, RecordVisit } from "./Visits";
 
 const addDays = (day: string, n: number) => {
@@ -53,7 +54,8 @@ function MyDay() {
   const [date, setDate] = useState(today);
   const [recording, setRecording] = useState(false);
   const day = useAsync(() => pharma.dcrDay({ date }), [date]);
-  const d = day.data;
+  // After changing the date, the data on hand still belongs to the day before.
+  const d = day.data?.date === date ? day.data : undefined;
   const [workType, setWorkType] = useState("field");
   const [area, setArea] = useState("");
   const [remarks, setRemarks] = useState("");
@@ -83,7 +85,7 @@ function MyDay() {
         {day.error ? (
           <ErrorBox error={day.error} onRetry={() => day.reload()} />
         ) : !d ? (
-          <Spinner />
+          <TableSkeleton head={["Time", "Visited", "Joint working", "GPS"]} rows={4} lines={1} />
         ) : (
           <>
             <div className="kpi-row">
@@ -97,7 +99,7 @@ function MyDay() {
               </Empty>
             ) : (
               <div className="table-wrap">
-                <table className="table">
+                <table className="table table-cards">
                   <thead>
                     <tr><th>Time</th><th>Visited</th><th>Joint working</th><th>GPS</th></tr>
                   </thead>
@@ -105,9 +107,9 @@ function MyDay() {
                     {d.visits.map((v: Row) => (
                       <tr key={v.id}>
                         <td>{inDateTime(v.checkinAt).split(",").pop()}</td>
-                        <td><span className="inline-gap"><Badge tone={PARTY[v.partyType as PartyType].tone}>{PARTY[v.partyType as PartyType].label}</Badge> {v.partyName}</span></td>
-                        <td>{v.jointEmployeeName ?? "—"}</td>
-                        <td><DistanceBadge metres={v.distanceM} /></td>
+                        <td data-label="Visited"><span className="inline-gap"><Badge tone={PARTY[v.partyType as PartyType].tone}>{PARTY[v.partyType as PartyType].label}</Badge> {v.partyName}</span></td>
+                        <td data-label="Joint working">{v.jointEmployeeName ?? "—"}</td>
+                        <td data-label="GPS"><DistanceBadge metres={v.distanceM} /></td>
                       </tr>
                     ))}
                   </tbody>
@@ -118,6 +120,11 @@ function MyDay() {
         )}
       </div>
 
+      {!d && !day.error && (
+        <div className="card">
+          <TextSkeleton lines={5} />
+        </div>
+      )}
       {d && (
         <div className="card">
           <h3 style={{ marginTop: 0 }}>Report for {inDate(date)}</h3>
@@ -172,19 +179,21 @@ function TeamReports() {
   const [status, setStatus] = useState(review ? "submitted" : "");
   const [from, setFrom] = useState(addDays(todayIn(), -30));
   const [to, setTo] = useState(todayIn());
-  const [search, setSearch] = useState("");
-  const term = useDebounced(search.trim());
+  const [term, setTerm] = useState("");
   const [open, setOpen] = useState<Row | null>(null);
   const list = usePaged((page) => pharma.dcrs({ page, limit: 25, status, from, to, search: term, sort: "reportDate", order: "desc" }), [status, from, to, term]);
+  const { run } = useAction();
+  // Approved on screen at once; the report comes back if the server refuses.
+  const approve = (r: Row) => {
+    setOpen(null);
+    void run(() => list.optimistic(changeRow(r.id, status === "submitted" ? null : { status: "approved" }), () => pharma.approveDcr(r.id)), "Report approved");
+  };
 
   return (
     <div className="card">
       <div className="toolbar">
         <div className="filters">
-          <div className="search">
-            <Search size={16} />
-            <input placeholder="Employee, area…" value={search} onChange={(e) => (setSearch(e.target.value), list.setPage(1))} />
-          </div>
+          <SearchBox placeholder="Employee, area…" value={term} onSearch={(t) => (setTerm(t), list.setPage(1))} />
           <select value={status} onChange={(e) => (setStatus(e.target.value), list.setPage(1))} aria-label="Status">
             <option value="">All</option>
             <option value="submitted">Waiting for approval</option>
@@ -197,7 +206,10 @@ function TeamReports() {
       </div>
       <DataTable
         state={list}
+        filtered={Boolean(term)}
         empty={status === "submitted" ? "No reports waiting for approval" : "No reports in this period"}
+        emptyIcon={<ClipboardCheck size={28} />}
+        emptyHint={status === "submitted" ? "Reports that your team submits appear here." : "Choose other dates or another status."}
         onRow={setOpen}
         columns={[
           { key: "date", label: "Day", render: (r) => inDate(r.reportDate) },
@@ -207,15 +219,14 @@ function TeamReports() {
           { key: "status", label: "Status", render: (r) => <StatusBadge status={r.status} label={r.status === "submitted" ? "Waiting" : r.status === "rejected" ? "Returned" : undefined} /> },
         ]}
       />
-      {open && <DcrDrawer dcr={open} canReview={review && open.employeeId !== viewer.employeeId} onClose={() => setOpen(null)} onChanged={() => (setOpen(null), list.reload(true))} />}
+      {open && <DcrDrawer dcr={open} canReview={review && open.employeeId !== viewer.employeeId} onClose={() => setOpen(null)} onApprove={() => approve(open)} onChanged={() => (setOpen(null), list.reload(true))} />}
     </div>
   );
 }
 
-function DcrDrawer({ dcr, canReview, onClose, onChanged }: { dcr: Row; canReview: boolean; onClose: () => void; onChanged: () => void }) {
+function DcrDrawer({ dcr, canReview, onClose, onApprove, onChanged }: { dcr: Row; canReview: boolean; onClose: () => void; onApprove: () => void; onChanged: () => void }) {
   const day = useAsync(() => pharma.dcrDay({ date: dcr.reportDate, employeeId: dcr.employeeId }), [dcr.id]);
   const [rejecting, setRejecting] = useState(false);
-  const { busy, run } = useAction();
   const waiting = dcr.status === "submitted" && canReview;
   return (
     <Drawer
@@ -226,7 +237,7 @@ function DcrDrawer({ dcr, canReview, onClose, onChanged }: { dcr: Row; canReview
         waiting && (
           <>
             <Button icon={<X size={15} />} onClick={() => setRejecting(true)}>Return</Button>
-            <Button variant="primary" icon={<Check size={15} />} busy={busy} onClick={async () => (await run(() => pharma.approveDcr(dcr.id), "Report approved")) && onChanged()}>Approve</Button>
+            <Button variant="primary" icon={<Check size={15} />} onClick={onApprove}>Approve</Button>
           </>
         )
       }
@@ -246,7 +257,7 @@ function DcrDrawer({ dcr, canReview, onClose, onChanged }: { dcr: Row; canReview
         {day.error ? (
           <ErrorBox error={day.error} />
         ) : !day.data ? (
-          <Spinner />
+          <ListSkeleton rows={3} picture={false} />
         ) : !day.data.visits.length ? (
           <p className="muted">No visits recorded that day.</p>
         ) : (

@@ -1,15 +1,15 @@
 import { useState, type FormEvent } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { CheckCircle2, ClipboardList, FileUp, KeyRound, MapPin, PieChart, Plus, Search, Store, UserCheck, Users } from "lucide-react";
+import { CheckCircle2, ClipboardList, FileUp, KeyRound, MapPin, PieChart, Plus, Store, UserCheck, Users } from "lucide-react";
 import { eco, type Row } from "../../eco/api";
 import { can } from "../../eco/access";
 import { CategoryBars, Donut, ECO_COLORS } from "../../eco/charts";
 import { DataTable, StatusBadge, useAction, usePaged } from "../../eco/ui";
 import { useViewer } from "../../eco/viewer";
 import { Kpi, Panel } from "../../eco/widgets";
-import { Badge, Button, ErrorBox, Field, Modal, PageHeader } from "../../components/ui";
+import { Badge, Button, ErrorBox, Field, Modal, PageHeader, SearchBox } from "../../components/ui";
 import { PincodeField } from "../../components/PincodeField";
-import { useAsync, useDebounced } from "../../hooks";
+import { useAsync } from "../../hooks";
 import { fillAddress } from "../../pincode";
 import { GenerateLeadModal } from "../sales/SalesLeads";
 
@@ -20,13 +20,12 @@ export default function Distributors() {
   const manage = can(viewer, "distributors.manage");
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
-  const [search, setSearch] = useState("");
+  const [term, setTerm] = useState("");
   const [active, setActive] = useState("");
   const [portal, setPortal] = useState("");
   const [partnerType, setPartnerType] = useState("");
   const [state, setState] = useState("");
   const [executiveId, setExecutiveId] = useState("");
-  const term = useDebounced(search.trim());
   const [editing, setEditing] = useState<Row | "new" | null>(params.get("new") && manage ? "new" : null);
   const [importing, setImporting] = useState(false);
   const [generatingLead, setGeneratingLead] = useState<Row | null>(null);
@@ -73,41 +72,42 @@ export default function Distributors() {
           icon={<Store size={22} />}
           tone="blue"
           label="Total distributors"
-          value={list.loading && !list.data ? "—" : total}
-          hint={summary ? `${inactiveCount} inactive` : undefined}
+          value={!list.data ? "—" : total}
+          hint={summary ? `${inactiveCount} inactive` : "\u00a0"}
         />
         <Kpi
           icon={<CheckCircle2 size={22} />}
           tone="green"
           label="Active distributors"
-          value={list.loading && !list.data ? "—" : activeCount}
-          hint={total ? `${Math.round((activeCount / total) * 100)}% active` : undefined}
+          value={!list.data ? "—" : activeCount}
+          hint={total ? `${Math.round((activeCount / total) * 100)}% active` : "\u00a0"}
         />
         <Kpi
           icon={<KeyRound size={22} />}
           tone="violet"
           label="Portal enabled"
-          value={list.loading && !list.data ? "—" : portalOn}
-          hint={summary ? `${Math.max(0, total - portalOn)} portal off` : undefined}
+          value={!list.data ? "—" : portalOn}
+          hint={summary ? `${Math.max(0, total - portalOn)} portal off` : "\u00a0"}
         />
         <Kpi
           icon={<UserCheck size={22} />}
           tone="orange"
           label="Assigned to executive"
-          value={list.loading && !list.data ? "—" : assigned}
-          hint={summary ? `${unassigned} unassigned` : undefined}
+          value={!list.data ? "—" : assigned}
+          hint={summary ? `${unassigned} unassigned` : "\u00a0"}
         />
       </div>
 
       <div className="dash-grid">
         <Panel title="Distributors by city" icon={<MapPin size={18} />}>
-          <CategoryBars items={cityBars} />
+          <CategoryBars loading={!list.data} items={cityBars} />
         </Panel>
         <Panel title="Distributors by executive" icon={<Users size={18} />}>
-          <Donut parts={execParts} centerLabel="Distributors" empty="No distributors yet." />
+          <Donut loading={!list.data} parts={execParts} centerLabel="Distributors" empty="No distributors yet." />
         </Panel>
         <Panel title="Portal access" icon={<PieChart size={18} />}>
           <Donut
+            loading={!list.data}
             center={total ? `${Math.round((portalOn / total) * 100)}%` : "0%"}
             centerLabel="Portal on"
             empty="No distributors yet."
@@ -121,11 +121,8 @@ export default function Distributors() {
       <div className="card">
         <div className="toolbar">
           <div className="filters">
-            <div className="search">
-              <Search size={16} />
-              <input placeholder="Firm, contact, mobile, code, city…" value={search} onChange={(e) => (setSearch(e.target.value), list.setPage(1))} />
-            </div>
-            <input placeholder="State" value={state} onChange={(e) => (setState(e.target.value), list.setPage(1))} aria-label="State" />
+            <SearchBox placeholder="Firm, contact, mobile, code, city…" value={term} onSearch={(t) => (setTerm(t), list.setPage(1))} />
+            <SearchBox placeholder="State" value={state} onSearch={(t) => (setState(t), list.setPage(1))} />
             {manage && (
               <select value={executiveId} onChange={(e) => (setExecutiveId(e.target.value), list.setPage(1))} aria-label="Executive">
                 <option value="">Any executive</option>
@@ -153,7 +150,11 @@ export default function Distributors() {
         </div>
         <DataTable
           state={list}
-          empty="No distributors"
+          empty="No distributors yet"
+          emptyHint={manage ? "Add your first distributor, or import a list." : "Distributors assigned to you appear here."}
+          emptyIcon={<Store size={28} />}
+          emptyAction={manage && <Button variant="primary" icon={<Plus size={16} />} onClick={() => setEditing("new")}>Add distributor</Button>}
+          filtered={Boolean(term || active || portal || partnerType || state || executiveId)}
           onRow={(r) => navigate(`/distributors/${r.id}`)}
           columns={[
             { key: "firmName", label: "Firm", render: (r) => (<><div className="cell-title">{r.firmName} {r.partnerType === "dealer" && <Badge tone="blue">Dealer</Badge>}</div><div className="cell-sub">{r.distributorCode}</div></>) },

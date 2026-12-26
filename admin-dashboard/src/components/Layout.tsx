@@ -4,7 +4,10 @@ import { Bell, CalendarDays, LogOut, Menu, Phone, X } from "lucide-react";
 import { useAuth } from "../auth";
 import { BrandMark, storedBrand } from "../brand";
 import { requestPage, apiRequest } from "../api";
-import { useInterval } from "../hooks";
+import { useAsync, useInterval } from "../hooks";
+import { PageFrame } from "./PageFrame";
+import { ListSkeleton } from "./Skeleton";
+import { errorText, useFeedback } from "./ui";
 
 export interface NavItem {
   to: string;
@@ -13,6 +16,8 @@ export interface NavItem {
   end?: boolean;
   /** Starts a titled group in the sidebar (e.g. "Sales"). */
   section?: string;
+  /** Loads the page's code early: called when the pointer reaches the link. */
+  preload?: () => void;
 }
 
 /** Support line shown in the sidebar's "Need help?" card (VITE_SUPPORT_PHONE); hidden when not set. */
@@ -29,18 +34,19 @@ interface Note {
 /** Bell with the unread count and the latest notifications (Eco Sor sessions only). */
 function NotificationBell() {
   const [open, setOpen] = useState(false);
-  const [unread, setUnread] = useState(0);
-  const [items, setItems] = useState<Note[]>([]);
+  const { toast } = useFeedback();
   const box = useRef<HTMLDivElement>(null);
-  const load = () =>
-    requestPage<Note>("/v1/notifications", { query: { limit: 6 } })
-      .then((r) => {
-        setItems(r.items);
-        setUnread(Number(r.unread) || 0);
-      })
-      .catch(() => undefined);
-  useEffect(() => void load(), []);
-  useInterval(load, 60_000);
+  const notes = useAsync(() => requestPage<Note>("/v1/notifications", { query: { limit: 6 } }), []);
+  useInterval(() => notes.reload(true), 60_000);
+  const items = notes.data?.items ?? [];
+  const unread = Number(notes.data?.unread) || 0;
+  const readAll = () =>
+    notes
+      .optimistic(
+        (d) => ({ ...d, unread: 0, items: d.items.map((n) => ({ ...n, isRead: true })) }),
+        () => apiRequest("/v1/notifications/read-all", { method: "POST", body: {} }),
+      )
+      .catch((err: unknown) => toast(errorText(err), "error"));
   useEffect(() => {
     if (!open) return;
     const close = (e: MouseEvent) => box.current && !box.current.contains(e.target as Node) && setOpen(false);
@@ -59,13 +65,15 @@ function NotificationBell() {
           <div className="bell-head">
             <strong>Notifications</strong>
             {unread > 0 && (
-              <button type="button" className="link-button" onClick={() => apiRequest("/v1/notifications/read-all", { method: "POST", body: {} }).then(load)}>
+              <button type="button" className="link-button" onClick={readAll}>
                 Mark all read
               </button>
             )}
           </div>
-          {!items.length ? (
-            <p className="muted small" style={{ padding: "8px 12px" }}>Nothing yet.</p>
+          {!notes.data && !notes.error ? (
+            <ListSkeleton rows={3} picture={false} />
+          ) : !items.length ? (
+            <p className="muted small" style={{ padding: "8px 12px" }}>{notes.error ? "Could not load your notifications." : "Nothing yet."}</p>
           ) : (
             <ul>
               {items.map((n) => (
@@ -149,7 +157,7 @@ export function Layout({
           {nav.map((item) => (
             <div key={item.to} className="nav-entry">
               {item.section && <div className="nav-section">{item.section}</div>}
-              <NavLink to={item.to} end={item.end} className={({ isActive }) => `nav-item${isActive ? " active" : ""}`}>
+              <NavLink to={item.to} end={item.end} className={({ isActive }) => `nav-item${isActive ? " active" : ""}`} onPointerEnter={item.preload} onFocus={item.preload}>
                 {item.icon}
                 <span>{item.label}</span>
               </NavLink>
@@ -191,7 +199,7 @@ export function Layout({
             <LogOut size={16} /> <span>Logout</span>
           </button>
         </header>
-        <main className="content">{children}</main>
+        <PageFrame className="content">{children}</PageFrame>
       </div>
     </div>
   );

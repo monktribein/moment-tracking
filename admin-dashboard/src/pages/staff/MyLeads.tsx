@@ -1,13 +1,14 @@
 import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { CheckCircle2, ClipboardList, Clock, Plus, RefreshCw, Search, Sparkles, UserPlus } from "lucide-react";
+import { CheckCircle2, ClipboardList, Clock, Plus, RefreshCw, Sparkles, UserPlus } from "lucide-react";
 import { staffApi } from "../../api";
 import { LeadStatusBadge } from "../../components/badges";
 import { LeadDrawer } from "../../components/LeadDrawer";
 import { LeadForm } from "../../components/LeadForm";
-import { Badge, Button, Empty, ErrorBox, PageHeader, Pagination, Spinner, StatCard, Tabs } from "../../components/ui";
+import { TableSkeleton } from "../../components/Skeleton";
+import { Badge, Button, Empty, ErrorBox, PageHeader, Pagination, SearchBox, StatCard, Tabs } from "../../components/ui";
 import { fmtDate, place, roleLabel } from "../../format";
-import { useAsync, useDebounced } from "../../hooks";
+import { useAsync } from "../../hooks";
 import type { Lead, LeadStatus, StaffUser } from "../../types";
 
 const LIMIT = 20;
@@ -17,10 +18,9 @@ export default function MyLeads({ user }: { user: StaffUser }) {
   const [params, setParams] = useSearchParams();
   const openId = params.get("lead");
   const [status, setStatus] = useState<StatusTab>("all");
-  const [search, setSearch] = useState("");
+  const [term, setTerm] = useState("");
   const [page, setPage] = useState(1);
   const [creating, setCreating] = useState(false);
-  const term = useDebounced(search.trim(), 300);
   const area = { state: user.state, district: user.district };
   const isSupervisor = user.role === "field_supervisor";
 
@@ -71,7 +71,7 @@ export default function MyLeads({ user }: { user: StaffUser }) {
       />
 
       <div className="stat-grid stat-grid-4">
-        <StatCard label={isSupervisor ? "Leads" : "Leads added"} value={s?.total ?? "—"} icon={<ClipboardList size={20} />} hint={s ? `${s.capturedLast7Days} in the last 7 days` : undefined} />
+        <StatCard label={isSupervisor ? "Leads" : "Leads added"} value={s?.total ?? "—"} icon={<ClipboardList size={20} />} hint={s ? `${s.capturedLast7Days} in the last 7 days` : "\u00a0"} />
         <StatCard label="Pending review" value={s?.pending ?? "—"} tone="amber" icon={<Clock size={20} />} />
         <StatCard label="Approved" value={s?.approved ?? "—"} tone="green" icon={<CheckCircle2 size={20} />} />
         <StatCard label="Converted" value={s?.converted ?? "—"} tone="violet" icon={<Sparkles size={20} />} />
@@ -103,38 +103,30 @@ export default function MyLeads({ user }: { user: StaffUser }) {
             ]}
           />
           <div className="toolbar-right">
-            <div className="search">
-              <Search size={16} />
-              <input
-                placeholder="Search name, owner, phone…"
-                value={search}
-                onChange={(e) => {
-                  setSearch(e.target.value);
-                  setPage(1);
-                }}
-              />
-            </div>
+            <SearchBox placeholder="Search name, owner, phone…" value={term} onSearch={(t) => (setTerm(t), setPage(1))} />
           </div>
         </div>
 
         {list.error ? (
           <ErrorBox error={list.error} onRetry={() => list.reload()} />
-        ) : list.loading && !list.data ? (
-          <Spinner />
-        ) : !list.data?.items.length ? (
-          <Empty icon={<ClipboardList size={28} />} title={term || status !== "all" ? "No leads match" : "No leads yet"}>
-            {term || status !== "all" ? (
-              "Try another filter."
-            ) : (
-              <>
-                Add your first lead with <strong>New lead</strong> and pick the field agent who should visit it.
-              </>
-            )}
-          </Empty>
+        ) : !list.data ? (
+          <TableSkeleton head={["Shop", "Owner", "Field agent", "Visit", "Status", "Added"]} />
+        ) : !list.data.items.length ? (
+          term || status !== "all" ? (
+            <Empty icon={<ClipboardList size={28} />} title="No leads match">Try another search or filter.</Empty>
+          ) : (
+            <Empty
+              icon={<ClipboardList size={28} />}
+              title="No leads yet"
+              action={<Button variant="primary" icon={<Plus size={16} />} onClick={() => setCreating(true)}>New lead</Button>}
+            >
+              Add your first lead and pick the field agent who should visit it.
+            </Empty>
+          )
         ) : (
           <>
-            <div className="table-wrap">
-              <table className="table">
+            <div className={`table-wrap${list.loading ? " is-reloading" : ""}`}>
+              <table className="table table-cards">
                 <thead>
                   <tr>
                     <th>Shop</th>
@@ -152,12 +144,12 @@ export default function MyLeads({ user }: { user: StaffUser }) {
                         <div className="cell-title">{lead.name}</div>
                         <div className="cell-sub">{lead.location?.city || lead.location?.address || "—"}</div>
                       </td>
-                      <td>
+                      <td data-label="Owner">
                         <div>{lead.contact?.ownerName || "—"}</div>
                         <div className="cell-sub">{lead.contact?.phone}</div>
                       </td>
-                      <td>{lead.assignedAgentName ? lead.assignedAgentName : <Badge tone="amber">Not assigned</Badge>}</td>
-                      <td>
+                      <td data-label="Field agent">{lead.assignedAgentName ? lead.assignedAgentName : <Badge tone="amber">Not assigned</Badge>}</td>
+                      <td data-label="Visit">
                         {lead.completion ? (
                           <span className="inline-gap text-green">
                             <CheckCircle2 size={15} /> Completed
@@ -172,10 +164,10 @@ export default function MyLeads({ user }: { user: StaffUser }) {
                           <span className="muted">Pending</span>
                         )}
                       </td>
-                      <td>
+                      <td data-label="Status">
                         <LeadStatusBadge status={lead.status} />
                       </td>
-                      <td className="nowrap">{fmtDate(lead.capturedAt ?? lead.createdAt)}</td>
+                      <td data-label="Added" className="nowrap">{fmtDate(lead.capturedAt ?? lead.createdAt)}</td>
                     </tr>
                   ))}
                 </tbody>

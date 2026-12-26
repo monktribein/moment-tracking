@@ -4,7 +4,8 @@ import { CheckCircle2 } from "lucide-react";
 import { leadReviewApi } from "../api";
 import { StarInput, Stars } from "../eco/Stars";
 import { inDateTime } from "../eco/format";
-import { Button, ErrorBox, Field, Spinner, errorText } from "../components/ui";
+import { TextSkeleton } from "../components/Skeleton";
+import { Button, ErrorBox, Field, errorText } from "../components/ui";
 import { useAsync } from "../hooks";
 
 /**
@@ -42,7 +43,7 @@ export default function ReviewVisit() {
         {page.error ? (
           <ErrorBox error={page.error} onRetry={() => page.reload()} />
         ) : !x ? (
-          <Spinner />
+          <TextSkeleton lines={7} />
         ) : (
           <>
             <p className="muted small">{x.shopName}</p>

@@ -10,7 +10,7 @@ import {
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
-import { AlertCircle, CheckCircle2, ChevronLeft, ChevronRight, Loader2, X } from "lucide-react";
+import { AlertCircle, CheckCircle2, ChevronLeft, ChevronRight, Loader2, Search, X } from "lucide-react";
 
 // ── Buttons, badges, small pieces ──────────────────────────────────────────────
 
@@ -77,14 +77,69 @@ export function ErrorBox({ error, onRetry }: { error: Error | string; onRetry?: 
   );
 }
 
-export function Empty({ title, children, icon }: { title: string; children?: ReactNode; icon?: ReactNode }) {
+/** Nothing to show: says why, and what to do next (`action` is usually a button). */
+export function Empty({ title, children, icon, action }: { title: string; children?: ReactNode; icon?: ReactNode; action?: ReactNode }) {
   return (
     <div className="empty">
       {icon && <div className="empty-icon">{icon}</div>}
       <strong>{title}</strong>
       {children && <div className="muted">{children}</div>}
+      {action && <div className="empty-action">{action}</div>}
     </div>
   );
+}
+
+/**
+ * A search box that calls `onSearch` when typing stops (or at once on Enter), so the list is asked for
+ * once per search and not once per letter. `value` is the search in use; clearing it empties the box.
+ */
+export function SearchBox({ value, onSearch, placeholder, label = placeholder, autoFocus }: { value: string; onSearch: (term: string) => void; placeholder: string; label?: string; autoFocus?: boolean }) {
+  const [text, setText] = useState(value);
+  const applied = useRef(value);
+  const apply = (term: string) => {
+    if (term === applied.current) return;
+    applied.current = term;
+    onSearch(term);
+  };
+  const latest = useRef(apply);
+  latest.current = apply;
+  // Changed from outside, e.g. by "Clear filters".
+  useEffect(() => {
+    if (value === applied.current) return;
+    applied.current = value;
+    setText(value);
+  }, [value]);
+  useEffect(() => {
+    const id = setTimeout(() => latest.current(text.trim()), 300);
+    return () => clearTimeout(id);
+  }, [text]);
+  return (
+    <div className="search">
+      <Search size={16} aria-hidden="true" />
+      <input type="search" autoFocus={autoFocus} placeholder={placeholder} aria-label={label.replace(/…$/, "")} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === "Enter" && apply(text.trim())} />
+    </div>
+  );
+}
+
+/**
+ * A picture that loads when it comes near the screen, in a box that has its final size from the start.
+ * `children` (an icon) stands in when there is no picture or it cannot be loaded.
+ */
+export function Photo({ src, alt, size, className, children }: { src?: string | null; alt: string; size: number; className?: string; children?: ReactNode }) {
+  const [failed, setFailed] = useState<string | null>(null);
+  if (!src || failed === src) return children ? <span className={`photo-missing ${className ?? ""}`}>{children}</span> : null;
+  return <img src={src} alt={alt} width={size} height={size} loading="lazy" decoding="async" className={className} onError={() => setFailed(src)} />;
+}
+
+/** The picture a person has just chosen, before it is sent. */
+export function FilePreview({ file, alt }: { file: File; alt: string }) {
+  const [url, setUrl] = useState("");
+  useEffect(() => {
+    const next = URL.createObjectURL(file);
+    setUrl(next);
+    return () => URL.revokeObjectURL(next);
+  }, [file]);
+  return url ? <img className="proof-preview" src={url} alt={alt} /> : null;
 }
 
 export function PageHeader({ title, subtitle, actions }: { title: string; subtitle?: ReactNode; actions?: ReactNode }) {
@@ -134,7 +189,8 @@ export function Tabs<T extends string>({
 }: {
   value: T;
   onChange: (value: T) => void;
-  items: { value: T; label: string; count?: number }[];
+  /** `count` can be text, e.g. a dash while the number loads. */
+  items: { value: T; label: string; count?: number | string }[];
 }) {
   return (
     <div className="tabs" role="tablist">

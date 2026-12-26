@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { NavLink, Navigate, Route, Routes, useLocation, useNavigate, useParams } from "react-router-dom";
-import { ArrowLeft, Check, CheckCircle2, ClipboardList, Clock, FileCheck2, History, Home, LogOut, Package, PackageCheck, Plus, Search, ShoppingCart, Trash2, UserRound, Wrench } from "lucide-react";
+import { ArrowLeft, Check, CheckCircle2, ClipboardList, Clock, FileCheck2, History, Home, LogOut, Package, PackageCheck, Plus, ShoppingCart, Trash2, UserRound, Wrench } from "lucide-react";
 import { useAuth } from "../../auth";
 import { BrandMark } from "../../brand";
 import { eco, type EcoUser, type Row } from "../../eco/api";
@@ -8,9 +8,11 @@ import { can, hasMod, viewerFromEco } from "../../eco/access";
 import { inDateTime, words } from "../../eco/format";
 import { PurchaseForm } from "../../eco/PurchaseForm";
 import { RequestDetail } from "../../eco/RequestDetail";
-import { KV, StatusBadge, usePaged } from "../../eco/ui";
-import { Button, Empty, ErrorBox, Pagination, PageHeader, Spinner, Tabs } from "../../components/ui";
-import { useAsync, useDebounced } from "../../hooks";
+import { KV, PagedList, StatusBadge, usePaged } from "../../eco/ui";
+import { PageFrame } from "../../components/PageFrame";
+import { DetailsSkeleton, ListSkeleton, Loading, Skeleton } from "../../components/Skeleton";
+import { Button, Empty, ErrorBox, PageHeader, Photo, SearchBox, Tabs } from "../../components/ui";
+import { useAsync } from "../../hooks";
 import { NewPortalComplaint, PortalComplaint, PortalComplaints } from "./PortalComplaints";
 
 // ── Cart: products picked on the product list, carried into New request (this tab only) ──
@@ -59,7 +61,7 @@ export default function Portal({ user }: { user: EcoUser }) {
         {service && <NavLink to="/portal/complaints"><Wrench size={18} /> Complaints</NavLink>}
         <NavLink to="/portal/profile"><UserRound size={18} /> Profile</NavLink>
       </nav>
-      <main className="portal-main">
+      <PageFrame className="portal-main">
         <Routes>
           <Route path="/portal" element={<PortalHome user={user} />} />
           <Route path="/portal/new" element={<NewRequest />} />
@@ -77,7 +79,7 @@ export default function Portal({ user }: { user: EcoUser }) {
           <Route path="/portal/profile" element={<Profile user={user} />} />
           <Route path="*" element={<Navigate to="/portal" replace />} />
         </Routes>
-      </main>
+      </PageFrame>
     </div>
   );
 }
@@ -93,38 +95,40 @@ function PortalHome({ user }: { user: EcoUser }) {
         <h2>Welcome, {firm.data?.firmName ?? user.name}</h2>
         <p>{words(firm.data?.partnerType ?? "distributor")}{firm.data?.city ? ` · ${firm.data.city}` : ""}</p>
       </div>
-      {d.error ? (
+      {d.error && !x ? (
         <ErrorBox error={d.error} onRetry={() => d.reload()} />
-      ) : !x ? (
-        <Spinner />
       ) : (
         <>
           <h3 style={{ margin: "4px 0 10px" }}>Your business at a glance</h3>
           <div className="glance-grid">
             <button type="button" className="glance-tile kpi-card-orange" onClick={() => navigate("/portal/requests")}>
               <span className="quick-icon kpi-orange"><Clock size={20} /></span>
-              <b>{x.pending}</b> Pending requests
+              <b>{x?.pending ?? "—"}</b> Pending requests
             </button>
             <button type="button" className="glance-tile kpi-card-blue" onClick={() => navigate("/portal/requests")}>
               <span className="quick-icon kpi-blue"><ClipboardList size={20} /></span>
-              <b>{x.totalRequests}</b> My orders
+              <b>{x?.totalRequests ?? "—"}</b> My orders
             </button>
             <button type="button" className="glance-tile kpi-card-green" onClick={() => navigate("/portal/requests")}>
               <span className="quick-icon kpi-green"><FileCheck2 size={20} /></span>
-              <b>{x.approved}</b> Approved
+              <b>{x?.approved ?? "—"}</b> Approved
             </button>
             <button type="button" className="glance-tile kpi-card-violet" onClick={() => navigate("/portal/requests")}>
               <span className="quick-icon kpi-violet"><PackageCheck size={20} /></span>
-              <b>{x.processed}</b> Processed
+              <b>{x?.processed ?? "—"}</b> Processed
             </button>
           </div>
-          {x.byStatus?.correction_required > 0 && <ErrorBox error={`${x.byStatus.correction_required} request(s) need a correction. Open them under Orders.`} />}
+          {x?.byStatus?.correction_required > 0 && (
+            <div style={{ marginBottom: 12 }}>
+              <ErrorBox error={`${x?.byStatus.correction_required} request(s) need a correction. Open them under Orders.`} />
+            </div>
+          )}
           <Button variant="primary" className="btn-block btn-orange" icon={<ShoppingCart size={16} />} onClick={() => navigate("/portal/products")}>
             Browse products &amp; order
           </Button>
           <div className="card" style={{ marginTop: 14 }}>
             <div className="card-head"><h2>Recent orders</h2></div>
-            {!x.recent?.length ? <Empty title="No orders yet" icon={<ClipboardList size={28} />}>Pick products and send your first request.</Empty> : <RequestCards rows={x.recent} />}
+            {!x ? <ListSkeleton card rows={3} picture={false} /> : !x.recent?.length ? <Empty title="No orders yet" icon={<ClipboardList size={28} />}>Pick products and send your first request.</Empty> : <RequestCards rows={x.recent} />}
           </div>
         </>
       )}
@@ -155,24 +159,22 @@ function RequestCards({ rows }: { rows: Row[] }) {
 function PortalProducts() {
   const navigate = useNavigate();
   const { cart, count, add } = useCart();
-  const [search, setSearch] = useState("");
+  const [term, setTerm] = useState("");
   const [category, setCategory] = useState("");
-  const term = useDebounced(search.trim());
   const list = usePaged((page) => eco.products({ page, limit: 24, search: term, category, sort: "name", order: "asc" }), [term, category]);
   return (
     <>
       <PageHeader title="Request order" subtitle="Tap + to add a product. Quantities can be changed on the next step." />
       <Tabs value={category} onChange={(c) => (setCategory(c), list.setPage(1))} items={[{ value: "", label: "All" }, { value: "inverter", label: "Inverters" }, { value: "battery", label: "Batteries" }]} />
-      <div className="search" style={{ margin: "10px 0" }}>
-        <Search size={16} />
-        <input placeholder="Search products…" value={search} onChange={(e) => (setSearch(e.target.value), list.setPage(1))} />
+      <div style={{ margin: "10px 0" }}>
+        <SearchBox placeholder="Search products…" value={term} onSearch={(t) => (setTerm(t), list.setPage(1))} />
       </div>
-      {list.error ? <ErrorBox error={list.error} /> : !list.data ? <Spinner /> : !list.data.items.length ? <Empty title="No products" /> : (
-        <>
+      <PagedList state={list} skeleton={<ProductsSkeleton />} filtered={Boolean(term || category)} empty="No products yet" emptyIcon={<Package size={28} />} emptyHint="Your supplier has not added any products.">
+        {(rows) => (
           <div className="product-grid">
-            {list.data.items.map((p) => (
+            {rows.map((p) => (
               <div key={p.id} className="product-card">
-                {p.imageUrl ? <img className="product-thumb" src={p.imageUrl} alt="" /> : <span className="product-thumb"><Package size={22} className="muted" /></span>}
+                <Photo className="product-thumb" src={p.imageUrl} alt="" size={54}><Package size={22} className="muted" /></Photo>
                 <div className="grow">
                   <div className="cell-title">{p.name}</div>
                   <div className="cell-sub">{p.model} · <span className="mono">{p.sku}</span></div>
@@ -184,9 +186,8 @@ function PortalProducts() {
               </div>
             ))}
           </div>
-          <Pagination page={list.data.meta.page} limit={list.data.meta.limit} total={list.data.meta.total} onPage={list.setPage} />
-        </>
-      )}
+        )}
+      </PagedList>
       {count > 0 && (
         <div className="cart-bar">
           <span><b>{count}</b> item(s) in cart</span>
@@ -196,6 +197,21 @@ function PortalProducts() {
     </>
   );
 }
+
+const ProductsSkeleton = () => (
+  <Loading className="product-grid">
+    {Array.from({ length: 6 }, (_, i) => (
+      <div key={i} className="product-card">
+        <Skeleton width={54} height={54} style={{ borderRadius: 8, flexShrink: 0 }} />
+        <span className="grow">
+          <Skeleton width="70%" height={13} />
+          <Skeleton width="50%" height={10} style={{ marginTop: 9 }} />
+        </span>
+        <Skeleton width={36} height={36} style={{ borderRadius: 10, flexShrink: 0 }} />
+      </div>
+    ))}
+  </Loading>
+);
 
 function NewRequest() {
   const navigate = useNavigate();
@@ -225,7 +241,7 @@ function Confirmation() {
     <div className="card confirm-hero">
       <CheckCircle2 size={48} className="text-green" />
       <h2>Order request submitted</h2>
-      {r.data ? <div className="request-no">{r.data.requestNo}</div> : <Spinner />}
+      <div className="request-no">{r.data?.requestNo ?? "\u00a0"}</div>
       <p className="muted">Keep this request ID. We verify your payment with the bank and then approve the order. You will get WhatsApp updates.</p>
       <div className="button-row" style={{ justifyContent: "center" }}>
         <Button variant="primary" onClick={() => navigate(`/portal/requests/${id}`)}>Track order</Button>
@@ -236,9 +252,9 @@ function Confirmation() {
 }
 
 function MyRequests() {
+  const navigate = useNavigate();
   const [status, setStatus] = useState("");
-  const [search, setSearch] = useState("");
-  const term = useDebounced(search.trim());
+  const [term, setTerm] = useState("");
   const list = usePaged((page) => eco.requests({ page, limit: 15, status, search: term }), [status, term]);
   return (
     <>
@@ -248,27 +264,28 @@ function MyRequests() {
         onChange={(s) => (setStatus(s), list.setPage(1))}
         items={[{ value: "", label: "All" }, { value: "correction_required", label: "Needs correction" }, { value: "under_review", label: "In review" }, { value: "approved", label: "Approved" }, { value: "processed", label: "Processed" }]}
       />
-      <div className="search" style={{ margin: "10px 0" }}>
-        <Search size={16} />
-        <input placeholder="Request ID" value={search} onChange={(e) => (setSearch(e.target.value), list.setPage(1))} />
+      <div style={{ margin: "10px 0" }}>
+        <SearchBox placeholder="Request ID" value={term} onSearch={(t) => (setTerm(t), list.setPage(1))} />
       </div>
-      {list.error ? <ErrorBox error={list.error} onRetry={() => list.reload()} /> : !list.data ? <Spinner /> : !list.data.items.length ? <Empty title="No orders" /> : (
-        <>
-          <RequestCards rows={list.data.items} />
-          <Pagination page={list.data.meta.page} limit={list.data.meta.limit} total={list.data.meta.total} onPage={list.setPage} />
-        </>
-      )}
+      <PagedList
+        state={list}
+        skeleton={<ListSkeleton card rows={6} picture={false} />}
+        filtered={Boolean(term || status)}
+        empty="No orders yet"
+        emptyIcon={<ClipboardList size={28} />}
+        emptyHint="Pick products and send your first request."
+        emptyAction={<Button variant="primary" icon={<ShoppingCart size={16} />} onClick={() => navigate("/portal/products")}>Browse products</Button>}
+      >
+        {(rows) => <RequestCards rows={rows} />}
+      </PagedList>
     </>
   );
 }
 
 /** Order tracking steps like the design: requested → under review → approved → processed. */
-function OrderTracker({ id }: { id: string }) {
-  const r = useAsync(() => eco.request(id), [id]);
-  const h = useAsync(() => eco.requestHistory(id), [id]);
-  if (!r.data) return null;
-  const status: string = r.data.status;
-  const when = (to: string[]) => (h.data?.statusLog ?? []).find((l: Row) => to.includes(l.toStatus))?.at;
+function OrderTracker({ request, history }: { request: Row; history?: Row }) {
+  const status: string = request.status;
+  const when = (to: string[]) => (history?.statusLog ?? []).find((l: Row) => to.includes(l.toStatus))?.at;
   const failed = ["rejected", "cancelled"].includes(status);
   const steps = [
     { label: "Order requested", at: when(["submitted"]), done: !["draft"].includes(status) },
@@ -285,7 +302,7 @@ function OrderTracker({ id }: { id: string }) {
             <span className="eco-timeline-dot" />
             <div>
               <div className="eco-timeline-title" style={{ color: s.done || s.warn ? undefined : "#94a3b8" }}>{s.label}</div>
-              <div className="cell-sub">{s.at ? inDateTime(s.at) : s.done ? "" : "Waiting"}</div>
+              <div className="cell-sub">{s.at ? inDateTime(s.at) : s.done ? "\u00a0" : "Waiting"}</div>
             </div>
           </li>
         ))}
@@ -302,8 +319,7 @@ function PortalRequest({ user }: { user: EcoUser }) {
     <>
       <Button size="sm" icon={<ArrowLeft size={15} />} onClick={() => (location.key === "default" ? navigate("/portal/requests") : navigate(-1))}>Back</Button>
       <div style={{ height: 10 }} />
-      <OrderTracker id={id} />
-      <RequestDetail id={id} viewer={viewerFromEco(user)} portal />
+      <RequestDetail id={id} viewer={viewerFromEco(user)} portal before={(request, history) => <OrderTracker request={request} history={history} />} />
     </>
   );
 }
@@ -314,7 +330,7 @@ function Profile({ user }: { user: EcoUser }) {
     <>
       <PageHeader title="Profile" subtitle="To change these details, contact your sales executive." />
       <div className="card">
-        {d.error ? <ErrorBox error={d.error} /> : !d.data ? <Spinner /> : (
+        {d.error ? <ErrorBox error={d.error} /> : !d.data ? <DetailsSkeleton rows={9} /> : (
           <KV
             items={[
               ["Firm", d.data.firmName],

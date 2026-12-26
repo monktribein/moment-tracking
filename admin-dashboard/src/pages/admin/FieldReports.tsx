@@ -1,11 +1,12 @@
 import { useMemo, useState } from "react";
-import { CalendarCheck, CheckCircle2, ClipboardList, Clock, Download, LogOut, Search, Sparkles, Users } from "lucide-react";
+import { CalendarCheck, CheckCircle2, ClipboardList, Clock, Download, LogOut, SearchX, Sparkles, Users } from "lucide-react";
 import { adminApi } from "../../api";
 import { InterestBadge, LeadStatusBadge, RoleBadge, StaffStatusBadge } from "../../components/badges";
 import { Kpi } from "../../eco/widgets";
-import { Badge, Button, Empty, ErrorBox, PageHeader, Pagination, Spinner, Tabs, errorText, useFeedback } from "../../components/ui";
+import { TableSkeleton } from "../../components/Skeleton";
+import { Badge, Button, Empty, ErrorBox, PageHeader, Pagination, SearchBox, Tabs, errorText, useFeedback } from "../../components/ui";
 import { fmtDate, fmtDuration, fmtKm, fmtTime, place, ROLE_LABELS } from "../../format";
-import { useAsync, useDebounced } from "../../hooks";
+import { useAsync } from "../../hooks";
 import type { Lead, LeadInterest, LeadStatus } from "../../types";
 
 type Section = "leads" | "agents";
@@ -40,9 +41,8 @@ export default function FieldReports() {
   // Leads filters
   const [status, setStatus] = useState<"" | LeadStatus>("");
   const [interest, setInterest] = useState<"" | LeadInterest>("");
-  const [search, setSearch] = useState("");
+  const [term, setTerm] = useState("");
   const [page, setPage] = useState(1);
-  const term = useDebounced(search.trim(), 300);
 
   // Field agents filters
   const [agentRole, setAgentRole] = useState("");
@@ -68,7 +68,7 @@ export default function FieldReports() {
   const agentRows = useMemo(() => {
     if (!support.data) return [];
     const [staff, attendance] = support.data;
-    const q = agentSearch.trim().toLowerCase();
+    const q = agentSearch.toLowerCase();
     return staff
       .filter((s) => (FIELD_ROLES as readonly string[]).includes(s.role) || attendance.todayMap[s._id])
       .filter((s) => (!agentRole || s.role === agentRole) && (!agentStatus || s.status === agentStatus))
@@ -179,15 +179,15 @@ export default function FieldReports() {
             icon={<ClipboardList size={22} />}
             label="Total leads"
             value={ls?.total ?? "—"}
-            hint={status || interest || term ? `${leads.data?.total ?? 0} matching filters` : ls ? `${ls.capturedLast7Days} in last 7 days` : undefined}
+            hint={status || interest || term ? `${leads.data?.total ?? 0} matching filters` : ls ? `${ls.capturedLast7Days} in last 7 days` : "\u00a0"}
           />
           <Kpi tone="amber" icon={<Clock size={22} />} label="Pending review" value={ls?.pending ?? "—"} />
           <Kpi tone="green" icon={<CheckCircle2 size={22} />} label="Approved" value={ls?.approved ?? "—"} />
-          <Kpi tone="violet" icon={<Sparkles size={22} />} label="Converted" value={ls?.converted ?? "—"} hint={ls ? `${ls.interested} interested` : undefined} />
+          <Kpi tone="violet" icon={<Sparkles size={22} />} label="Converted" value={ls?.converted ?? "—"} hint={ls ? `${ls.interested} interested` : "\u00a0"} />
         </div>
       ) : (
         <div className="kpi-grid kpi-grid-4">
-          <Kpi tone="blue" icon={<Users size={22} />} label="Field team" value={support.data ? agentRows.length : "—"} hint={support.data ? `${notCheckedInCount} not checked in` : undefined} />
+          <Kpi tone="blue" icon={<Users size={22} />} label="Field team" value={support.data ? agentRows.length : "—"} hint={support.data ? `${notCheckedInCount} not checked in` : "\u00a0"} />
           <Kpi tone="green" icon={<CalendarCheck size={22} />} label="On duty now" value={support.data ? onDutyCount : "—"} />
           <Kpi tone="teal" icon={<LogOut size={22} />} label="Checked out" value={support.data ? checkedOutCount : "—"} />
           <Kpi tone="violet" icon={<ClipboardList size={22} />} label="Assigned leads" value={support.data ? totalAgentLeads : "—"} />
@@ -206,17 +206,7 @@ export default function FieldReports() {
           <div className="filters">
             {section === "leads" ? (
               <>
-                <div className="search">
-                  <Search size={16} />
-                  <input
-                    placeholder="Property, owner, phone, city…"
-                    value={search}
-                    onChange={(e) => {
-                      setSearch(e.target.value);
-                      setPage(1);
-                    }}
-                  />
-                </div>
+                <SearchBox placeholder="Property, owner, phone, city…" label="Search leads" value={term} onSearch={(t) => (setTerm(t), setPage(1))} />
                 <select
                   value={status}
                   onChange={(e) => {
@@ -247,17 +237,7 @@ export default function FieldReports() {
               </>
             ) : (
               <>
-                <div className="search">
-                  <Search size={16} />
-                  <input
-                    placeholder="Name, mobile, code, district…"
-                    value={agentSearch}
-                    onChange={(e) => {
-                      setAgentSearch(e.target.value);
-                      setAgentPage(1);
-                    }}
-                  />
-                </div>
+                <SearchBox placeholder="Name, mobile, code, district…" label="Search field agents" value={agentSearch} onSearch={(t) => (setAgentSearch(t), setAgentPage(1))} />
                 <select
                   value={agentRole}
                   onChange={(e) => {
@@ -290,14 +270,16 @@ export default function FieldReports() {
         {section === "leads" ? (
           leads.error ? (
             <ErrorBox error={leads.error} onRetry={() => leads.reload()} />
-          ) : leads.loading && !leads.data ? (
-            <Spinner />
-          ) : !leads.data?.items.length ? (
-            <Empty title="No leads for these filters" />
+          ) : !leads.data ? (
+            <TableSkeleton head={["Property", "Owner", "Location", "Interest", "Field agent", "Captured", "Status"]} />
+          ) : !leads.data.items.length ? (
+            <Empty icon={term || status || interest ? <SearchX size={28} /> : <ClipboardList size={28} />} title={term || status || interest ? "No leads match" : "No leads yet"}>
+              {term || status || interest ? "Try another search or filter." : "Leads that agents and lead executives add appear here."}
+            </Empty>
           ) : (
             <>
-              <div className="table-wrap">
-                <table className="table">
+              <div className={`table-wrap${leads.loading ? " is-reloading" : ""}`}>
+                <table className="table table-cards">
                   <thead>
                     <tr>
                       <th>Property</th>
@@ -313,18 +295,18 @@ export default function FieldReports() {
                     {leads.data.items.map((l) => (
                       <tr key={l._id}>
                         <td>{l.name}</td>
-                        <td>
+                        <td data-label="Owner">
                           <div>{l.contact?.ownerName || "—"}</div>
                           <div className="cell-sub">{l.contact?.phone || "—"}</div>
                         </td>
-                        <td>{[l.location?.city, l.location?.district, l.location?.state].filter(Boolean).join(", ") || "—"}</td>
-                        <td><InterestBadge interest={l.interest} /></td>
-                        <td>{l.assignedAgentName || <Badge>Unassigned</Badge>}</td>
-                        <td>
+                        <td data-label="Location">{[l.location?.city, l.location?.district, l.location?.state].filter(Boolean).join(", ") || "—"}</td>
+                        <td data-label="Interest"><InterestBadge interest={l.interest} /></td>
+                        <td data-label="Field agent">{l.assignedAgentName || <Badge>Unassigned</Badge>}</td>
+                        <td data-label="Captured">
                           <div>{l.capturedByName || "—"}</div>
                           <div className="cell-sub">{fmtDate(l.capturedAt ?? l.createdAt)}</div>
                         </td>
-                        <td><LeadStatusBadge status={l.status} /></td>
+                        <td data-label="Status"><LeadStatusBadge status={l.status} /></td>
                       </tr>
                     ))}
                   </tbody>
@@ -336,13 +318,15 @@ export default function FieldReports() {
         ) : support.error ? (
           <ErrorBox error={support.error} onRetry={() => support.reload()} />
         ) : !support.data ? (
-          <Spinner />
+          <TableSkeleton head={["Agent", "Role", "District", "Status", "Leads", "Today", "Hours", "Distance", "Days present"]} />
         ) : !shownAgents.length ? (
-          <Empty title="No field agents for these filters" />
+          <Empty icon={<Users size={28} />} title={agentSearch || agentRole || agentStatus ? "Nobody matches" : "No field agents yet"}>
+            {agentSearch || agentRole || agentStatus ? "Try another search or filter." : "Add field agents under Staff."}
+          </Empty>
         ) : (
           <>
             <div className="table-wrap">
-              <table className="table">
+              <table className="table table-cards">
                 <thead>
                   <tr>
                     <th>Agent</th>
@@ -363,14 +347,14 @@ export default function FieldReports() {
                         <div className="cell-title">{staff.name}</div>
                         <div className="cell-sub">{[staff.employeeCode, staff.phone].filter(Boolean).join(" · ")}</div>
                       </td>
-                      <td><RoleBadge role={staff.role} /></td>
-                      <td>{place(staff) || "—"}</td>
-                      <td><StaffStatusBadge status={staff.status} /></td>
-                      <td className="num">{staff.leadCount ?? 0}</td>
-                      <td><Badge tone={todayTone}>{todayLabel}</Badge></td>
-                      <td className="num">{today?.totalWorkingMinutes ? fmtDuration(today.totalWorkingMinutes) : "—"}</td>
-                      <td className="num">{today?.distanceKm !== null && today?.distanceKm !== undefined ? fmtKm(today.distanceKm) : "—"}</td>
-                      <td className="num">{totals?.daysPresent ?? 0}</td>
+                      <td data-label="Role"><RoleBadge role={staff.role} /></td>
+                      <td data-label="District">{place(staff) || "—"}</td>
+                      <td data-label="Status"><StaffStatusBadge status={staff.status} /></td>
+                      <td data-label="Leads" className="num">{staff.leadCount ?? 0}</td>
+                      <td data-label="Today"><Badge tone={todayTone}>{todayLabel}</Badge></td>
+                      <td data-label="Hours" className="num">{today?.totalWorkingMinutes ? fmtDuration(today.totalWorkingMinutes) : "—"}</td>
+                      <td data-label="Distance" className="num">{today?.distanceKm !== null && today?.distanceKm !== undefined ? fmtKm(today.distanceKm) : "—"}</td>
+                      <td data-label="Days present" className="num">{totals?.daysPresent ?? 0}</td>
                     </tr>
                   ))}
                 </tbody>

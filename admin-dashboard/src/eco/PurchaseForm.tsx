@@ -3,7 +3,8 @@ import { ImagePlus, Plus, Trash2 } from "lucide-react";
 import { eco, type Row } from "./api";
 import { inr, todayIn, uuid } from "./format";
 import { useAction } from "./ui";
-import { Button, ErrorBox, Field, Spinner } from "../components/ui";
+import { DetailsSkeleton } from "../components/Skeleton";
+import { Button, ErrorBox, Field, FilePreview } from "../components/ui";
 import { useAsync } from "../hooks";
 
 export const PAYMENT_METHODS: [string, string][] = [
@@ -61,7 +62,6 @@ export function PurchaseForm({
   const created = useRef<Row | null>(correction ?? null);
   const paid = useRef(false);
 
-  const preview = useMemo(() => (file ? URL.createObjectURL(file) : ""), [file]);
   const totalQty = lines.reduce((s, l) => s + (Number(l.quantity) || 0), 0);
   const setLine = (i: number, patch: Partial<Line>) => setLines((ls) => ls.map((l, j) => (j === i ? { ...l, ...patch } : l)));
 
@@ -105,7 +105,12 @@ export function PurchaseForm({
   };
 
   if (products.error) return <ErrorBox error={products.error} onRetry={() => products.reload()} />;
-  if (!products.data) return <Spinner label="Loading products…" />;
+  if (!products.data)
+    return [3, 5].map((rows) => (
+      <section key={rows} className="card">
+        <DetailsSkeleton rows={rows} />
+      </section>
+    ));
 
   return (
     <form className="form" onSubmit={submit}>
@@ -134,7 +139,9 @@ export function PurchaseForm({
             Add product
           </Button>
         </div>
-        <Field label="Remarks for the request">{(id) => <textarea id={id} rows={2} maxLength={1000} value={remarks} onChange={(e) => setRemarks(e.target.value)} />}</Field>
+        <div style={{ marginTop: 14 }}>
+          <Field label="Remarks for the request">{(id) => <textarea id={id} rows={2} maxLength={1000} value={remarks} onChange={(e) => setRemarks(e.target.value)} />}</Field>
+        </div>
       </section>
 
       <section className="card">
@@ -155,15 +162,17 @@ export function PurchaseForm({
           <Field label="Payment date" required>{(id) => <input id={id} type="date" max={todayIn()} value={pay.paymentDate} onChange={(e) => setPay({ ...pay, paymentDate: e.target.value })} />}</Field>
           <Field label="Transaction ID / UTR" required hint="As printed on the bank or UPI receipt.">{(id) => <input id={id} maxLength={60} value={pay.utr} onChange={(e) => setPay({ ...pay, utr: e.target.value })} />}</Field>
         </div>
-        <Field label="Payment proof" required hint={`JPG or PNG, up to ${MAX_PROOF_MB} MB. Kept private.`}>
-          {(id) => (
-            <label className="btn btn-secondary btn-sm" htmlFor={id} style={{ width: "fit-content" }}>
-              <ImagePlus size={15} /> {file ? file.name : "Choose image"}
-              <input id={id} type="file" accept="image/jpeg,image/png" capture="environment" hidden onChange={(e) => (setFile(e.target.files?.[0] ?? null), (paid.current = false))} />
-            </label>
-          )}
-        </Field>
-        {preview && <img className="proof-preview" src={preview} alt="Payment proof preview" />}
+        <div style={{ marginTop: 14 }}>
+          <Field label="Payment proof" required hint={`JPG or PNG, up to ${MAX_PROOF_MB} MB. Kept private.`}>
+            {(id) => (
+              <label className="btn btn-secondary btn-sm" htmlFor={id} style={{ width: "fit-content" }}>
+                <ImagePlus size={15} /> {file ? file.name : "Choose image"}
+                <input id={id} type="file" accept="image/jpeg,image/png" capture="environment" hidden onChange={(e) => (setFile(e.target.files?.[0] ?? null), (paid.current = false))} />
+              </label>
+            )}
+          </Field>
+        </div>
+        {file && <FilePreview file={file} alt="Payment proof preview" />}
       </section>
 
       {error && <ErrorBox error={error} />}

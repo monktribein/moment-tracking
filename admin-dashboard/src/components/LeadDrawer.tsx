@@ -1,25 +1,27 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { CheckCircle2, Clock, ExternalLink, MapPin, Pencil, Phone, Star, Trash2, UserCheck } from "lucide-react";
+import { CheckCircle2, Clock, ExternalLink, ImageOff, MapPin, Pencil, Phone, Star, Trash2, UserCheck } from "lucide-react";
 import { adminApi, staffApi, type LeadDecision } from "../api";
 import { Stars } from "../eco/Stars";
 import { fmtDateTime, fmtDuration, fmtKm, fmtMoney, hasFix, mapsUrl, place, roleLabel } from "../format";
 import { useAsync } from "../hooks";
-import type { Lead, LeadReview, LeadVisit, Region, Staff } from "../types";
+import type { Lead, LeadReview, LeadStatus, LeadVisit, Region, Staff } from "../types";
 import { InterestBadge, LeadStatusBadge } from "./badges";
 import { AgentOptions, LeadForm, type LeadMode } from "./LeadForm";
-import { Badge, Button, Drawer, ErrorBox, Spinner, errorText, useFeedback } from "./ui";
+import { DetailsSkeleton } from "./Skeleton";
+import { Badge, Button, Drawer, ErrorBox, Photo, errorText, useFeedback } from "./ui";
 
 const DECISIONS: {
   decision: LeadDecision;
   label: string;
   done: string;
   variant: "success" | "danger" | "primary" | "secondary";
-  when: (s: Lead["status"]) => boolean;
+  next: LeadStatus;
+  when: (s: LeadStatus) => boolean;
 }[] = [
-  { decision: "approve", label: "Approve", done: "Lead approved", variant: "success", when: (s) => s === "pending" || s === "rejected" },
-  { decision: "convert", label: "Mark converted", done: "Lead marked as converted", variant: "primary", when: (s) => s === "approved" },
-  { decision: "reject", label: "Reject", done: "Lead rejected", variant: "danger", when: (s) => s === "pending" || s === "approved" },
-  { decision: "reopen", label: "Reopen for review", done: "Lead reopened for review", variant: "secondary", when: (s) => s !== "pending" },
+  { decision: "approve", next: "approved", label: "Approve", done: "Lead approved", variant: "success", when: (s) => s === "pending" || s === "rejected" },
+  { decision: "convert", next: "converted", label: "Mark converted", done: "Lead marked as converted", variant: "primary", when: (s) => s === "approved" },
+  { decision: "reject", next: "rejected", label: "Reject", done: "Lead rejected", variant: "danger", when: (s) => s === "pending" || s === "approved" },
+  { decision: "reopen", next: "pending", label: "Reopen for review", done: "Lead reopened for review", variant: "secondary", when: (s) => s !== "pending" },
 ];
 
 function Row({ label, children }: { label: string; children: ReactNode }) {
@@ -39,7 +41,9 @@ function Photos({ images }: { images?: string[] }) {
         .filter((src) => /^(https?:|data:image\/)/.test(src))
         .map((src, i) => (
           <a key={i} href={src} target="_blank" rel="noopener noreferrer">
-            <img src={src} alt={`Photo ${i + 1}`} loading="lazy" />
+            <Photo src={src} alt={`Photo ${i + 1}`} size={120}>
+              <ImageOff size={20} />
+            </Photo>
           </a>
         ))}
     </div>
@@ -119,7 +123,7 @@ export function LeadDrawer({
 }) {
   const api = mode === "admin" ? adminApi : staffApi;
   const { toast, confirm } = useFeedback();
-  const { data: lead, error, loading, reload, setData } = useAsync(() => api.lead(leadId), [leadId, mode]);
+  const { data: lead, error, reload, setData, optimistic } = useAsync(() => api.lead(leadId), [leadId, mode]);
   const [agentId, setAgentId] = useState("");
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
@@ -134,10 +138,11 @@ export function LeadDrawer({
     onChanged(next);
   };
 
-  const run = async (key: string, action: () => Promise<Lead>, message: string) => {
+  /** Shows `change` at once; the server's answer follows, or the old lead comes back with the error. */
+  const run = async (key: string, change: Partial<Lead>, action: () => Promise<Lead>, message: string) => {
     setBusy(key);
     try {
-      changed(await action());
+      onChanged(await optimistic((l) => ({ ...l, ...change }), action, (_, saved) => saved));
       toast(message);
       return true;
     } catch (err) {
@@ -148,16 +153,18 @@ export function LeadDrawer({
     }
   };
 
-  if (loading && !lead)
-    return (
-      <Drawer title="Lead" onClose={onClose}>
-        <Spinner />
-      </Drawer>
-    );
   if (error || !lead)
     return (
       <Drawer title="Lead" onClose={onClose}>
-        <ErrorBox error={error ?? "Lead not found"} onRetry={() => reload()} />
+        {error ? (
+          <ErrorBox error={error} onRetry={() => reload()} />
+        ) : (
+          [3, 9].map((rows) => (
+            <section key={rows} className="panel">
+              <DetailsSkeleton rows={rows} />
+            </section>
+          ))
+        )}
       </Drawer>
     );
 
@@ -171,11 +178,14 @@ export function LeadDrawer({
   const rooms = lead.roomInventory ?? {};
   const done = lead.completion;
 
-  const assign = () =>
-    run("assign", () => api.assignLead(lead._id, agentId || null), agentId ? "Lead assigned" : "Assignment removed");
+  const assign = () => {
+    const agent = fieldAgents.find((a) => a._id === agentId);
+    const change = { assignedAgentId: agentId || null, assignedAgentName: agent?.name ?? (agentId ? lead.assignedAgentName : ""), assignedAgentCode: agent?.employeeCode ?? "", fieldVerified: false };
+    return run("assign", change, () => api.assignLead(lead._id, agentId || null), agentId ? "Lead assigned" : "Assignment removed");
+  };
 
-  const decide = async (decision: LeadDecision, done: string) => {
-    if (await run(decision, () => adminApi.decideLead(lead._id, decision, note), done)) setNote("");
+  const decide = async ({ decision, next, done }: (typeof DECISIONS)[number]) => {
+    if (await run(decision, { status: next }, () => adminApi.decideLead(lead._id, decision, note), done)) setNote("");
   };
 
   const remove = async () => {
@@ -258,7 +268,7 @@ export function LeadDrawer({
               <select value={agentId} onChange={(e) => setAgentId(e.target.value)} aria-label="Field agent">
                 <AgentOptions agents={fieldAgents} district={mode === "staff" ? fixedArea?.district : lead.location?.district} current={current} />
               </select>
-              <Button variant="primary" onClick={assign} busy={busy === "assign"} disabled={agentId === currentId}>
+              <Button variant="primary" onClick={assign} busy={busy === "assign"} disabled={busy !== null || agentId === currentId}>
                 {agentId ? (currentId ? "Reassign" : "Assign") : "Unassign"}
               </Button>
             </div>
@@ -305,7 +315,7 @@ export function LeadDrawer({
             <textarea rows={2} placeholder="Note for this decision (optional)" value={note} onChange={(e) => setNote(e.target.value)} maxLength={1000} />
             <div className="button-row">
               {DECISIONS.filter((d) => d.when(lead.status)).map((d) => (
-                <Button key={d.decision} size="sm" variant={d.variant} busy={busy === d.decision} onClick={() => decide(d.decision, d.done)}>
+                <Button key={d.decision} size="sm" variant={d.variant} disabled={busy !== null} onClick={() => decide(d)}>
                   {d.label}
                 </Button>
               ))}

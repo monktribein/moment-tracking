@@ -5,7 +5,7 @@ serves no pages. It is shared by many companies, and has these sign-ins:
 
 | Who | Signs in with | Can |
 | --- | --- | --- |
-| **Platform owner** | email + password (*Email* on the sign-in page) | **Companies**: add a company with its Super Admin, add more Super Admins, reset their passwords, suspend a company or an admin. Sees each company's totals, never its records |
+| **Platform owner** | email + password (*Email* on the sign-in page) | **Companies**: add a company with its Super Admin, add more Super Admins, reset their passwords, suspend a company or an admin. Sees each company's totals, never its records. **API speed**: how fast the server answers (p95, against the limit), its slowest addresses and the state of its parts |
 | **Super Admin** (per company) | email + password (*Email* on the sign-in page) | Everything inside their own company: overview, leads (review, assign, edit, delete), staff accounts of every role, attendance, live GPS tracking and routes, regions, own password. Never sees another company |
 | **Lead executive** (and supervisors) | mobile number + password (*Mobile number* on the sign-in page) | Add leads and assign each one to a field agent of their own district; reassign while the lead is pending; see the district's field agents |
 
@@ -27,6 +27,21 @@ npm run dev        # http://localhost:5173
 To use another API, copy `.env.example` to `.env` and set `VITE_API_URL` (it must end in `/api`).
 Outside production, the backend accepts any `http://localhost:*` origin, so no CORS change is needed
 locally.
+
+## How people stay signed in
+
+| `VITE_API_URL` | The session is kept in |
+| --- | --- |
+| the API's full address, e.g. `https://moment-tracking.onrender.com/api` | this browser's storage, as a token |
+| `/api` | a cookie that no script on the page can read (HttpOnly, Secure, SameSite=Strict) |
+
+With `/api` the browser only talks to the dashboard's own address, and the host passes `/api/*` on to the API.
+On Vercel `vercel.json` does that; change the address there when the API moves. `npm run dev` passes `/api` on to the
+address in `vite.config.ts`, **which is the live API**.
+
+To switch: set `VITE_API_URL=/api` for the *Preview* environment only, open that deployment, sign in, reload, upload a
+photo and sign out. When all of it works, set it for *Production* too. Everybody has to sign in once more after the
+switch. The API then sees the host's address instead of the visitor's; its limits per account are not affected.
 
 ## Google Maps key
 
@@ -95,6 +110,16 @@ A merge to `main` deploys to production; other branches get a preview link. The 
 Then add the dashboard's address (e.g. `https://movement-tracking-dashboard.onrender.com`) to the
 backend's `CORS_ORIGINS` and redeploy the backend; without it the browser blocks every request.
 `VITE_*` values are built into the files, so changing one needs a new deploy of the dashboard.
+
+## Loading, saving and speed
+
+- Pages are loaded when they are opened (`src/lazyPage.ts`) and show grey shapes in the place of what comes
+  (`src/components/Skeleton.tsx`), so nothing jumps. Fonts are part of the build; nothing is fetched from Google Fonts.
+- `useAsync` (`src/hooks.ts`) keeps the last data on the screen while it refreshes. Its `optimistic` shows a change
+  at once and takes it back when the server refuses it.
+- Every save carries an `Idempotency-Key` (`src/api.ts`), so pressing twice or trying again saves once. Requests
+  have a time limit, and reads are tried again after a network fault.
+- Search boxes ask the server after a pause in the typing (`useDebounced`).
 
 ## Checks
 

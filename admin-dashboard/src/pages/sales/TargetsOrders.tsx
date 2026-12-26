@@ -1,5 +1,5 @@
 import { useMemo, useState, type FormEvent } from "react";
-import { BarChart3, CalendarCheck, Package, Pencil, PieChart, Plus, Search, ShoppingCart, Target, Wallet } from "lucide-react";
+import { BarChart3, CalendarCheck, Package, Pencil, PieChart, Plus, SearchX, ShoppingCart, Target, Wallet } from "lucide-react";
 import { eco, type Row } from "../../eco/api";
 import { can, ROLE_NAMES } from "../../eco/access";
 import { CategoryBars, Donut, ECO_COLORS } from "../../eco/charts";
@@ -7,7 +7,8 @@ import { inDateTime, inr, monthLabel, todayIn, words } from "../../eco/format";
 import { StatusBadge, useAction } from "../../eco/ui";
 import { useViewer } from "../../eco/viewer";
 import { Kpi, Panel } from "../../eco/widgets";
-import { Badge, Button, Empty, ErrorBox, Field, Modal, PageHeader, Spinner, Tabs } from "../../components/ui";
+import { DashboardSkeleton } from "../../components/Skeleton";
+import { Badge, Button, Empty, ErrorBox, Field, Modal, PageHeader, SearchBox, Tabs } from "../../components/ui";
 import { useAsync } from "../../hooks";
 
 const ORDER_STATUS_COLORS: Record<string, string> = {
@@ -105,9 +106,9 @@ export default function TargetsOrders() {
       {data.error ? (
         <ErrorBox error={data.error} onRetry={() => data.reload()} />
       ) : !x ? (
-        <Spinner />
+        <DashboardSkeleton />
       ) : (
-        <>
+        <div className={data.loading ? "is-reloading" : undefined} aria-busy={data.loading}>
           <div className="kpi-grid kpi-grid-4">
             <Kpi
               icon={<Package size={22} />}
@@ -171,10 +172,7 @@ export default function TargetsOrders() {
               />
               {tab === "orders" && (
                 <div className="filters">
-                  <div className="search">
-                    <Search size={16} />
-                    <input placeholder="Order no., distributor, executive…" value={orderSearch} onChange={(e) => setOrderSearch(e.target.value)} />
-                  </div>
+                  <SearchBox placeholder="Order no., distributor, executive…" value={orderSearch} onSearch={setOrderSearch} />
                 </div>
               )}
             </div>
@@ -186,7 +184,7 @@ export default function TargetsOrders() {
                 </Empty>
               ) : (
                 <div className="table-wrap">
-                  <table className="table">
+                  <table className="table table-cards">
                     <thead>
                       <tr>
                         <th>Executive</th>
@@ -207,12 +205,12 @@ export default function TargetsOrders() {
                             <div className="cell-sub">{r.employeeCode} · {ROLE_NAMES[r.role as keyof typeof ROLE_NAMES] ?? r.role}</div>
                             {r.notes && <div className="cell-sub">{r.notes}</div>}
                           </td>
-                          <td className="num"><b>{r.actualUnits}</b> / {r.targetUnits}</td>
-                          <td className="num"><b>{inr(r.actualAmount)}</b> / {inr(r.targetAmount)}</td>
-                          <td className="num">{r.actualVisits} / {r.targetVisits}</td>
-                          <td className="num">{r.actualLeads} / {r.targetLeads}</td>
-                          <td className="num">{r.ordersCount}</td>
-                          <td>
+                          <td data-label="Units (ach / tgt)" className="num"><b>{r.actualUnits}</b> / {r.targetUnits}</td>
+                          <td data-label="Order value (ach / tgt)" className="num"><b>{inr(r.actualAmount)}</b> / {inr(r.targetAmount)}</td>
+                          <td data-label="Visits" className="num">{r.actualVisits} / {r.targetVisits}</td>
+                          <td data-label="Leads" className="num">{r.actualLeads} / {r.targetLeads}</td>
+                          <td data-label="Orders" className="num">{r.ordersCount}</td>
+                          <td data-label="Progress">
                             <Badge tone={(r.unitPct ?? 0) >= 100 ? "green" : (r.unitPct ?? 0) >= 50 ? "amber" : "gray"}>
                               {r.unitPct ?? 0}% units · {r.amountPct ?? 0}% value
                             </Badge>
@@ -230,11 +228,13 @@ export default function TargetsOrders() {
                   </table>
                 </div>
               )
-            ) : !filteredOrders.length ? (
-              <Empty icon={<ShoppingCart size={28} />} title="No orders for this month" />
+            ) : !filteredOrders.length && orders.length ? (
+              <Empty icon={<SearchX size={28} />} title="Nothing matches">Try another search.</Empty>
+            ) : !orders.length ? (
+              <Empty icon={<ShoppingCart size={28} />} title="No orders for this month">Orders of the executives' distributors appear here as they are placed.</Empty>
             ) : (
               <div className="table-wrap">
-                <table className="table">
+                <table className="table table-cards">
                   <thead>
                     <tr>
                       <th>Order #</th>
@@ -253,15 +253,15 @@ export default function TargetsOrders() {
                           <div className="cell-title mono">{o.requestNo}</div>
                           <div className="cell-sub">{inDateTime(o.createdAt)} · {o.source}</div>
                         </td>
-                        <td>
+                        <td data-label="Distributor">
                           <div>{o.distributorName}</div>
                           <div className="cell-sub mono">{o.distributorCode}</div>
                         </td>
-                        <td>{o.ownerName}</td>
-                        <td className="num">{o.units}</td>
-                        <td className="num">{o.amount ? inr(o.amount) : "—"}</td>
-                        <td><StatusBadge status={o.paymentStatus} /></td>
-                        <td><StatusBadge status={o.status} /></td>
+                        <td data-label="Sales executive">{o.ownerName}</td>
+                        <td data-label="Units" className="num">{o.units}</td>
+                        <td data-label="Amount" className="num">{o.amount ? inr(o.amount) : "—"}</td>
+                        <td data-label="Payment"><StatusBadge status={o.paymentStatus} /></td>
+                        <td data-label="Status"><StatusBadge status={o.status} /></td>
                       </tr>
                     ))}
                   </tbody>
@@ -269,7 +269,7 @@ export default function TargetsOrders() {
               </div>
             )}
           </div>
-        </>
+        </div>
       )}
 
       {editing && (

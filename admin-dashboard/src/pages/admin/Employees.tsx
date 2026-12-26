@@ -1,6 +1,6 @@
 import { useMemo, useState, type FormEvent } from "react";
 import { useSearchParams } from "react-router-dom";
-import { BarChart3, Briefcase, KeyRound, Pencil, PieChart, Plus, Search, UserCheck, Users, UserX, Wallet } from "lucide-react";
+import { BarChart3, Briefcase, KeyRound, Pencil, PieChart, Plus, UserCheck, Users, UserX, Wallet } from "lucide-react";
 import { eco, type Row } from "../../eco/api";
 import { EMPLOYEE_ROLES_BY_INDUSTRY, ROLE_NAMES } from "../../eco/access";
 import { CategoryBars, Donut, ECO_COLORS } from "../../eco/charts";
@@ -8,8 +8,8 @@ import { inDate, inr } from "../../eco/format";
 import { DataTable, ReasonModal, StatusBadge, TempPasswordModal, useAction, usePaged } from "../../eco/ui";
 import { useViewer } from "../../eco/viewer";
 import { Kpi, Panel } from "../../eco/widgets";
-import { Badge, Button, ErrorBox, Field, Modal, PageHeader } from "../../components/ui";
-import { useAsync, useDebounced } from "../../hooks";
+import { Badge, Button, ErrorBox, Field, Modal, PageHeader, SearchBox } from "../../components/ui";
+import { useAsync } from "../../hooks";
 
 type RoleOption = { code: string; name: string };
 
@@ -23,10 +23,9 @@ export default function Employees() {
   const viewer = useViewer();
   const isAdmin = viewer.role === "admin";
   const [params, setParams] = useSearchParams();
-  const [search, setSearch] = useState("");
+  const [term, setTerm] = useState("");
   const [role, setRole] = useState("");
   const [active, setActive] = useState("");
-  const term = useDebounced(search.trim());
   const [editing, setEditing] = useState<Row | "new" | null>(params.get("new") && isAdmin ? "new" : null);
   const [toggling, setToggling] = useState<Row | null>(null);
   const [temp, setTemp] = useState<{ who: string; password: string } | null>(null);
@@ -93,17 +92,18 @@ export default function Employees() {
         }
       />
       <div className="kpi-grid kpi-grid-4">
-        <Kpi icon={<Users size={22} />} tone="blue" label="Total employees" value={allStaff.loading && !allStaff.data ? "—" : stats.total} />
-        <Kpi icon={<UserCheck size={22} />} tone="green" label="Active staff" value={allStaff.loading && !allStaff.data ? "—" : stats.activeCount} hint={`${stats.inactiveCount} inactive`} />
-        <Kpi icon={<Briefcase size={22} />} tone="violet" label="Active roles" value={allStaff.loading && !allStaff.data ? "—" : stats.roleCount} />
-        <Kpi icon={<Wallet size={22} />} tone="teal" label="Monthly salary base" value={allStaff.loading && !allStaff.data ? "—" : inr(stats.payrollBase)} hint="active employees" />
+        <Kpi icon={<Users size={22} />} tone="blue" label="Total employees" value={!allStaff.data ? "—" : stats.total} />
+        <Kpi icon={<UserCheck size={22} />} tone="green" label="Active staff" value={!allStaff.data ? "—" : stats.activeCount} hint={allStaff.data ? `${stats.inactiveCount} inactive` : "\u00a0"} />
+        <Kpi icon={<Briefcase size={22} />} tone="violet" label="Active roles" value={!allStaff.data ? "—" : stats.roleCount} />
+        <Kpi icon={<Wallet size={22} />} tone="teal" label="Monthly salary base" value={!allStaff.data ? "—" : inr(stats.payrollBase)} hint="active employees" />
       </div>
       <div className="dash-grid">
         <Panel title="Headcount by role" icon={<BarChart3 size={18} />}>
-          <CategoryBars items={stats.roleBars} />
+          <CategoryBars loading={!allStaff.data} items={stats.roleBars} />
         </Panel>
         <Panel title="Account status" icon={<PieChart size={18} />}>
           <Donut
+            loading={!allStaff.data}
             centerLabel="Employees"
             center={stats.total}
             parts={[
@@ -114,16 +114,13 @@ export default function Employees() {
           />
         </Panel>
         <Panel title="Headcount by department" icon={<Briefcase size={18} />}>
-          <CategoryBars items={stats.deptBars} />
+          <CategoryBars loading={!allStaff.data} items={stats.deptBars} />
         </Panel>
       </div>
       <div className="card">
         <div className="toolbar">
           <div className="filters">
-            <div className="search">
-              <Search size={16} />
-              <input placeholder="Name, mobile, email, code…" value={search} onChange={(e) => (setSearch(e.target.value), list.setPage(1))} />
-            </div>
+            <SearchBox placeholder="Name, mobile, email, code…" value={term} onSearch={(t) => (setTerm(t), list.setPage(1))} />
             <select value={role} onChange={(e) => (setRole(e.target.value), list.setPage(1))} aria-label="Role">
               <option value="">All roles</option>
               {roles.map((r) => (
@@ -141,8 +138,11 @@ export default function Employees() {
         </div>
         <DataTable
           state={list}
-          empty={term || role || active ? "No employees match" : "No employees yet"}
-          emptyHint={isAdmin && !term ? "Add your first team member with Add employee." : undefined}
+          empty="No employees yet"
+          emptyHint={isAdmin ? "Add your first team member: they sign in with their mobile number." : undefined}
+          emptyIcon={<Users size={28} />}
+          emptyAction={isAdmin && <Button variant="primary" icon={<Plus size={16} />} onClick={() => setEditing("new")}>Add employee</Button>}
+          filtered={Boolean(term || role || active)}
           columns={[
             { key: "name", label: "Employee", render: (r) => (<><div className="cell-title">{r.name}</div><div className="cell-sub">{r.employeeCode} · {r.mobile}</div></>) },
             { key: "role", label: "Role", render: (r) => <Badge tone="blue">{r.roleName || roleName(r.role)}</Badge> },

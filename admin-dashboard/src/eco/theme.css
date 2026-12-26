@@ -1,6 +1,6 @@
 /* Eco Sor look (design: Eco-Sor-Solar-ERP.pdf). Loaded after styles.css and eco.css. */
 :root {
-  font-family: Inter, "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;
+  font-family: Inter, "Inter Fallback", "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;
   --radius: 14px;
   --shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 4px 14px rgba(15, 23, 42, 0.06);
   --bg: #f3f6fb;
@@ -11,7 +11,7 @@ h3,
 .kpi-value,
 .topbar-title,
 .eco-wordmark {
-  font-family: Poppins, Inter, "Segoe UI", system-ui, sans-serif;
+  font-family: Poppins, "Poppins Fallback", Inter, "Inter Fallback", "Segoe UI", system-ui, sans-serif;
 }
 .page-header h1 {
   font-size: 22px;
@@ -39,6 +39,7 @@ h3,
   letter-spacing: 0.01em;
   color: var(--primary);
   line-height: 1;
+  white-space: nowrap;
 }
 .eco-bolt {
   color: var(--accent);
@@ -252,7 +253,7 @@ h3,
 
 /* KPI cards with coloured icon circles */
 .kpi-grid {
-  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(215px, 1fr));
 }
 .kpi-grid.kpi-grid-4 {
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -260,11 +261,6 @@ h3,
 @media (max-width: 1100px) {
   .kpi-grid.kpi-grid-4 {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-@media (max-width: 600px) {
-  .kpi-grid.kpi-grid-4 {
-    grid-template-columns: 1fr;
   }
 }
 .kpi.with-icon {
@@ -332,6 +328,44 @@ h3,
 .kpi-card-teal { background: linear-gradient(180deg, #f0fdfa, #fff); border-color: #ccf5ee; }
 .kpi-card-amber { background: linear-gradient(180deg, #fffaeb, #fff); border-color: #fde9b5; }
 
+/* Phones: two number cards to a row, the icon above the number. */
+@media (max-width: 600px) {
+  .kpi-grid,
+  .kpi-grid.kpi-grid-4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .kpi.with-icon {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 12px;
+  }
+  .kpi.with-icon .kpi-value {
+    font-size: 20px;
+    overflow-wrap: anywhere;
+  }
+  .kpi.with-icon .kpi-label {
+    font-size: 12.5px;
+  }
+  .kpi-icon,
+  .sk-kpi > .sk:first-child {
+    width: 36px !important;
+    height: 36px !important;
+  }
+  .kpi-icon svg {
+    width: 18px;
+    height: 18px;
+  }
+  /* An odd one out takes the whole row. */
+  .kpi.with-icon:not(.sk-kpi):last-child:nth-child(odd),
+  .kpi.sk-kpi:last-child:nth-child(even) {
+    grid-column: 1 / -1;
+    flex-direction: row;
+    align-items: center;
+  }
+}
+
 /* Dashboard panels */
 .dash-grid {
   display: grid;
@@ -359,6 +393,15 @@ h3,
   display: flex;
   align-items: center;
   gap: 8px;
+}
+.eco-panel-head > button {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+.eco-panel .table:not(.table-cards) th:not(:first-child, :last-child),
+.eco-panel .table:not(.table-cards) td:not(:first-child, :last-child) {
+  padding-left: 8px;
+  padding-right: 8px;
 }
 .eco-panel-icon {
   color: var(--primary);
@@ -413,6 +456,12 @@ h3,
 .mini-list .mini-main {
   flex: 1;
   min-width: 0;
+}
+.mini-list.wrap li {
+  flex-wrap: wrap;
+}
+.mini-list.wrap .mini-main {
+  flex-basis: 110px;
 }
 .mini-list .mini-icon {
   width: 32px;
@@ -500,7 +549,7 @@ h3,
   font-size: 24px;
   font-weight: 800;
   fill: #0f2a6b;
-  font-family: Poppins, Inter, sans-serif;
+  font-family: Poppins, "Poppins Fallback", Inter, "Inter Fallback", sans-serif;
 }
 .eco-donut-label {
   font-size: 11px;
@@ -533,17 +582,23 @@ h3,
 .eco-catbars {
   display: flex;
   align-items: flex-end;
-  gap: 12px;
+  gap: 8px;
   padding-top: 20px;
 }
 .eco-catbar {
   flex: 1;
   display: flex;
   flex-direction: column;
-  align-items: center;
-  justify-content: flex-end;
   height: 100%;
   min-width: 0;
+}
+.eco-catbar-plot {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
 }
 .eco-catbar span {
   width: 70%;
@@ -553,6 +608,7 @@ h3,
 }
 .eco-catbar b {
   font-size: 13px;
+  line-height: 18px;
   margin-bottom: 4px;
 }
 .eco-catbar small {
@@ -562,7 +618,46 @@ h3,
   text-align: center;
   line-height: 1.2;
   height: 2.4em;
+  flex-shrink: 0;
   overflow: hidden;
+  overflow-wrap: anywhere;
+  hyphens: auto;
+}
+.eco-no-data {
+  display: grid;
+  place-items: center;
+  margin: 0;
+  text-align: center;
+}
+.eco-catrows {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-evenly;
+  gap: 6px;
+}
+.eco-catrow {
+  display: grid;
+  grid-template-columns: minmax(84px, 38%) 1fr auto;
+  align-items: center;
+  gap: 10px;
+}
+.eco-catrow small {
+  font-size: 12px;
+  line-height: 1.2;
+  color: #475569;
+  overflow-wrap: anywhere;
+}
+.eco-catrow span {
+  display: block;
+  height: 12px;
+  min-width: 3px;
+  border-radius: 0 4px 4px 0;
+}
+.eco-catrow b {
+  min-width: 22px;
+  font-size: 13px;
+  line-height: 18px;
+  text-align: right;
 }
 
 /* Distributor portal */
@@ -603,7 +698,7 @@ h3,
 }
 .glance-tile b {
   font-size: 22px;
-  font-family: Poppins, Inter, sans-serif;
+  font-family: Poppins, "Poppins Fallback", Inter, "Inter Fallback", sans-serif;
 }
 .product-grid {
   display: grid;
@@ -671,6 +766,10 @@ h3,
 @media (max-width: 1200px) {
   .dash-grid {
     grid-template-columns: 1fr 1fr;
+  }
+  /* The third of three panels takes the whole second row. */
+  .dash-grid > :last-child:nth-child(odd) {
+    grid-column: 1 / -1;
   }
 }
 @media (max-width: 960px) {

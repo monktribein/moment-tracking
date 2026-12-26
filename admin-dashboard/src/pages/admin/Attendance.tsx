@@ -1,9 +1,10 @@
 import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { CalendarCheck, CalendarX, Clock, LogOut, RefreshCw, Search } from "lucide-react";
+import { CalendarCheck, CalendarX, Clock, LogOut, RefreshCw, Users } from "lucide-react";
 import { adminApi } from "../../api";
 import { RoleBadge } from "../../components/badges";
-import { Badge, Button, Empty, ErrorBox, PageHeader, Spinner, StatCard, Tabs } from "../../components/ui";
+import { TableSkeleton } from "../../components/Skeleton";
+import { Badge, Button, Empty, ErrorBox, PageHeader, SearchBox, StatCard, Tabs } from "../../components/ui";
 import { fmtDate, fmtDuration, fmtKm, fmtTime, place } from "../../format";
 import { useAsync, useInterval } from "../../hooks";
 
@@ -37,12 +38,13 @@ export default function Attendance() {
     out: rows.filter((r) => r.out).length,
     absent: rows.filter((r) => r.absent).length,
   };
+  const count = (key: Show) => (data.data ? counts[key] : "—");
 
   const shown = rows.filter((r) => {
     if (show === "duty" && !r.onDuty) return false;
     if (show === "out" && !r.out) return false;
     if (show === "absent" && !r.absent) return false;
-    const q = search.trim().toLowerCase();
+    const q = search.toLowerCase();
     return !q || [r.staff.name, r.staff.phone, r.staff.district, r.staff.employeeCode].some((v) => String(v ?? "").toLowerCase().includes(q));
   });
 
@@ -59,15 +61,13 @@ export default function Attendance() {
       />
       {data.error && !data.data ? (
         <ErrorBox error={data.error} onRetry={() => data.reload()} />
-      ) : !data.data ? (
-        <Spinner />
       ) : (
         <>
           <div className="stat-grid stat-grid-4">
-            <StatCard label="Field team" value={counts.all} icon={<CalendarCheck size={20} />} onClick={() => setShow("all")} />
-            <StatCard label="On duty now" value={counts.duty} tone="green" icon={<Clock size={20} />} onClick={() => setShow("duty")} />
-            <StatCard label="Checked out" value={counts.out} tone="blue" icon={<LogOut size={20} />} onClick={() => setShow("out")} />
-            <StatCard label="Not checked in" value={counts.absent} tone="amber" icon={<CalendarX size={20} />} onClick={() => setShow("absent")} />
+            <StatCard label="Field team" value={count("all")} icon={<CalendarCheck size={20} />} onClick={() => setShow("all")} />
+            <StatCard label="On duty now" value={count("duty")} tone="green" icon={<Clock size={20} />} onClick={() => setShow("duty")} />
+            <StatCard label="Checked out" value={count("out")} tone="blue" icon={<LogOut size={20} />} onClick={() => setShow("out")} />
+            <StatCard label="Not checked in" value={count("absent")} tone="amber" icon={<CalendarX size={20} />} onClick={() => setShow("absent")} />
           </div>
           <div className="card">
             <div className="toolbar">
@@ -75,24 +75,29 @@ export default function Attendance() {
                 value={show}
                 onChange={setShow}
                 items={[
-                  { value: "all", label: "Everyone", count: counts.all },
-                  { value: "duty", label: "On duty", count: counts.duty },
-                  { value: "out", label: "Checked out", count: counts.out },
-                  { value: "absent", label: "Not checked in", count: counts.absent },
+                  { value: "all", label: "Everyone", count: count("all") },
+                  { value: "duty", label: "On duty", count: count("duty") },
+                  { value: "out", label: "Checked out", count: count("out") },
+                  { value: "absent", label: "Not checked in", count: count("absent") },
                 ]}
               />
               <div className="toolbar-right">
-                <div className="search">
-                  <Search size={16} />
-                  <input placeholder="Search name, phone, district…" value={search} onChange={(e) => setSearch(e.target.value)} />
-                </div>
+                <SearchBox placeholder="Search name, phone, district…" value={search} onSearch={setSearch} />
               </div>
             </div>
-            {!shown.length ? (
-              <Empty title={rows.length ? "Nobody here" : "No field agents yet"}>{rows.length ? "Try another filter." : "Add field agents under Staff."}</Empty>
+            {!data.data ? (
+              <TableSkeleton head={["Name", "District", "Today", "Check-in", "Check-out", "Hours", "Distance", "Days present", "Last present"]} />
+            ) : !shown.length ? (
+              <Empty
+                icon={<Users size={28} />}
+                title={rows.length ? (search ? "Nobody matches" : "Nobody here right now") : "No field agents yet"}
+                action={!rows.length && <Button variant="primary" onClick={() => navigate("/staff")}>Go to Staff</Button>}
+              >
+                {rows.length ? "Try another search or tab." : "Add your field agents under Staff. Their check-ins then appear here."}
+              </Empty>
             ) : (
               <div className="table-wrap">
-                <table className="table">
+                <table className="table table-cards">
                   <thead>
                     <tr>
                       <th>Name</th>
@@ -115,14 +120,14 @@ export default function Attendance() {
                             <RoleBadge role={staff.role} />
                           </div>
                         </td>
-                        <td>{place(staff) || "—"}</td>
-                        <td>{onDuty ? <Badge tone="green">On duty</Badge> : out ? <Badge tone="blue">Checked out</Badge> : <Badge tone="amber">Not checked in</Badge>}</td>
-                        <td className="nowrap">{today?.checkInTime ? fmtTime(today.checkInTime) : "—"}</td>
-                        <td className="nowrap">{today?.checkOutTime ? fmtTime(today.checkOutTime) : "—"}</td>
-                        <td className="num">{today?.totalWorkingMinutes ? fmtDuration(today.totalWorkingMinutes) : "—"}</td>
-                        <td className="num">{today?.distanceKm !== null && today?.distanceKm !== undefined ? fmtKm(today.distanceKm) : "—"}</td>
-                        <td className="num">{totals?.daysPresent ?? 0}</td>
-                        <td className="nowrap">{totals?.lastAttendanceDate ? fmtDate(totals.lastAttendanceDate) : "—"}</td>
+                        <td data-label="District">{place(staff) || "—"}</td>
+                        <td data-label="Today">{onDuty ? <Badge tone="green">On duty</Badge> : out ? <Badge tone="blue">Checked out</Badge> : <Badge tone="amber">Not checked in</Badge>}</td>
+                        <td data-label="Check-in" className="nowrap">{today?.checkInTime ? fmtTime(today.checkInTime) : "—"}</td>
+                        <td data-label="Check-out" className="nowrap">{today?.checkOutTime ? fmtTime(today.checkOutTime) : "—"}</td>
+                        <td data-label="Hours" className="num">{today?.totalWorkingMinutes ? fmtDuration(today.totalWorkingMinutes) : "—"}</td>
+                        <td data-label="Distance" className="num">{today?.distanceKm !== null && today?.distanceKm !== undefined ? fmtKm(today.distanceKm) : "—"}</td>
+                        <td data-label="Days present" className="num">{totals?.daysPresent ?? 0}</td>
+                        <td data-label="Last present" className="nowrap">{totals?.lastAttendanceDate ? fmtDate(totals.lastAttendanceDate) : "—"}</td>
                       </tr>
                     ))}
                   </tbody>

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { CheckCircle2, FileCheck2, PackageCheck, Pencil, XCircle } from "lucide-react";
 import { eco, type Row } from "./api";
@@ -6,7 +6,8 @@ import { can, type Viewer } from "./access";
 import { inDate, inDateTime, inr, words } from "./format";
 import { PurchaseForm, PAYMENT_METHODS } from "./PurchaseForm";
 import { KV, ReasonModal, SignedImageButton, StatusBadge, Timeline } from "./ui";
-import { Button, ErrorBox, Field, Modal, Spinner, useFeedback } from "../components/ui";
+import { ListSkeleton, RecordSkeleton, TextSkeleton } from "../components/Skeleton";
+import { Button, ErrorBox, Field, Modal, useFeedback } from "../components/ui";
 import { useAsync } from "../hooks";
 import { useAction } from "./ui";
 
@@ -14,9 +15,10 @@ const methodName = (m: string) => PAYMENT_METHODS.find(([v]) => v === m)?.[1] ??
 
 /**
  * A purchase request with items, the active payment, version history and status timeline, and the
- * actions the viewer is allowed to take. Shared by the admin screen and the distributor portal.
+ * actions the viewer is allowed to take. Shared by the admin screen and the distributor portal, which
+ * shows its own card `before` the rest, from the same request and history.
  */
-export function RequestDetail({ id, viewer, portal }: { id: string; viewer: Viewer; portal?: boolean }) {
+export function RequestDetail({ id, viewer, portal, before }: { id: string; viewer: Viewer; portal?: boolean; before?: (request: Row, history: Row | undefined) => ReactNode }) {
   const r = useAsync(() => eco.request(id), [id]);
   const h = useAsync(() => eco.requestHistory(id), [id]);
   const [dialog, setDialog] = useState<"reject" | "rejectPayment" | "verify" | "process" | "cancel" | "correct" | null>(null);
@@ -25,7 +27,7 @@ export function RequestDetail({ id, viewer, portal }: { id: string; viewer: View
   const refresh = () => (r.reload(true), h.reload(true));
 
   if (r.error) return <ErrorBox error={r.error} onRetry={() => r.reload()} />;
-  if (!r.data) return <Spinner />;
+  if (!r.data) return <RecordSkeleton />;
   const x = r.data;
   const p = x.payment;
   const isOwner = portal || x.creatorUserId === undefined || can(viewer, "purchases.create");
@@ -43,6 +45,7 @@ export function RequestDetail({ id, viewer, portal }: { id: string; viewer: View
 
   return (
     <>
+      {before?.(x, h.data)}
       <div className="card">
         <div className="card-head">
           <div>
@@ -78,11 +81,11 @@ export function RequestDetail({ id, viewer, portal }: { id: string; viewer: View
         <div className="card">
           <div className="card-head"><h2>Items</h2></div>
           <div className="table-wrap">
-            <table className="table">
+            <table className="table table-cards">
               <thead><tr><th>Product</th><th>Model</th><th>SKU</th><th className="num">Qty</th><th>Remarks</th></tr></thead>
               <tbody>
                 {x.items.map((i: Row) => (
-                  <tr key={i.id}><td>{i.productSnapshot?.name}</td><td>{i.productSnapshot?.model}</td><td className="mono">{i.productSnapshot?.sku}</td><td className="num">{i.quantity}</td><td>{i.remarks || "—"}</td></tr>
+                  <tr key={i.id}><td>{i.productSnapshot?.name}</td><td data-label="Model">{i.productSnapshot?.model}</td><td data-label="SKU" className="mono">{i.productSnapshot?.sku}</td><td data-label="Qty" className="num">{i.quantity}</td><td data-label="Remarks">{i.remarks || "—"}</td></tr>
                 ))}
               </tbody>
             </table>
@@ -132,12 +135,12 @@ export function RequestDetail({ id, viewer, portal }: { id: string; viewer: View
       <div className="two-col">
         <div className="card">
           <div className="card-head"><h2>Status timeline</h2></div>
-          {h.error ? <ErrorBox error={h.error} /> : !h.data ? <Spinner /> : <Timeline items={timeline} format={inDateTime} />}
+          {h.error ? <ErrorBox error={h.error} /> : !h.data ? <ListSkeleton rows={4} picture={false} /> : <Timeline items={timeline} format={inDateTime} />}
         </div>
         <div className="card">
           <div className="card-head"><h2>Versions and payments</h2></div>
           {!h.data ? (
-            <Spinner />
+            !h.error && <TextSkeleton lines={6} />
           ) : (
             <>
               {(h.data.versions ?? []).map((v: Row) => (

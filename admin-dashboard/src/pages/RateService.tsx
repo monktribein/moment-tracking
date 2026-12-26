@@ -5,7 +5,8 @@ import { eco, type Row } from "../eco/api";
 import { COMPLAINT_CATEGORIES } from "../eco/complaints";
 import { StarInput, Stars } from "../eco/Stars";
 import { inDateTime } from "../eco/format";
-import { Button, ErrorBox, Field, Spinner, errorText } from "../components/ui";
+import { TextSkeleton } from "../components/Skeleton";
+import { Button, ErrorBox, Field, errorText } from "../components/ui";
 import { useAsync } from "../hooks";
 
 /**
@@ -54,7 +55,7 @@ export default function RateService() {
         {page.error ? (
           <ErrorBox error={page.error} onRetry={() => page.reload()} />
         ) : !x ? (
-          <Spinner />
+          <TextSkeleton lines={7} />
         ) : (
           <>
             <p className="muted small">{x.companyName}</p>

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { ArrowLeft, BarChart3, CheckCircle2, Clock, Headset, MapPin, Package, PieChart, RefreshCw, RotateCcw, Search, UserCheck, UserRoundCog, Users, Wrench } from "lucide-react";
+import { ArrowLeft, BarChart3, CheckCircle2, Clock, Headset, MapPin, Package, PieChart, RefreshCw, RotateCcw, UserCheck, UserRoundCog, Users, Wrench } from "lucide-react";
 import { eco, type Row } from "../../eco/api";
 import { can } from "../../eco/access";
 import { CategoryBars, Donut, ECO_COLORS, TrendChart, changePct } from "../../eco/charts";
@@ -10,12 +10,21 @@ import { Stars } from "../../eco/Stars";
 import { DataTable, KV, ReasonModal, StatusBadge, Timeline, useAction, usePaged } from "../../eco/ui";
 import { useViewer } from "../../eco/viewer";
 import { Kpi, Panel, sumOf } from "../../eco/widgets";
-import { Badge, Button, ErrorBox, Field, Modal, PageHeader, Spinner } from "../../components/ui";
-import { useAsync, useDebounced } from "../../hooks";
+import { RecordSkeleton } from "../../components/Skeleton";
+import { Badge, Button, ErrorBox, Field, Modal, PageHeader, SearchBox } from "../../components/ui";
+import { useAsync } from "../../hooks";
 
 const STATUSES = ["open", "assigned", "in_progress", "pending", "resolved", "closed", "reopened"];
 const CATEGORIES = ["inverter_not_working", "inverter_error_code", "inverter_power_or_charging", "battery_not_charging", "battery_low_backup", "battery_discharge_or_not_working", "other_inverter_battery"];
 const CHART_PALETTE = [ECO_COLORS.blueBright, ECO_COLORS.green, ECO_COLORS.orange, ECO_COLORS.violet, ECO_COLORS.teal, ECO_COLORS.amber, ECO_COLORS.gray];
+
+/** The numbers of the support manager's dashboard; null for people who may not see them. */
+function useSupportNumbers(): Row | null | undefined {
+  const viewer = useViewer();
+  const allowed = ["admin", "support_manager"].includes(viewer.role) && can(viewer, "dashboard.view");
+  const numbers = useAsync(() => (allowed ? eco.dashboard("support-manager").catch(() => null) : Promise.resolve(null)), [allowed]);
+  return allowed ? numbers.data : null;
+}
 
 export function Complaints() {
   const navigate = useNavigate();
@@ -25,13 +34,11 @@ export function Complaints() {
   const [engineerId, setEngineerId] = useState("");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
-  const [search, setSearch] = useState("");
-  const term = useDebounced(search.trim());
+  const [term, setTerm] = useState("");
   const engineers = useEngineers();
-  const dash = useAsync(() => eco.dashboard("support-manager").catch(() => null), []);
+  const x = useSupportNumbers();
   const list = usePaged((page) => eco.complaints({ page, limit: 20, status, category, engineerId, from, to, search: term }), [status, category, engineerId, from, to, term]);
 
-  const x = dash.data;
   const c = (x?.complaints ?? {}) as Record<string, number>;
   const trend: Row[] = x?.trend ?? [];
   const resolved = (c.resolved ?? 0) + (c.closed ?? 0);
@@ -47,20 +54,21 @@ export function Complaints() {
   return (
     <>
       <PageHeader title="Complaints" subtitle="Raised by customers, distributors and dealers. Assign an engineer; a complaint closes with the customer's rating and OTP (after the rating, by itself in 2 days if no OTP is given)." />
-      {x && (
+      {x !== null && (
         <>
           <div className="kpi-grid kpi-grid-4">
-            <Kpi icon={<Headset size={22} />} tone="blue" label="Total complaints" value={totalComplaints} delta={changePct(trend, "received")} goodWhenDown hint="received vs last month" />
-            <Kpi icon={<Clock size={22} />} tone="orange" label="Open / awaiting engineer" value={open} hint={`${x.awaitingAssignment ?? 0} unassigned`} />
-            <Kpi icon={<RefreshCw size={22} />} tone="violet" label="In progress" value={inProgress} hint={`${x.reopenedEver ?? 0} reopened ever`} />
-            <Kpi icon={<CheckCircle2 size={22} />} tone="green" label="Resolved / closed" value={resolved} delta={changePct(trend, "closed")} hint={x.avgHoursToClose != null ? `Avg ${x.avgHoursToClose}h to close` : undefined} />
+            <Kpi icon={<Headset size={22} />} tone="blue" label="Total complaints" value={x ? totalComplaints : "—"} delta={changePct(trend, "received")} goodWhenDown hint="received vs last month" />
+            <Kpi icon={<Clock size={22} />} tone="orange" label="Open / awaiting engineer" value={x ? open : "—"} hint={x ? `${x.awaitingAssignment ?? 0} unassigned` : "\u00a0"} />
+            <Kpi icon={<RefreshCw size={22} />} tone="violet" label="In progress" value={x ? inProgress : "—"} hint={x ? `${x.reopenedEver ?? 0} reopened ever` : "\u00a0"} />
+            <Kpi icon={<CheckCircle2 size={22} />} tone="green" label="Resolved / closed" value={x ? resolved : "—"} delta={changePct(trend, "closed")} hint={x?.avgHoursToClose != null ? `Avg ${x.avgHoursToClose}h to close` : "\u00a0"} />
           </div>
           <div className="dash-grid">
             <Panel title="Complaint trend" icon={<BarChart3 size={18} />}>
-              <TrendChart data={trend} bar={{ key: "received", label: "Complaints received" }} line={{ key: "closed", label: "Closed" }} />
+              <TrendChart loading={!x} data={trend} bar={{ key: "received", label: "Complaints received" }} line={{ key: "closed", label: "Closed" }} />
             </Panel>
             <Panel title="Complaints by status" icon={<PieChart size={18} />}>
               <Donut
+                loading={!x}
                 center={totalComplaints}
                 centerLabel="Complaints"
                 empty="No complaints yet."
@@ -72,7 +80,7 @@ export function Complaints() {
               />
             </Panel>
             <Panel title="Active jobs by engineer" icon={<Wrench size={18} />} action={{ label: "Engineers", to: "/service/engineers" }}>
-              <CategoryBars items={engBars} />
+              <CategoryBars loading={!x} items={engBars} />
             </Panel>
           </div>
         </>
@@ -80,10 +88,7 @@ export function Complaints() {
       <div className="card">
         <div className="toolbar">
           <div className="filters">
-            <div className="search">
-              <Search size={16} />
-              <input placeholder="Complaint no., customer, serial…" value={search} onChange={(e) => (setSearch(e.target.value), list.setPage(1))} />
-            </div>
+            <SearchBox placeholder="Complaint no., customer, serial…" value={term} onSearch={(t) => (setTerm(t), list.setPage(1))} />
             <select value={status} onChange={(e) => (setParams(e.target.value ? { status: e.target.value } : {}, { replace: true }), list.setPage(1))} aria-label="Status">
               <option value="">All statuses</option>
               {STATUSES.map((s) => <option key={s} value={s}>{words(s)}</option>)}
@@ -102,7 +107,10 @@ export function Complaints() {
         </div>
         <DataTable
           state={list}
-          empty="No complaints"
+          filtered={Boolean(term || status || category || engineerId || from || to)}
+          empty="No complaints yet"
+          emptyIcon={<Headset size={28} />}
+          emptyHint="Customers raise them in the customer app, distributors and dealers in their portal."
           onRow={(r) => navigate(`/complaints/${r.id}`)}
           columns={[
             { key: "complaintNo", label: "Complaint", render: (r) => (<><div className="cell-title mono">{r.complaintNo}</div><div className="cell-sub">{inDateTime(r.createdAt)}</div></>) },
@@ -126,14 +134,13 @@ function useEngineers(): Row[] {
 
 /** Field support engineers: workload KPI cards, distribution graphs, and performance table. */
 export function Engineers() {
-  const [search, setSearch] = useState("");
-  const term = useDebounced(search.trim());
-  const dash = useAsync(() => eco.dashboard("support-manager").catch(() => null), []);
+  const [term, setTerm] = useState("");
+  const numbers = useSupportNumbers();
   const report = usePaged((page) => eco.report("service", { section: "engineers", search: term, page, limit: 20 }), [term]);
 
   const rows = report.data?.items ?? [];
   const summary = (report.data?.summary as Row | undefined) ?? null;
-  const engDash: Row[] = dash.data?.engineers ?? [];
+  const engDash: Row[] = numbers?.engineers ?? [];
   const totalEngineers = Number(summary?.total ?? engDash.length ?? rows.length);
   const totalAssigned = Number(summary?.assignedTotal ?? rows.reduce((s, r) => s + (Number(r.assignedTotal) || 0), 0));
   const totalActive = Number(summary?.activeJobs ?? engDash.reduce((s, e) => s + (Number(e.activeJobs) || 0), 0));
@@ -150,34 +157,34 @@ export function Engineers() {
     <>
       <PageHeader title="Engineers" subtitle="Field support engineers: active jobs, visits completed, and resolution speed." />
       <div className="kpi-grid kpi-grid-4">
-        <Kpi icon={<Users size={22} />} tone="blue" label="Field engineers" value={report.loading && !report.data ? "—" : totalEngineers} />
-        <Kpi icon={<Wrench size={22} />} tone="orange" label="Active jobs" value={report.loading && !report.data ? "—" : totalActive} hint={`${totalAssigned} assigned total`} />
-        <Kpi icon={<CheckCircle2 size={22} />} tone="green" label="Visits completed" value={report.loading && !report.data ? "—" : totalVisits} />
-        <Kpi icon={<Clock size={22} />} tone="violet" label="Reports filed" value={report.loading && !report.data ? "—" : totalReports} hint={dash.data?.avgHoursToClose != null ? `Avg close ${dash.data.avgHoursToClose}h` : undefined} />
+        <Kpi icon={<Users size={22} />} tone="blue" label="Field engineers" value={report.data ? totalEngineers : "—"} />
+        <Kpi icon={<Wrench size={22} />} tone="orange" label="Active jobs" value={report.data ? totalActive : "—"} hint={report.data ? `${totalAssigned} assigned total` : "\u00a0"} />
+        <Kpi icon={<CheckCircle2 size={22} />} tone="green" label="Visits completed" value={report.data ? totalVisits : "—"} />
+        <Kpi icon={<Clock size={22} />} tone="violet" label="Reports filed" value={report.data ? totalReports : "—"} hint={numbers?.avgHoursToClose != null ? `Avg close ${numbers.avgHoursToClose}h` : "\u00a0"} />
       </div>
       <div className="dash-grid">
         <Panel title="Active jobs by engineer" icon={<Wrench size={18} />}>
-          <CategoryBars items={activeBars} />
+          <CategoryBars loading={!report.data} items={activeBars} />
         </Panel>
         <Panel title="Assigned workload share" icon={<PieChart size={18} />}>
-          <Donut parts={workloadParts} center={totalAssigned} centerLabel="Assigned" empty="No jobs assigned yet." />
+          <Donut loading={!report.data} parts={workloadParts} center={totalAssigned} centerLabel="Assigned" empty="No jobs assigned yet." />
         </Panel>
         <Panel title="Completed visits by engineer" icon={<BarChart3 size={18} />}>
-          <CategoryBars items={visitsBars} />
+          <CategoryBars loading={!report.data} items={visitsBars} />
         </Panel>
       </div>
       <div className="card">
         <div className="toolbar">
           <div className="filters">
-            <div className="search">
-              <Search size={16} />
-              <input placeholder="Engineer name, code…" value={search} onChange={(e) => (setSearch(e.target.value), report.setPage(1))} />
-            </div>
+            <SearchBox placeholder="Engineer name, code…" value={term} onSearch={(t) => (setTerm(t), report.setPage(1))} />
           </div>
         </div>
         <DataTable
           state={report}
-          empty="No field support engineers"
+          filtered={Boolean(term)}
+          empty="No field support engineers yet"
+          emptyIcon={<Wrench size={28} />}
+          emptyHint="The Super Admin adds them under Employees with the role Field Support Engineer."
           rowKey={(r, i) => String(r.employeeCode || i)}
           columns={[
             { key: "engineer", label: "Engineer", render: (r) => (<><div className="cell-title">{r.engineer}</div><div className="cell-sub mono">{r.employeeCode}</div></>) },
@@ -195,8 +202,7 @@ export function Engineers() {
 
 /** Registered customers: KPI cards, city/verification/complaint charts, and customer directory. */
 export function Customers() {
-  const [search, setSearch] = useState("");
-  const term = useDebounced(search.trim());
+  const [term, setTerm] = useState("");
   const list = usePaged((page) => eco.customers({ page, limit: 20, search: term, sort: "createdAt", order: "desc" }), [term]);
 
   const summary = (list.data?.summary as Row | undefined) ?? null;
@@ -210,17 +216,18 @@ export function Customers() {
     <>
       <PageHeader title="Customers" subtitle="Registered customers, mobile verification, products, and complaint history." />
       <div className="kpi-grid kpi-grid-4">
-        <Kpi icon={<Users size={22} />} tone="blue" label="Total customers" value={list.loading && !list.data ? "—" : total} />
-        <Kpi icon={<UserCheck size={22} />} tone="green" label="Mobile verified" value={list.loading && !list.data ? "—" : verified} hint={total ? `${Math.round((verified / total) * 100)}% verified` : undefined} />
-        <Kpi icon={<Package size={22} />} tone="violet" label="With products" value={list.loading && !list.data ? "—" : withProducts} />
-        <Kpi icon={<Headset size={22} />} tone="orange" label="With complaints" value={list.loading && !list.data ? "—" : withComplaints} />
+        <Kpi icon={<Users size={22} />} tone="blue" label="Total customers" value={list.data ? total : "—"} />
+        <Kpi icon={<UserCheck size={22} />} tone="green" label="Mobile verified" value={list.data ? verified : "—"} hint={total ? `${Math.round((verified / total) * 100)}% verified` : "\u00a0"} />
+        <Kpi icon={<Package size={22} />} tone="violet" label="With products" value={list.data ? withProducts : "—"} />
+        <Kpi icon={<Headset size={22} />} tone="orange" label="With complaints" value={list.data ? withComplaints : "—"} />
       </div>
       <div className="dash-grid">
         <Panel title="Customers by city" icon={<MapPin size={18} />}>
-          <CategoryBars items={cityBars} />
+          <CategoryBars loading={!list.data} items={cityBars} />
         </Panel>
         <Panel title="Mobile verification" icon={<UserCheck size={18} />}>
           <Donut
+            loading={!list.data}
             center={total ? `${Math.round((verified / total) * 100)}%` : "0%"}
             centerLabel="Verified"
             empty="No customers yet."
@@ -232,6 +239,7 @@ export function Customers() {
         </Panel>
         <Panel title="Complaint activity" icon={<PieChart size={18} />}>
           <Donut
+            loading={!list.data}
             center={total}
             centerLabel="Customers"
             empty="No customers yet."
@@ -245,15 +253,15 @@ export function Customers() {
       <div className="card">
         <div className="toolbar">
           <div className="filters">
-            <div className="search">
-              <Search size={16} />
-              <input placeholder="Name, mobile, email…" value={search} onChange={(e) => (setSearch(e.target.value), list.setPage(1))} />
-            </div>
+            <SearchBox placeholder="Name, mobile, email…" value={term} onSearch={(t) => (setTerm(t), list.setPage(1))} />
           </div>
         </div>
         <DataTable
           state={list}
-          empty="No customers"
+          filtered={Boolean(term)}
+          empty="No customers yet"
+          emptyIcon={<Users size={28} />}
+          emptyHint="They register themselves in the customer app."
           columns={[
             { key: "name", label: "Customer", render: (r) => (<><div className="cell-title">{r.name}</div><div className="cell-sub">{r.email || "—"}</div></>) },
             { key: "mobile", label: "Mobile" },
@@ -279,7 +287,7 @@ export function ComplaintDetail() {
   const [dialog, setDialog] = useState<"assign" | "reopen" | null>(null);
 
   if (c.error) return <ErrorBox error={c.error} onRetry={() => c.reload()} />;
-  if (!c.data) return <Spinner />;
+  if (!c.data) return <RecordSkeleton heading />;
   const x = c.data;
   const canAssign = manage && ["open", "reopened"].includes(x.status);
   const canReassign = manage && ["assigned", "in_progress", "pending"].includes(x.status);

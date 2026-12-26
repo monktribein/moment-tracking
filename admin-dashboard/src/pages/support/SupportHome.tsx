@@ -5,7 +5,8 @@ import { words } from "../../eco/format";
 import { Donut, ECO_COLORS, TrendChart, changePct } from "../../eco/charts";
 import { StatusBadge } from "../../eco/ui";
 import { Kpi, Panel, QuickTile, sumOf } from "../../eco/widgets";
-import { ErrorBox, Spinner } from "../../components/ui";
+import { DashboardSkeleton } from "../../components/Skeleton";
+import { ErrorBox } from "../../components/ui";
 import { useAsync } from "../../hooks";
 
 /** Support manager dashboard (design page 10), all figures from GET /dashboard/support-manager. */
@@ -14,7 +15,7 @@ export function SupportHome() {
   const d = useAsync(() => eco.dashboard("support-manager"), []);
   const x = d.data;
   if (d.error) return <ErrorBox error={d.error} onRetry={() => d.reload()} />;
-  if (!x) return <Spinner />;
+  if (!x) return <DashboardSkeleton cards={6} grid="kpi-grid" panels={6} />;
   const c = x.complaints ?? {};
   const trend: Row[] = x.trend ?? [];
   const engineers: Row[] = x.engineers ?? [];
@@ -74,12 +75,12 @@ export function SupportHome() {
             <p className="muted">No complaints yet.</p>
           ) : (
             <div className="table-wrap">
-              <table className="table">
+              <table className="table table-cards">
                 <thead><tr><th>Complaint</th><th>Customer / location</th><th>Product</th><th>Assigned to</th><th>Status</th></tr></thead>
                 <tbody>
                   {x.recentComplaints.map((k: Row) => (
                     <tr key={k.id} className="clickable" onClick={() => navigate(`/complaints/${k.id}`)}>
-                      <td className="mono">{k.complaintNo}</td><td>{k.customerName}{k.city ? `, ${k.city}` : ""}</td><td>{words(k.productCategory)} {k.model}</td><td>{k.engineerName ?? "—"}</td><td><StatusBadge status={k.status} /></td>
+                      <td className="mono">{k.complaintNo}</td><td data-label="Customer / location">{k.customerName}{k.city ? `, ${k.city}` : ""}</td><td data-label="Product">{words(k.productCategory)} {k.model}</td><td data-label="Assigned to">{k.engineerName ?? "—"}</td><td data-label="Status"><StatusBadge status={k.status} /></td>
                     </tr>
                   ))}
                 </tbody>
@@ -91,7 +92,7 @@ export function SupportHome() {
           {!x.todaysAssignments?.length ? (
             <p className="muted">No visits scheduled for today.</p>
           ) : (
-            <ul className="mini-list">
+            <ul className="mini-list wrap">
               {x.todaysAssignments.map((a: Row) => (
                 <li key={a.engineerId}>
                   <span className="mini-icon" style={{ background: ECO_COLORS.blueBright }}><UserCog size={14} /></span>

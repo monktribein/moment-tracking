@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { BarChart3, CalendarCheck, CalendarClock, ClipboardList, Clock, FileText, MapPin, PhoneCall, PieChart, Search, Store, Trophy, Users, Zap } from "lucide-react";
+import { BarChart3, CalendarCheck, CalendarClock, ClipboardList, Clock, FileText, MapPin, PhoneCall, PieChart, Store, Trophy, Users, Zap } from "lucide-react";
 import { eco, type Row } from "../../eco/api";
 import { can } from "../../eco/access";
 import { inDate, words } from "../../eco/format";
@@ -8,22 +8,29 @@ import { Donut, ECO_COLORS, TrendChart, changePct } from "../../eco/charts";
 import { DataTable, StatusBadge, usePaged } from "../../eco/ui";
 import { useViewer } from "../../eco/viewer";
 import { Kpi, Panel, QuickTile } from "../../eco/widgets";
-import { Button, ErrorBox, Spinner } from "../../components/ui";
-import { useAsync, useDebounced } from "../../hooks";
+import { DashboardSkeleton, ListSkeleton } from "../../components/Skeleton";
+import { Button, ErrorBox, SearchBox } from "../../components/ui";
+import { useAsync } from "../../hooks";
 import { CallModal, FollowupModal } from "./SalesWork";
 import { GenerateLeadModal } from "./SalesLeads";
+
+/** The newest leads and how many there are (null when the person may not see leads). */
+const useRecentLeads = () => {
+  const viewer = useViewer();
+  const leads = useAsync(() => (can(viewer, "leads.view") ? eco.salesLeads({ limit: 5 }) : Promise.resolve(null)), []);
+  return { ...leads, total: leads.data === undefined ? "—" : (leads.data?.meta.total ?? 0) };
+};
 
 const VISIT_COLORS: Record<string, string> = { completed: ECO_COLORS.green, report_submitted: ECO_COLORS.blueBright, checked_in: ECO_COLORS.orange, scheduled: ECO_COLORS.violet, rescheduled: ECO_COLORS.gray, cancelled: ECO_COLORS.red };
 
 /** Sales manager dashboard (design page 6), all figures from GET /dashboard/sales-manager. */
 export function SalesManagerHome() {
   const navigate = useNavigate();
-  const viewer = useViewer();
   const d = useAsync(() => eco.dashboard("sales-manager"), []);
-  const leads = useAsync(() => (can(viewer, "leads.view") ? eco.salesLeads({ limit: 5 }) : Promise.resolve(null)), []);
+  const leads = useRecentLeads();
   const x = d.data;
   if (d.error) return <ErrorBox error={d.error} onRetry={() => d.reload()} />;
-  if (!x) return <Spinner />;
+  if (!x) return <DashboardSkeleton cards={5} grid="kpi-grid" panels={6} panelHeight={411} />;
   const trend: Row[] = x.trend ?? [];
   const month = trend.at(-1) ?? {};
   const visits = Object.entries((x.visitsLast7Days ?? {}) as Record<string, number>).map(([k, v]) => ({ key: k, value: v, color: VISIT_COLORS[k] ?? ECO_COLORS.gray }));
@@ -32,7 +39,7 @@ export function SalesManagerHome() {
     <>
       <div className="kpi-grid">
         <Kpi icon={<Store size={22} />} tone="violet" label="Assigned distributors" value={x.assignedDistributors} to="/distributors" />
-        <Kpi icon={<ClipboardList size={22} />} tone="green" label="Leads" value={leads.data?.meta?.total ?? 0} to="/sales/leads" />
+        <Kpi icon={<ClipboardList size={22} />} tone="green" label="Leads" value={leads.total} to="/sales/leads" />
         <Kpi icon={<CalendarCheck size={22} />} tone="orange" label="Field visits (this month)" value={month.visits ?? 0} delta={changePct(trend, "visits")} to="/sales/visits" />
         <Kpi icon={<Clock size={22} />} tone="red" label="Follow-ups overdue" value={x.overdueFollowups} hint={`${x.pendingFollowups} pending`} to="/sales/followups" />
         <Kpi icon={<PhoneCall size={22} />} tone="teal" label="Calls, last 7 days" value={x.callsLast7Days} to="/sales/calls" />
@@ -65,8 +72,10 @@ export function SalesManagerHome() {
 
       <div className="dash-grid">
         <Panel title="Recent leads" icon={<ClipboardList size={18} />} action={{ label: "View all", to: "/sales/leads" }}>
-          {!leads.data?.items?.length ? (
-            <p className="muted">No leads yet.</p>
+          {leads.data === undefined && !leads.error ? (
+            <ListSkeleton picture={false} />
+          ) : !leads.data?.items.length ? (
+            <p className="muted">{leads.error ? leads.error.message : "No leads yet."}</p>
           ) : (
             <div className="table-wrap">
               <table className="table">
@@ -121,41 +130,38 @@ const OUTCOME_COLORS = [ECO_COLORS.green, ECO_COLORS.blueBright, ECO_COLORS.oran
 export function MyDistributors() {
   const navigate = useNavigate();
   const viewer = useViewer();
-  const [search, setSearch] = useState("");
-  const term = useDebounced(search.trim());
+  const [term, setTerm] = useState("");
   const [calling, setCalling] = useState<Row | null>(null);
   const [following, setFollowing] = useState<Row | null>(null);
   const [generatingLead, setGeneratingLead] = useState<Row | null>(null);
   const d = useAsync(() => eco.dashboard("tele-sales"), []);
-  const leads = useAsync(() => (can(viewer, "leads.view") ? eco.salesLeads({ limit: 5 }) : Promise.resolve(null)), []);
+  const leads = useRecentLeads();
   const list = usePaged((page) => eco.distributors({ page, limit: 10, search: term, active: true, sort: "firmName", order: "asc" }), [term]);
   const x = d.data;
 
   return (
     <>
       {d.error && <ErrorBox error={d.error} onRetry={() => d.reload()} />}
-      {x && (
-        <div className="kpi-grid">
-          <Kpi icon={<Users size={22} />} tone="blue" label="My distributors" value={x.assignedDistributors} to="/distributors" />
-          <Kpi icon={<PhoneCall size={22} />} tone="violet" label="Calls made (7 days)" value={x.callsLast7Days} hint={`${x.callsToday} today`} to="/sales/calls" />
-          <Kpi icon={<CalendarCheck size={22} />} tone="green" label="Follow-ups due" value={x.followupsDueToday} to="/sales/followups" />
-          <Kpi icon={<Clock size={22} />} tone="red" label="Overdue follow-ups" value={x.overdueFollowups} to="/sales/followups" />
-          {can(viewer, "leads.view") && <Kpi icon={<ClipboardList size={22} />} tone="orange" label="Leads" value={leads.data?.meta?.total ?? 0} to="/sales/leads" />}
-          <Kpi icon={<MapPin size={22} />} tone="teal" label="Visits today" value={x.visitsToday} to="/sales/visits" />
-        </div>
-      )}
+      <div className="kpi-grid">
+        <Kpi icon={<Users size={22} />} tone="blue" label="My distributors" value={x?.assignedDistributors ?? "—"} to="/distributors" />
+        <Kpi icon={<PhoneCall size={22} />} tone="violet" label="Calls made (7 days)" value={x?.callsLast7Days ?? "—"} hint={x ? `${x.callsToday} today` : "\u00a0"} to="/sales/calls" />
+        <Kpi icon={<CalendarCheck size={22} />} tone="green" label="Follow-ups due" value={x?.followupsDueToday ?? "—"} to="/sales/followups" />
+        <Kpi icon={<Clock size={22} />} tone="red" label="Overdue follow-ups" value={x?.overdueFollowups ?? "—"} to="/sales/followups" />
+        {can(viewer, "leads.view") && <Kpi icon={<ClipboardList size={22} />} tone="orange" label="Leads" value={leads.total} to="/sales/leads" />}
+        <Kpi icon={<MapPin size={22} />} tone="teal" label="Visits today" value={x?.visitsToday ?? "—"} to="/sales/visits" />
+      </div>
 
       <div className="dash-grid two">
         <Panel title="My distributor queue" icon={<Users size={18} />}>
           <div className="toolbar">
-            <div className="search">
-              <Search size={16} />
-              <input placeholder="Firm, contact, mobile, city…" value={search} onChange={(e) => (setSearch(e.target.value), list.setPage(1))} />
-            </div>
+            <SearchBox placeholder="Firm, contact, mobile, city…" value={term} onSearch={(t) => (setTerm(t), list.setPage(1))} />
           </div>
           <DataTable
             state={list}
+            filtered={Boolean(term)}
             empty="No distributors assigned to you yet"
+            emptyIcon={<Store size={28} />}
+            emptyHint="Your manager assigns them; they then appear here with one-tap calling."
             columns={[
               { key: "firmName", label: "Distributor", render: (r) => (<><div className="cell-title">{r.firmName}</div><div className="cell-sub">{r.distributorCode}</div></>) },
               { key: "city", label: "Location", render: (r) => [r.city, r.state].filter(Boolean).join(", ") || "—" },
@@ -174,8 +180,8 @@ export function MyDistributors() {
             ]}
           />
         </Panel>
-        <Panel title={`Today's follow-ups (${x?.todaysFollowups?.length ?? 0})`} icon={<CalendarCheck size={18} />} action={{ label: "View all", to: "/sales/followups" }}>
-          {!x ? <Spinner /> : !x.todaysFollowups?.length ? (
+        <Panel title={`Today's follow-ups${x ? ` (${x.todaysFollowups?.length ?? 0})` : ""}`} icon={<CalendarCheck size={18} />} action={{ label: "View all", to: "/sales/followups" }}>
+          {!x ? <ListSkeleton picture={false} /> : !x.todaysFollowups?.length ? (
             <p className="muted">Nothing due today.</p>
           ) : (
             <ul className="mini-list">
@@ -195,11 +201,11 @@ export function MyDistributors() {
 
       <div className="dash-grid">
         <Panel title="My calling performance (7 days)" icon={<PhoneCall size={18} />}>
-          <Donut empty="No calls logged this week." centerLabel="Calls" parts={(x?.callOutcomes ?? []).map((o: Row, i: number) => ({ key: o.key, label: o.key, value: o.n, color: OUTCOME_COLORS[i % OUTCOME_COLORS.length] }))} />
+          <Donut loading={!x} empty="No calls logged this week." centerLabel="Calls" parts={(x?.callOutcomes ?? []).map((o: Row, i: number) => ({ key: o.key, label: o.key, value: o.n, color: OUTCOME_COLORS[i % OUTCOME_COLORS.length] }))} />
         </Panel>
         {can(viewer, "leads.view") && (
           <Panel title="Recent leads" icon={<ClipboardList size={18} />} action={{ label: "View all", to: "/sales/leads" }}>
-            {!leads.data?.items?.length ? <p className="muted">No leads yet.</p> : (
+            {leads.data === undefined && !leads.error ? <ListSkeleton picture={false} /> : !leads.data?.items.length ? <p className="muted">{leads.error ? leads.error.message : "No leads yet."}</p> : (
               <ul className="mini-list">
                 {leads.data.items.map((l: Row) => (
                   <li key={l.id} className="clickable" onClick={() => navigate("/sales/leads")}>

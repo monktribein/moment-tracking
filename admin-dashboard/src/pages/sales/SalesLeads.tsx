@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { BarChart3, CalendarCheck, CheckCircle2, ClipboardList, Clock, PieChart, Plus, Search, UserCheck, UserPlus, Wrench } from "lucide-react";
+import { BarChart3, CalendarCheck, CheckCircle2, ClipboardList, Clock, PieChart, Plus, UserCheck, UserPlus, Wrench } from "lucide-react";
 import { eco, type Row } from "../../eco/api";
 import { can, hasMod, ROLE_NAMES } from "../../eco/access";
 import { CategoryBars, Donut, ECO_COLORS } from "../../eco/charts";
@@ -8,9 +8,9 @@ import { inDateTime, todayIn, words } from "../../eco/format";
 import { DataTable, StatusBadge, useAction, usePaged } from "../../eco/ui";
 import { useViewer } from "../../eco/viewer";
 import { Kpi, Panel } from "../../eco/widgets";
-import { Badge, Button, ErrorBox, Field, Modal, PageHeader } from "../../components/ui";
+import { Badge, Button, ErrorBox, Field, Modal, PageHeader, SearchBox } from "../../components/ui";
 import { PincodeField } from "../../components/PincodeField";
-import { useAsync, useDebounced } from "../../hooks";
+import { useAsync } from "../../hooks";
 import { fillAddress, fullAddress, pinOf, withPin } from "../../pincode";
 
 const STATUSES = ["pending", "approved", "converted", "rejected"] as const;
@@ -45,8 +45,7 @@ export default function SalesLeads() {
   const [status, setStatus] = useState("");
   const [interest, setInterest] = useState("");
   const [assignedAgentId, setAssignedAgentId] = useState("");
-  const [search, setSearch] = useState("");
-  const term = useDebounced(search.trim());
+  const [term, setTerm] = useState("");
   const [creating, setCreating] = useState(Boolean(params.get("new")) && canCreate);
   const [assigning, setAssigning] = useState<Row | null>(null);
   const [servicing, setServicing] = useState<Row | null>(null);
@@ -94,21 +93,22 @@ export default function SalesLeads() {
       />
 
       <div className="kpi-grid kpi-grid-4">
-        <Kpi icon={<ClipboardList size={22} />} tone="blue" label="Total leads" value={list.loading && !list.data ? "—" : total} hint={summary ? `${summary.converted ?? 0} converted` : undefined} />
-        <Kpi icon={<UserCheck size={22} />} tone="violet" label="Assigned to sales" value={list.loading && !list.data ? "—" : assigned} hint={summary ? `${unassigned} unassigned` : undefined} />
-        <Kpi icon={<Clock size={22} />} tone="orange" label="Pending" value={list.loading && !list.data ? "—" : pending} />
-        <Kpi icon={<Wrench size={22} />} tone="green" label="Service requests" value={list.loading && !list.data ? "—" : serviceRequested} hint="for Support Manager" />
+        <Kpi icon={<ClipboardList size={22} />} tone="blue" label="Total leads" value={list.data ? total : "—"} hint={summary ? `${summary.converted ?? 0} converted` : "\u00a0"} />
+        <Kpi icon={<UserCheck size={22} />} tone="violet" label="Assigned to sales" value={list.data ? assigned : "—"} hint={summary ? `${unassigned} unassigned` : "\u00a0"} />
+        <Kpi icon={<Clock size={22} />} tone="orange" label="Pending" value={list.data ? pending : "—"} />
+        <Kpi icon={<Wrench size={22} />} tone="green" label="Service requests" value={list.data ? serviceRequested : "—"} hint="for Support Manager" />
       </div>
 
       <div className="dash-grid">
         <Panel title="Leads by status" icon={<PieChart size={18} />}>
-          <Donut parts={statusParts} center={total} centerLabel="Leads" empty="No leads yet." />
+          <Donut loading={!list.data} parts={statusParts} center={total} centerLabel="Leads" empty="No leads yet." />
         </Panel>
         <Panel title="Leads by interest" icon={<BarChart3 size={18} />}>
-          <CategoryBars items={interestBars} />
+          <CategoryBars loading={!list.data} items={interestBars} />
         </Panel>
         <Panel title="Assignment coverage" icon={<UserPlus size={18} />}>
           <Donut
+            loading={!list.data}
             center={total}
             centerLabel="Leads"
             empty="No leads yet."
@@ -123,10 +123,7 @@ export default function SalesLeads() {
       <div className="card">
         <div className="toolbar">
           <div className="filters">
-            <div className="search">
-              <Search size={16} />
-              <input placeholder="Lead, distributor, phone, agent…" value={search} onChange={(e) => (setSearch(e.target.value), list.setPage(1))} />
-            </div>
+            <SearchBox placeholder="Lead, distributor, phone, agent…" value={term} onSearch={(t) => (setTerm(t), list.setPage(1))} />
             <select value={status} onChange={(e) => (setStatus(e.target.value), list.setPage(1))} aria-label="Status">
               <option value="">All statuses</option>
               {STATUSES.map((s) => (
@@ -149,8 +146,11 @@ export default function SalesLeads() {
         </div>
         <DataTable
           state={list}
+          filtered={Boolean(term || status || interest || assignedAgentId)}
           empty="No leads yet"
-          emptyHint={canCreate ? "Use Generate lead to create one and assign a sales agent." : undefined}
+          emptyIcon={<ClipboardList size={28} />}
+          emptyHint={canCreate ? "Create one and assign it to a sales agent." : "Leads assigned to you appear here."}
+          emptyAction={canCreate && <Button variant="primary" icon={<Plus size={16} />} onClick={() => setCreating(true)}>Generate lead</Button>}
           columns={[
             {
               key: "name",

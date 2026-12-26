@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { ArrowLeft, ChevronLeft, ChevronRight, Crosshair, Layers, RefreshCw, Search, X } from "lucide-react";
-import { adminApi, mapLimit } from "../../api";
+import { ArrowLeft, ChevronLeft, ChevronRight, Crosshair, Layers, RefreshCw, X } from "lucide-react";
+import { adminApi } from "../../api";
 import { RoleBadge } from "../../components/badges";
+import { ListSkeleton, MetricsSkeleton } from "../../components/Skeleton";
 import { clearOverlays, fitMap, htmlMarker, INDIA, mapDot, useGoogleMap, type Overlay } from "../../components/useGoogleMap";
-import { Badge, Button, Empty, ErrorBox, Spinner } from "../../components/ui";
+import { Badge, Button, Empty, ErrorBox, SearchBox } from "../../components/ui";
 import {
   addDays,
   ATTENDANCE_LABELS,
@@ -117,7 +118,7 @@ function mergeLegs(timeline: TimelineLeg[] = []) {
   return legs;
 }
 
-// The history endpoint returns at most 90 days, and each day is one request.
+// The history endpoint returns at most 90 days.
 const MAX_RANGE_DAYS = 90;
 
 type Leg = ReturnType<typeof mergeLegs>[number] & { letter: string };
@@ -126,7 +127,7 @@ type DayLegs = { day: TrackingDay; legs: Leg[] };
 type RouteData =
   | { kind: "day"; day: TrackingDay; consent?: TrackingConsent }
   | { kind: "shift"; day: TrackingDay; shift: ShiftRoute }
-  | { kind: "range"; from: string; to: string; days: TrackingDay[]; consent?: TrackingConsent };
+  | { kind: "range"; agentId: string; from: string; to: string; days: TrackingDay[]; consent?: TrackingConsent };
 
 /** The days a route covers, oldest first. */
 const daysOf = (route: RouteData): TrackingDay[] => (route.kind === "range" ? route.days : [route.day]);
@@ -209,7 +210,7 @@ export default function Tracking() {
   const selectedRow = selected ? rowsById.get(selected) : undefined;
 
   const visible = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const q = search.toLowerCase();
     return rows.filter((r) => {
       if (filter === "duty" && !r.onDuty) return false;
       if (filter === "live" && !r.live) return false;
@@ -225,21 +226,30 @@ export default function Tracking() {
       return { kind: "shift", day: r.shift.summary, shift: r.shift };
     }
     if (range) {
-      // Only days with GPS points are loaded, a few at a time.
-      const tracked = await adminApi.agentDays(selected, { startDate: range.from, endDate: range.to });
-      const dates = tracked.map((d) => d.date).filter((d) => d >= range.from && d <= range.to).sort();
-      const loaded = await mapLimit(dates, 6, (date) => adminApi.agentDay(selected, date));
-      return { kind: "range", from: range.from, to: range.to, days: loaded.map((r, i) => ({ ...r.day, date: dates[i] })), consent: loaded[0]?.agent.consent };
+      const tracked = await adminApi.agentDays(selected, { startDate: range.from, endDate: range.to, routes: "1" });
+      const days = tracked.flatMap((d) => (d.day ? [{ ...d.day, date: d.date }] : [])).sort((a, b) => a.date.localeCompare(b.date));
+      return { kind: "range", agentId: selected, from: range.from, to: range.to, days };
     }
     const r = await adminApi.agentDay(selected, routeDate);
     return { kind: "day", day: r.day, consent: r.agent.consent };
   }, [selected, shiftId, routeDate, tab, range?.from, range?.to]);
   const lettered = useMemo(() => (route.data ? letterStops(daysOf(route.data)) : []), [route.data]);
 
-  // Keep today's route current while the agent is out.
+  // Keep today's route current while the agent is out. Of a range, only today can still change.
+  const refreshToday = async (agentId: string, from: string, to: string) => {
+    const { day } = await adminApi.agentDay(agentId, to);
+    if (!day.fixes) return;
+    route.setData((data) =>
+      data?.kind === "range" && data.agentId === agentId && data.from === from && data.to === to
+        ? { ...data, days: [...data.days.filter((d) => d.date !== to), { ...day, date: to }] }
+        : (data ?? null),
+    );
+  };
   useInterval(() => {
     const coversToday = (range ? range.to : routeDate) === todayString();
-    if (selected && tab === "route" && !shiftId && coversToday && selectedRow?.onDuty) route.reload(true);
+    if (!selected || tab !== "route" || shiftId || !coversToday || !selectedRow?.onDuty) return;
+    if (range) refreshToday(selected, range.from, range.to).catch(() => undefined); // the next round tries again
+    else route.reload(true);
   }, 30_000);
 
   const shifts = useAsync(() => (selected && tab === "shifts" ? adminApi.agentAttendance(selected) : Promise.resolve(null)), [selected, tab]);
@@ -399,14 +409,11 @@ export default function Tracking() {
               ] as [Filter, string][]
             ).map(([value, label]) => (
               <button key={value} type="button" className={`chip${filter === value ? " active" : ""}${value === "attention" && counts.attention ? " chip-warn" : ""}`} onClick={() => setFilter(value)}>
-                {label} <b>{counts[value]}</b>
+                {label} <b>{staff.data ? counts[value] : "—"}</b>
               </button>
             ))}
           </div>
-          <div className="search">
-            <Search size={16} />
-            <input placeholder="Search name, phone, district…" value={search} onChange={(e) => setSearch(e.target.value)} />
-          </div>
+          <SearchBox placeholder="Search name, phone, district…" value={search} onSearch={setSearch} />
           <div className="muted small">
             {board.error ? <span className="danger-text">Update failed: {board.error.message}</span> : updatedAt ? `Updated ${fmtTime(updatedAt)} · every 30 s` : "Loading…"}
           </div>
@@ -414,9 +421,11 @@ export default function Tracking() {
         {staff.error ? (
           <ErrorBox error={staff.error} onRetry={() => staff.reload()} />
         ) : !staff.data ? (
-          <Spinner />
+          <div className="tracking-wait">
+            <ListSkeleton rows={9} picture={false} />
+          </div>
         ) : !visible.length ? (
-          <Empty title={rows.length ? "Nobody matches" : "No field agents yet"}>{rows.length ? "Try another filter." : "Add field agents under Staff."}</Empty>
+          <Empty title={rows.length ? "Nobody matches" : "No field agents yet"}>{rows.length ? "Try another search or filter." : "Add field agents under Staff."}</Empty>
         ) : (
           <ul className="agent-list">
             {visible.map((r) => (
@@ -585,7 +594,10 @@ export default function Tracking() {
               (shifts.error ? (
                 <ErrorBox error={shifts.error} onRetry={() => shifts.reload()} />
               ) : !shifts.data ? (
-                <Spinner />
+                <>
+                  <MetricsSkeleton count={3} />
+                  <ListSkeleton rows={7} picture={false} />
+                </>
               ) : (
                 <>
                   <div className="metrics">
@@ -627,7 +639,7 @@ export default function Tracking() {
               (days.error ? (
                 <ErrorBox error={days.error} onRetry={() => days.reload()} />
               ) : !days.data ? (
-                <Spinner />
+                <ListSkeleton rows={8} picture={false} />
               ) : !days.data.length ? (
                 <Empty title="No tracked days">Days with GPS points appear here. Points are kept for 180 days.</Empty>
               ) : (
@@ -703,7 +715,13 @@ function RouteBody({
   onOpenDay: (date: string) => void;
 }) {
   if (error) return <ErrorBox error={error} />;
-  if (!route) return loading ? <Spinner label="Loading route…" /> : null;
+  if (!route)
+    return loading ? (
+      <>
+        <MetricsSkeleton />
+        <ListSkeleton rows={6} picture={false} />
+      </>
+    ) : null;
   const days = daysOf(route);
   const fixes = days.reduce((sum, d) => sum + (Number(d.fixes) || 0), 0);
   const stops = lettered.reduce((sum, d) => sum + d.legs.filter((l) => l.kind === "stop").length, 0);

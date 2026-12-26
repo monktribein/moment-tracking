@@ -1,4 +1,4 @@
-import { lazy, type ComponentType, type ReactElement, type ReactNode } from "react";
+import type { ReactElement, ReactNode } from "react";
 import {
   BarChart3,
   CalendarCheck,
@@ -35,8 +35,7 @@ import type { NavItem } from "../components/Layout";
 import { can, hasMod, homeFor, isCustomRole, type Viewer } from "./access";
 import { customReports } from "./reportKinds";
 import { PHARMA_MODULES, type Industry, type ModuleKey } from "../modules";
-// Pages load on first use, so the field-tracking screens and the portal stay small.
-const page = <T, P = Record<string, never>>(load: () => Promise<T>, name: keyof T) => lazy(() => load().then((m) => ({ default: m[name] as unknown as ComponentType<P> })));
+import { lazyPage as page, type LazyPage } from "../lazyPage";
 const EcoDashboard = page(() => import("../pages/admin/EcoDashboard"), "default");
 const Employees = page(() => import("../pages/admin/Employees"), "default");
 const Products = page(() => import("../pages/admin/Products"), "default");
@@ -181,7 +180,7 @@ export function landingFor(v: Viewer): string {
 
 /** Sidebar for this viewer: only pages they may open, grouped by section. */
 export function ecoNav(v: Viewer, extra: NavItem[] = []): NavItem[] {
-  const items: (NavItem & { group: string })[] = ECO_ROUTES.filter((r) => r.nav && allowed(v, r)).map((r) => ({ to: r.path, label: r.nav!.label, icon: r.nav!.icon, end: r.nav!.end, group: r.nav!.section === SECTION.home && v.industry === "pharma" ? SECTION.pharmaHome : r.nav!.section }));
+  const items: (NavItem & { group: string })[] = ECO_ROUTES.filter((r) => r.nav && allowed(v, r)).map((r) => ({ to: r.path, preload: (r.element.type as LazyPage<unknown>).preload, label: r.nav!.label, icon: r.nav!.icon, end: r.nav!.end, group: r.nav!.section === SECTION.home && v.industry === "pharma" ? SECTION.pharmaHome : r.nav!.section }));
   // Extra items keep the group of the last item that named one.
   let group = "Account";
   for (const e of extra) {

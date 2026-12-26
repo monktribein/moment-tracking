@@ -1,9 +1,11 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
+import "./fonts.css";
 import "./styles.css";
 import "./eco/eco.css";
 import "./eco/theme.css";
+import "./loading.css";
 import App from "./App";
 import { AuthProvider } from "./auth";
 import { FeedbackProvider } from "./components/ui";

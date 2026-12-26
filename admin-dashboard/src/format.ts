@@ -1,3 +1,4 @@
+import { words } from "./eco/format";
 import type { LeadStatus, StaffRole } from "./types";
 
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -54,6 +55,10 @@ export const fmtKm = (km: unknown): string => {
   return `${n < 10 ? n.toFixed(2) : n.toFixed(1)} km`;
 };
 
+/** An answer time: "85 ms", "1.4 s". The number and its unit stay on one line. */
+export const fmtMs = (ms: number | null | undefined): string =>
+  ms === null || ms === undefined ? "—" : ms < 1000 ? `${Math.round(ms)}\u00a0ms` : `${Number((ms / 1000).toFixed(ms < 10_000 ? 2 : 1))}\u00a0s`;
+
 export const fmtDuration = (minutes: unknown): string => {
   const m = Math.max(0, Math.round(Number(minutes) || 0));
   const h = Math.floor(m / 60);
@@ -77,7 +82,7 @@ export const ROLE_LABELS: Record<StaffRole, string> = {
   field_supervisor: "Supervisor",
   document_verifier: "Document verifier",
 };
-export const roleLabel = (role: string): string => ROLE_LABELS[role as StaffRole] ?? role;
+export const roleLabel = (role: string): string => ROLE_LABELS[role as StaffRole] ?? words(role);
 
 export const LEAD_STATUS_LABELS: Record<LeadStatus, string> = {
   pending: "Pending review",

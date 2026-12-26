@@ -1,5 +1,5 @@
 import { useMemo, useState, type FormEvent } from "react";
-import { Check, Download, Lock, MessageSquare, Pencil, Plus, Route as RouteIcon, Trash2, Wallet, X } from "lucide-react";
+import { CalendarDays, Check, Download, Lock, MessageSquare, Pencil, Plus, Route as RouteIcon, Trash2, Wallet, X } from "lucide-react";
 import { eco, type Row } from "../../eco/api";
 import { can } from "../../eco/access";
 import RouteModal from "../../eco/RouteModal";
@@ -7,8 +7,9 @@ import { inDate, inDateTime, inr, monthLabel, todayIn, words } from "../../eco/f
 import { DataTable, ReasonModal, StatusBadge, useAction, usePaged } from "../../eco/ui";
 import { useViewer } from "../../eco/viewer";
 import { MonthCalendar, type CalEvent } from "../../eco/widgets";
-import { Button, ErrorBox, Field, Modal, PageHeader, Spinner, Tabs, useFeedback } from "../../components/ui";
-import { useAsync } from "../../hooks";
+import { ListSkeleton } from "../../components/Skeleton";
+import { Button, Empty, ErrorBox, Field, Modal, PageHeader, SearchBox, Tabs, useFeedback } from "../../components/ui";
+import { changeRow, useAsync } from "../../hooks";
 import { fmtDuration } from "../../format";
 
 // ── Dashboard ───────────────────────────────────────────────────────────────────
@@ -18,10 +19,10 @@ import { fmtDuration } from "../../format";
 export function HrAttendance() {
   const [from, setFrom] = useState(todayIn());
   const [to, setTo] = useState(todayIn());
-  const [search, setSearch] = useState("");
+  const [term, setTerm] = useState("");
   const [correcting, setCorrecting] = useState<Row | null>(null);
   const [routeOf, setRouteOf] = useState<string | null>(null);
-  const list = usePaged((page) => eco.attendance({ page, limit: 25, from, to, search: search.trim(), sort: "date" }), [from, to, search]);
+  const list = usePaged((page) => eco.attendance({ page, limit: 25, from, to, search: term, sort: "date" }), [from, to, term]);
   return (
     <>
       <PageHeader title="Attendance" subtitle="Daily check-in and check-out of every employee, with the route recorded on duty. Corrections need a reason and are audited." />
@@ -30,12 +31,15 @@ export function HrAttendance() {
           <div className="filters">
             <input type="date" aria-label="From" value={from} onChange={(e) => (setFrom(e.target.value), list.setPage(1))} />
             <input type="date" aria-label="To" value={to} onChange={(e) => (setTo(e.target.value), list.setPage(1))} />
-            <input placeholder="Name or employee code" value={search} onChange={(e) => (setSearch(e.target.value), list.setPage(1))} />
+            <SearchBox placeholder="Name or employee code" value={term} onSearch={(t) => (setTerm(t), list.setPage(1))} />
           </div>
         </div>
         <DataTable
           state={list}
           empty="No attendance in this range"
+          emptyHint="People appear here once they check in. Choose other dates to see earlier days."
+          emptyIcon={<CalendarDays size={28} />}
+          filtered={Boolean(term)}
           columns={[
             { key: "date", label: "Date", render: (r) => inDate(r.date) },
             { key: "agentName", label: "Employee", render: (r) => (<><div>{r.agentName}</div><div className="cell-sub">{r.employeeCode ?? ""}</div></>) },
@@ -123,7 +127,9 @@ export function Expenses() {
         </div>
         <DataTable
           state={list}
-          empty="Nothing here"
+          empty={{ submitted: "Nothing to approve", approved: "Nothing to reimburse", reimbursed: "Nothing reimbursed yet", rejected: "Nothing rejected" }[tab]}
+          emptyHint={tab === "submitted" ? "Claims from the Employee app appear here." : undefined}
+          emptyIcon={<Wallet size={28} />}
           columns={[
             { key: "expenseDate", label: "Date", render: (r) => inDate(r.expenseDate) },
             { key: "employeeName", label: "Employee" },
@@ -300,11 +306,11 @@ export function Leaves() {
 
   const approve = async (r: Row) => {
     if (await confirm({ title: "Approve leave?", message: `${r.employeeName} · ${inDate(r.fromDate)} to ${inDate(r.toDate)} · ${words(r.leaveType)}`, confirmLabel: "Approve" }))
-      if (await run(() => eco.leaveAction(r.id, "approve"), "Leave approved")) list.reload(true);
+      await run(() => list.optimistic(changeRow(r.id, null), () => eco.leaveAction(r.id, "approve")), "Leave approved");
   };
   const removeHoliday = async (h: Row) => {
     if (await confirm({ title: `Remove ${h.name}?`, message: inDate(h.holidayDate), confirmLabel: "Remove", danger: true }))
-      if (await run(() => eco.deleteHoliday(h.id), "Holiday removed")) holidays.reload(true);
+      await run(() => holidays.optimistic((all) => all.filter((x) => x.id !== h.id), () => eco.deleteHoliday(h.id)), "Holiday removed");
   };
 
   return (
@@ -319,7 +325,9 @@ export function Leaves() {
         ) : (
           <DataTable
             state={list}
-            empty="No leave requests"
+            empty={tab === "pending" ? "No leave to approve" : `No ${tab} leave`}
+            emptyHint={tab === "pending" ? "Requests from the Employee app appear here." : undefined}
+            emptyIcon={<CalendarDays size={28} />}
             columns={[
               { key: "employeeName", label: "Employee" },
               { key: "dates", label: "Dates", render: (r) => `${inDate(r.fromDate)} – ${inDate(r.toDate)}` },
@@ -344,7 +352,15 @@ export function Leaves() {
       </div>
       <div className="card">
         <div className="card-head"><h2>Holidays {month.slice(0, 4)}</h2></div>
-        {!holidays.data ? <Spinner /> : !holidays.data.length ? <p className="muted">No holidays added for this year.</p> : (
+        {holidays.error ? (
+          <ErrorBox error={holidays.error} onRetry={() => holidays.reload()} />
+        ) : !holidays.data ? (
+          <ListSkeleton rows={3} picture={false} />
+        ) : !holidays.data.length ? (
+          <Empty icon={<CalendarDays size={28} />} title={`No holidays for ${month.slice(0, 4)} yet`} action={canManageHolidays && <Button icon={<Plus size={16} />} onClick={() => setAdding(true)}>Add holiday</Button>}>
+            Payroll and leave leave out the days you add here.
+          </Empty>
+        ) : (
           <ul className="list">{holidays.data.map((h) => <li key={h.id} className="list-row"><div className="list-main"><div className="cell-title">{h.name}</div><div className="cell-sub">{inDate(h.holidayDate)}{h.isOptional ? " · optional" : ""}</div></div>{canManageHolidays && <Button size="sm" variant="ghost" icon={<Trash2 size={14} />} aria-label="Remove" onClick={() => removeHoliday(h)} />}</li>)}</ul>
         )}
       </div>
@@ -497,7 +513,7 @@ export function Payroll() {
       {allFinal && <div className="locked-banner"><Lock size={16} /> {monthLabel(month)} is finalized and locked.</div>}
       <div className="card">
         <div className="toolbar">
-          <span className="muted">{rows.length} employee(s) · total net payable <b>{inr(total)}</b></span>
+          <span className="muted">{list.data ? <>{rows.length} employee(s) · total net payable <b>{inr(total)}</b></> : "Loading…"}</span>
           <div className="button-row">
             <Button size="sm" disabled={!rows.some((r) => r.status === "draft")} onClick={() => bulk("draft", "approve")}>Approve all drafts</Button>
             <Button size="sm" variant="danger" disabled={!rows.some((r) => r.status === "approved")} onClick={() => bulk("approved", "finalize")}>Finalize all approved</Button>
@@ -506,7 +522,9 @@ export function Payroll() {
         <DataTable
           state={list}
           empty={`No payroll for ${monthLabel(month)} yet`}
-          emptyHint="Press Generate to calculate it from attendance, leave and holidays."
+          emptyHint="It is calculated from attendance, leave and holidays."
+          emptyIcon={<Wallet size={28} />}
+          emptyAction={<Button variant="primary" busy={busy} onClick={generate}>Generate {monthLabel(month)}</Button>}
           columns={[
             { key: "employeeName", label: "Employee", render: (r) => (<><div>{r.employeeName}</div><div className="cell-sub">{r.employeeCode}</div></>) },
             { key: "fixedSalary", label: "Fixed salary", className: "num", render: (r) => inr(r.fixedSalary) },

@@ -1,9 +1,11 @@
 import { useState, type FormEvent } from "react";
 import { Target, Users } from "lucide-react";
 import { METRIC_LABELS, PerformanceCard } from "../../components/PerformanceReport";
-import { Button, Empty, ErrorBox, Field, Modal, PageHeader, Spinner, Tabs } from "../../components/ui";
+import { Loading, Skeleton } from "../../components/Skeleton";
+import { Button, Empty, ErrorBox, Field, Modal, PageHeader, Tabs } from "../../components/ui";
 import { eco, type PerformanceMetric, type PerformanceRow } from "../../eco/api";
 import { inDate, monthLabel, todayIn } from "../../eco/format";
+import { addDays } from "../../format";
 import { useAction } from "../../eco/ui";
 import { useAsync } from "../../hooks";
 
@@ -16,15 +18,14 @@ export default function WeeklyPerformance() {
   const [editing, setEditing] = useState<PerformanceRow | null>(null);
   const data = useAsync(() => eco.weeklyPerformance(to || undefined), [to]);
   const x = data.data;
+  const until = to || addDays(todayIn(), -1); // the week the server takes by itself: up to yesterday
   const rows = (x?.rows ?? []).filter((r) => show === "all" || (show === "low" ? r.low : !r.hasTarget));
 
   return (
     <>
-      <PageHeader title="Weekly performance" subtitle={x ? `${inDate(x.from)} to ${inDate(x.to)}, against the week's share of the monthly target.` : undefined} />
+      <PageHeader title="Weekly performance" subtitle={`${inDate(x?.from ?? addDays(until, -6))} to ${inDate(x?.to ?? until)}, against the week's share of the monthly target.`} />
       {data.error ? (
         <ErrorBox error={data.error} onRetry={() => data.reload()} />
-      ) : !x ? (
-        <Spinner />
       ) : (
         <div className="card">
           <div className="toolbar">
@@ -32,16 +33,18 @@ export default function WeeklyPerformance() {
               value={show}
               onChange={setShow}
               items={[
-                { value: "all", label: "All employees", count: x.rows.length },
-                { value: "low", label: `Below ${x.threshold}%`, count: x.lowCount },
-                { value: "none", label: "No target", count: x.noTargetCount },
+                { value: "all", label: "All employees", count: x?.rows.length ?? "—" },
+                { value: "low", label: `Below ${x?.threshold ?? 50}%`, count: x?.lowCount ?? "—" },
+                { value: "none", label: "No target", count: x?.noTargetCount ?? "—" },
               ]}
             />
             <div className="filters">
-              <Field label="Week ending">{(id) => <input id={id} type="date" max={todayIn()} value={to || x.to} onChange={(e) => setTo(e.target.value)} />}</Field>
+              <Field label="Week ending">{(id) => <input id={id} type="date" max={todayIn()} value={to || x?.to || until} onChange={(e) => setTo(e.target.value)} />}</Field>
             </div>
           </div>
-          {rows.length ? (
+          {!x ? (
+            <PerformanceSkeleton />
+          ) : rows.length ? (
             rows.map((r) => (
               <PerformanceCard
                 key={r.employeeId}
@@ -63,6 +66,27 @@ export default function WeeklyPerformance() {
     </>
   );
 }
+
+/** Cards of the size of a person's week. */
+const PerformanceSkeleton = () => (
+  <Loading>
+    {[190, 150, 210, 170].map((width) => (
+      <section key={width} className="perf-card">
+        <Skeleton width={width} height={14} style={{ marginTop: 4 }} />
+        <Skeleton width={120} height={11} style={{ marginTop: 9 }} />
+        <div className="perf-facts" style={{ marginTop: 22 }}>
+          {[0, 1].map((side) => (
+            <div key={side}>
+              <Skeleton width={56} height={10} />
+              <Skeleton width="92%" height={12} style={{ marginTop: 11 }} />
+              <Skeleton width="92%" height={12} style={{ marginTop: 9 }} />
+            </div>
+          ))}
+        </div>
+      </section>
+    ))}
+  </Loading>
+);
 
 const FIELD: Record<PerformanceMetric, string> = {
   units: "targetUnits",
