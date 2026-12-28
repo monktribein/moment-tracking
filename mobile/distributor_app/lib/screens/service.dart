@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../data.dart';
 import '../ui.dart';
+import 'warranty.dart';
 
 const _issues = {
   'inverter_not_working': 'Inverter not working',
@@ -107,6 +108,14 @@ class _ServiceScreenState extends State<ServiceScreen> {
                 style: const TextStyle(color: Colors.white70),
               ),
             ]),
+          ),
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton.icon(
+              onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => WarrantyScreen(api: widget.api))),
+              icon: const Icon(Icons.verified_user_outlined),
+              label: const Text('Warranty of products sold'),
+            ),
           ),
           ChipRow(labels: _filters, selected: _filters.indexOf(_filter), onSelected: (i) => setState(() => _filter = _filters[i])),
           Padding(

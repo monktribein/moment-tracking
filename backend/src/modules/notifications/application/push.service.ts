@@ -89,9 +89,10 @@ export class PushService {
     if (!sender) return;
     const devices = await this.sql.all<{ id: string; token: string }>(
       `SELECT d.id, d.token FROM leads.push_devices d
-         JOIN leads.lead_users u ON u.id = d.user_id
          JOIN leads.companies c ON c.id = d.company_id
-        WHERE d.user_id = $1 AND u.status = 'active' AND coalesce(u.is_active, true) AND c.status = 'active'`,
+        WHERE d.user_id = $1 AND c.status = 'active'
+          AND (EXISTS (SELECT 1 FROM leads.lead_users u WHERE u.id = d.user_id AND u.status = 'active' AND coalesce(u.is_active, true))
+            OR EXISTS (SELECT 1 FROM leads.admin_users a WHERE a.id = d.user_id AND a.status = 'active'))`,
       [userId],
     );
     for (const device of devices) {

@@ -206,6 +206,20 @@ class _RaiseComplaintScreenState extends ConsumerState<RaiseComplaintScreen> {
                   }),
               validator: (v) => v == null ? 'Choose the product' : null,
             ),
+            if (p?['serviceBlockedReason'] != null) ...[
+              const SizedBox(height: 10),
+              Text(
+                '${p!['serviceBlockedReason']}',
+                style: const TextStyle(
+                  color: EcoColors.red,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              TextButton(
+                onPressed: () => context.go('/products'),
+                child: const Text('Go to My products'),
+              ),
+            ],
             const SizedBox(height: 14),
             DropdownButtonFormField<String>(
               initialValue: _category,
@@ -272,7 +286,8 @@ class _RaiseComplaintScreenState extends ConsumerState<RaiseComplaintScreen> {
             ),
             const SizedBox(height: 16),
             ElevatedButton(
-              onPressed: _busy ? null : _submit,
+              onPressed:
+                  _busy || p?['serviceBlockedReason'] != null ? null : _submit,
               child: Text(_busy ? 'Submitting…' : 'Submit request'),
             ),
           ],

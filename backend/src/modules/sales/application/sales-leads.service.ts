@@ -1,5 +1,7 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, UnprocessableEntityException } from "@nestjs/common";
+import { todayIst } from "../../../common/eco/http";
 import { paginate, Where } from "../../../common/eco/pagination";
+import { serviceBlock } from "../../customers-complaints/domain/warranty";
 import { type Db, SqlService } from "../../../database/sql/sql.service";
 import { AuditService } from "../../audit/application/audit.service";
 import { WhatsAppService } from "../../notifications/application/whatsapp.service";
@@ -131,6 +133,17 @@ export class SalesLeadsService {
     };
   }
 
+  /** Tells the company's Super Admins that a lead was added or converted. */
+  private async notifyAdmins(actor: Principal, lead: { id: string; name: string }, event: "lead_created" | "lead_completed") {
+    await this.whatsapp.notifyAdmins(actor.companyId, {
+      event,
+      title: event === "lead_created" ? "New lead created" : "Lead completed",
+      body: `${lead.name} · by ${actor.name}`,
+      entity: "lead",
+      entityId: lead.id,
+    });
+  }
+
   async create(actor: Principal, dto: CreateSalesLeadDto) {
     if (!dto.distributorId && !dto.name?.trim()) throw new BadRequestException("Provide a lead name or choose a distributor");
     let notifyUserId: string | null = null;
@@ -203,6 +216,7 @@ export class SalesLeadsService {
         entityId: created.id,
       });
     }
+    await this.notifyAdmins(actor, created, "lead_created");
     return created;
   }
 
@@ -239,8 +253,9 @@ export class SalesLeadsService {
     return updated;
   }
 
-  updateStatus(actor: Principal, id: string, dto: UpdateSalesLeadStatusDto) {
-    return this.sql.tx(async (db) => {
+  async updateStatus(actor: Principal, id: string, dto: UpdateSalesLeadStatusDto) {
+    let converted = false;
+    const updated = await this.sql.tx(async (db) => {
       const before = await db.one<any>(`SELECT * FROM leads.leads WHERE id = $1 AND company_id = $2 FOR UPDATE`, [id, actor.companyId]);
       if (!before) throw new NotFoundException("Lead not found");
       if (actor.role === "field_sales" && !can(actor, "leads.assign") && before.assignedAgentId !== actor.employeeId && before.capturedBy !== actor.id) {
@@ -254,8 +269,11 @@ export class SalesLeadsService {
       );
       const out = await this.getOne(actor, id, db);
       await this.audit.log(actor, "lead.status_updated", "lead", id, { status: before.status }, { status: dto.status }, dto.notes ?? null, db);
+      converted = dto.status === "converted" && before.status !== "converted";
       return out;
     });
+    if (converted) await this.notifyAdmins(actor, updated, "lead_completed");
+    return updated;
   }
 
   /** Raises an open Service complaint from a lead so the Support Manager can assign a Field Service Engineer. */
@@ -265,6 +283,7 @@ export class SalesLeadsService {
     const company = await this.sql.one<{ disabledModules: string[] | null; industry: string | null }>(`SELECT disabled_modules, industry FROM leads.companies WHERE id = $1`, [actor.companyId]);
     if (!enabledModules(company?.disabledModules, company?.industry).includes("service")) throw moduleDisabled("service");
 
+    let converted = false;
     const { complaintNo, complaintId, lead } = await this.sql.tx(async (db) => {
       const l = await db.one<any>(`SELECT * FROM leads.leads WHERE id = $1 AND company_id = $2 FOR UPDATE`, [id, actor.companyId]);
       if (!l) throw new NotFoundException("Lead not found");
@@ -290,8 +309,8 @@ export class SalesLeadsService {
       }
 
       const serialNo = dto.serialNo?.trim() || `SRV-${Date.now().toString().slice(-6)}`;
-      let product = await db.one<{ id: string; customerId: string }>(
-        `SELECT id, customer_id FROM leads.customer_products WHERE company_id = $1 AND model = $2 AND serial_no = $3`,
+      let product = await db.one<{ id: string; customerId: string; warrantyStatus?: string; warrantyEndDate?: string | null; warrantyReason?: string | null }>(
+        `SELECT id, customer_id, warranty_status, warranty_end_date, warranty_reason FROM leads.customer_products WHERE company_id = $1 AND model = $2 AND serial_no = $3`,
         [actor.companyId, dto.model, serialNo],
       );
       if (!product) {
@@ -301,6 +320,9 @@ export class SalesLeadsService {
           [actor.companyId, customer!.id, dto.productCategory, dto.model, serialNo, extra.distributorId ?? null],
         );
       }
+
+      const block = product?.warrantyStatus ? serviceBlock({ ...product, warrantyStatus: product.warrantyStatus }, todayIst()) : null;
+      if (block) throw new UnprocessableEntityException(block);
 
       const no = await db.one<{ n: string }>(`SELECT leads.next_doc_no($1, 'CMP') AS n`, [actor.companyId]);
       const cmp = await db.one<{ id: string }>(
@@ -314,6 +336,7 @@ export class SalesLeadsService {
         [actor.companyId, cmp!.id, actor.id, `Raised from lead: ${l.name}`],
       );
 
+      converted = l.status !== "converted";
       const nextExtra = { ...extra, complaintId: cmp!.id, complaintNo: no!.n };
       await db.exec(
         `UPDATE leads.leads
@@ -327,6 +350,7 @@ export class SalesLeadsService {
       await this.audit.log(actor, "lead.service_requested", "lead", id, { status: l.status }, { status: "converted", complaintNo: no!.n }, null, db);
       return { complaintId: cmp!.id, complaintNo: no!.n, lead: updatedLead };
     });
+    if (converted) await this.notifyAdmins(actor, lead, "lead_completed");
 
     const managers = await this.sql.all<{ userId: string }>(
       `SELECT u.id AS user_id FROM leads.lead_users u JOIN leads.roles r ON r.id = u.role_id

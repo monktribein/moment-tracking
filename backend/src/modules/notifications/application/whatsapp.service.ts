@@ -124,6 +124,27 @@ export class WhatsAppService {
     return false;
   }
 
+  /**
+   * Tells a company's Super Admins (console accounts) and admin-role users, in-app and by push, never
+   * by WhatsApp. Never throws.
+   */
+  async notifyAdmins(companyId: string, input: Pick<NotifyInput, "title" | "body" | "entity" | "entityId"> & { event?: InAppEvent; except?: string }): Promise<void> {
+    try {
+      const admins = await this.sql.all<{ id: string }>(
+        `SELECT id FROM leads.admin_users
+          WHERE role = 'super_admin' AND status = 'active' AND (company_id = $1 OR $1 = ANY(coalesce(extra_company_ids, '{}')))
+         UNION
+         SELECT u.id FROM leads.lead_users u JOIN leads.roles r ON r.id = u.role_id
+          WHERE u.company_id = $1 AND r.code = 'admin' AND u.status = 'active' AND coalesce(u.is_active, true)`,
+        [companyId],
+      );
+      const { except, event = "admin_alert", ...message } = input;
+      await this.notifyUsers(admins.map((a) => a.id).filter((id) => id !== except), { ...message, companyId, event });
+    } catch (error) {
+      this.logger.warn(`notifyAdmins failed: ${(error as Error).message}`);
+    }
+  }
+
   /** Retries failed messages (at most 3 times each, spaced out). One-time codes are never retried. */
   @Cron(CronExpression.EVERY_MINUTE)
   async retryFailed(): Promise<number> {

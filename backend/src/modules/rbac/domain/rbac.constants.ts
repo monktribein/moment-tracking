@@ -101,6 +101,8 @@ export const PERMISSIONS: Record<string, string> = {
   "visits.checkin": "GPS check-in to an assigned visit",
   "visits.report": "Submit a visit report",
   "calls.log": "Log distributor calls",
+  "dialer.use": "Use the sales dialer queue, place permitted calls and save dispositions",
+  "dialer.manage": "Manage dialer campaigns, import/assign dialer leads and DNC list",
   "followups.manage": "Create and complete follow-ups",
   "leads.view": "See sales and distributor leads",
   "leads.create": "Generate leads",
@@ -159,9 +161,9 @@ const PHARMA_MANAGER = [...PHARMA_FIELD, "stockists.manage", "dcr.approve", "tou
 
 /** admin holds every permission ("*"); the others are listed. */
 export const DEFAULT_GRANTS: Record<Exclude<EcoRole, "admin">, string[]> = {
-  sales_manager: [...COMMON, "products.view", "distributors.view", "distributors.manage", "visits.view", "visits.assign", "followups.manage", "calls.log", "leads.view", "leads.create", "leads.assign", "targets.view", "targets.manage", "complaints.raise", "purchases.view", "purchases.create", "purchases.review", "reports.view", "reports.export", "expenses.approve", "leaves.approve", "attendance.view"],
-  tele_sales: [...COMMON, "products.view", "distributors.view", "distributors.manage", "calls.log", "followups.manage", "visits.view", "leads.view", "leads.create", "leads.assign", "targets.view", "complaints.raise", "purchases.view", "purchases.create"],
-  field_sales: [...COMMON, "products.view", "distributors.view", "visits.view", "visits.checkin", "visits.report", "followups.manage", "calls.log", "leads.view", "leads.create", "targets.view", "purchases.view", "purchases.create"],
+  sales_manager: [...COMMON, "products.view", "distributors.view", "distributors.manage", "visits.view", "visits.assign", "followups.manage", "calls.log", "dialer.use", "dialer.manage", "leads.view", "leads.create", "leads.assign", "targets.view", "targets.manage", "complaints.raise", "purchases.view", "purchases.create", "purchases.review", "reports.view", "reports.export", "expenses.approve", "leaves.approve", "attendance.view"],
+  tele_sales: [...COMMON, "products.view", "distributors.view", "distributors.manage", "calls.log", "dialer.use", "followups.manage", "visits.view", "leads.view", "leads.create", "leads.assign", "targets.view", "complaints.raise", "purchases.view", "purchases.create"],
+  field_sales: [...COMMON, "products.view", "distributors.view", "visits.view", "visits.checkin", "visits.report", "followups.manage", "calls.log", "dialer.use", "leads.view", "leads.create", "targets.view", "purchases.view", "purchases.create"],
   support_manager: [...COMMON, "complaints.view", "complaints.assign", "complaints.close", "complaints.raise", "customers.manage", "leads.view", "reports.view", "reports.export", "expenses.approve", "leaves.approve", "attendance.view"],
   field_support: [...COMMON, "complaints.view", "complaints.service", "complaints.close"],
   logistics: [...COMMON, "logistics.view", "logistics.manage", "purchases.view", "products.view", "distributors.view", "reports.view"],
@@ -176,7 +178,7 @@ export const DEFAULT_GRANTS: Record<Exclude<EcoRole, "admin">, string[]> = {
 };
 
 /** Bump when DEFAULT_GRANTS gains entries, and list the new ones in GRANTS_ADDED: companies get them added once (nothing is removed). */
-export const GRANTS_VERSION = 8;
+export const GRANTS_VERSION = 9;
 
 /**
  * What each version after 7 added. A company that already had version 7 gets only these, so a permission its
@@ -185,6 +187,11 @@ export const GRANTS_VERSION = 8;
 export const GRANTS_ADDED: Record<number, Partial<Record<EcoRole, string[]>>> = {
   // Distributors and dealers choose the engineer for their own customers' complaints (assertCanSeeComplaint limits it).
   8: { distributor: ["complaints.assign"] },
+  9: {
+    sales_manager: ["dialer.use", "dialer.manage"],
+    tele_sales: ["dialer.use"],
+    field_sales: ["dialer.use"],
+  },
 };
 
 export const ALL_PERMISSIONS = "*";

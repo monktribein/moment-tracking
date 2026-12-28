@@ -123,6 +123,17 @@ export class LeadsService {
     });
   }
 
+  /** Tells the company's Super Admins that a lead was added or finished. */
+  private async notifyAdmins(companyId: string, lead: LeadRecord, event: "lead_created" | "lead_completed", by: string): Promise<void> {
+    await this.notifications?.notifyAdmins(companyId, {
+      event,
+      title: event === "lead_created" ? "New lead created" : "Lead completed",
+      body: `${lead.name} · by ${by}`,
+      entity: "lead",
+      entityId: String((lead as any)._id ?? ""),
+    });
+  }
+
   private objectId(id: string): Types.ObjectId {
     if (!Types.ObjectId.isValid(id))
       throw new BadRequestException("Invalid lead id");
@@ -489,6 +500,7 @@ export class LeadsService {
     });
     const lead = await this.findOne(agent.companyId, created._id.toString());
     await this.notifyAssigned(agent.companyId, lead, null, agent.name);
+    await this.notifyAdmins(agent.companyId, lead, "lead_created", agent.name);
     return lead;
   }
 
@@ -509,6 +521,7 @@ export class LeadsService {
     });
     const lead = await this.findOne(companyId, created._id.toString());
     await this.notifyAssigned(companyId, lead, null, "Admin");
+    await this.notifyAdmins(companyId, lead, "lead_created", "Admin console");
     return lead;
   }
 
@@ -684,6 +697,8 @@ export class LeadsService {
         entity: "lead",
         entityId: id,
       });
+    // The giver may be an admin too: they were just told.
+    await this.notifications?.notifyAdmins(companyId, { event: "lead_completed", title: "Lead completed", body: `${row.name} · by ${agent.name}`, entity: "lead", entityId: id, except: giver });
     return row;
   }
 

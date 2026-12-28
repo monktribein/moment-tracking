@@ -90,7 +90,7 @@ export default function App() {
   // Once per session: the server forgets a person's browsers when they sign out or change their password.
   const session = getSession()?.token;
   useEffect(() => {
-    if (state.status === "eco") void initWebPush();
+    if (state.status === "eco" || (state.status === "admin" && state.admin.role !== "platform_owner")) void initWebPush();
   }, [state.status, session]);
 
   // On a company's own domain only that company's accounts may stay signed in (not the platform
