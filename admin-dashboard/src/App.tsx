@@ -5,7 +5,6 @@ import {
   Building2,
   CalendarCheck,
   ClipboardList,
-  Gauge,
   LayoutDashboard,
   Map as MapIcon,
   MapPin,
@@ -41,7 +40,6 @@ const Account = lazyPage(() => import("./pages/admin/Account"), "default");
 const MyLeads = lazyPage<typeof import("./pages/staff/MyLeads"), { user: StaffUser }>(() => import("./pages/staff/MyLeads"), "default");
 const FieldAgents = lazyPage<typeof import("./pages/staff/FieldAgents"), { user: StaffUser }>(() => import("./pages/staff/FieldAgents"), "default");
 const Companies = lazyPage(() => import("./pages/platform/Companies"), "default");
-const Speed = lazyPage(() => import("./pages/platform/Speed"), "default");
 const EcoAccount = lazyPage<typeof import("./pages/EcoAccount"), { user: EcoUser }>(() => import("./pages/EcoAccount"), "default");
 const Portal = lazyPage<typeof import("./pages/portal/Portal"), { user: EcoUser }>(() => import("./pages/portal/Portal"), "default");
 const passwordReset = () => import("./pages/PasswordReset");
@@ -64,7 +62,6 @@ const ADMIN_NAV: NavItem[] = [
 /** The platform owner: companies and their Super Admins only, no company's data. */
 const PLATFORM_NAV: NavItem[] = [
   { to: "/", label: "Companies", icon: <Building2 size={18} />, end: true, preload: Companies.preload },
-  { to: "/platform/speed", label: "API speed", icon: <Gauge size={18} />, preload: Speed.preload },
   { to: "/account", label: "My account", icon: <UserCog size={18} />, preload: Account.preload },
 ];
 
@@ -188,7 +185,6 @@ export default function App() {
       <Layout company={null} nav={PLATFORM_NAV} userName={state.admin.name || state.admin.email} userLine="Platform Owner">
         <Routes>
           <Route path="/" element={<Companies />} />
-          <Route path="/platform/speed" element={<Speed />} />
           <Route path="/account" element={<Account />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>

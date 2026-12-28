@@ -458,30 +458,7 @@ export interface PlatformTotals {
   leads: number;
 }
 
-/** How long some requests took: 95 of 100 were answered within `p95Ms`. */
-export interface Speed {
-  requests: number;
-  errors: number;
-  p50Ms: number | null;
-  p95Ms: number | null;
-  maxMs: number;
-}
-
-export interface SpeedReport {
-  hours: number;
-  overall: Speed;
-  stepMinutes: number;
-  timeline: { at: string; requests: number; p95Ms: number | null }[];
-  routes: (Speed & { method: string; route: string })[];
-  targetP95Ms: number;
-  jobs: { waiting: number; running: number; failed: number };
-  services: { name: string; state: "closed" | "open" | "half_open"; failures: number; opened: number }[];
-  cache: { enabled: boolean; shared: boolean; redisConfigured: boolean };
-}
-
 export const platformApi = {
-  /** How fast the server answered in the last hours. */
-  speed: (hours: number) => request<SpeedReport>("/platform/performance", { query: { hours } }),
   /** One page of companies, with the totals of all of them. */
   companies: async (query: { page: number; limit: number; search?: string; status?: string }): Promise<Paged<Company> & { totals: PlatformTotals }> => {
     const { items, meta, totals } = await requestPage<Company>("/platform/companies", { query });

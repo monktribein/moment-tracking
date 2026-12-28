@@ -307,14 +307,14 @@ Each server opens up to `SUPABASE_POOL_MAX` + `ECO_PG_POOL_MAX` connections (15)
 
 ## Speed, errors and traces
 
-- **Response times:** the platform owner sees p50, p95 and p99 per route in the dashboard (*API speed*), kept for 14 days. When
+- **Response times:** `GET /api/platform/performance` (platform owner sign-in) gives p50, p95 and p99 per route, kept for 14 days. When
   the p95 of 5 minutes goes above `P95_ALERT_MS`, the log gets a warning and `ALERT_WEBHOOK_URL` a message.
 - **Logs:** in production one JSON line per request, with the request id that is also in the `X-Request-Id` header and in every
   error answer. Passwords, tokens, codes and search texts are never written.
 - **Traces:** set `OTEL_EXPORTER_OTLP_ENDPOINT` and `OTEL_EXPORTER_OTLP_HEADERS`; each trace shows a request with its queries
   and calls to other services.
 - **When another service is down:** after 5 failures in a row WhatsApp, push, photo storage and file storage are left alone for
-  30 seconds, so requests fail fast instead of waiting. The *API speed* page shows which.
+  30 seconds, so requests fail fast instead of waiting. `GET /api/platform/performance` shows which.
 - **Saving twice:** any `POST`, `PUT`, `PATCH` or `DELETE` may send an `Idempotency-Key` (8 to 128 characters). The same key
   gives the first answer again for a day, with `Idempotent-Replayed: true`, instead of saving a second time.
 
