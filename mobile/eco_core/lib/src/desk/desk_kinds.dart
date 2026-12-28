@@ -733,10 +733,13 @@ final customersKind = DeskKind(
     ]),
   ],
   extra: (context, r) => [
-    DeskRelated(title: 'Products', load: (api) => api.page('/v1/customer-products', query: {'customerId': r['id'], 'limit': 20}), empty: 'No products registered', line: (p) => (title: '${words(p['category'])} ${_s(p, 'model')}', subtitle: joinParts([p['serialNo'], 'Bought ${inDate(p['purchaseDate'])}']), status: _s(p, 'warrantyStatus'), kind: warrantyKind)),
+    DeskRelated(title: 'Products', load: (api) => api.page('/v1/customer-products', query: {'customerId': r['id'], 'limit': 20}), empty: 'No products registered', line: (p) => (title: '${words(p['category'])} ${_s(p, 'model')}', subtitle: joinParts([p['serialNo'], if (p['purchaseDate'] != null) 'Bought ${inDate(p['purchaseDate'])}', warrantyTime(p, inDate)]), status: warrantyTag(p), kind: warrantyKind)),
     DeskRelated(title: 'Complaints', load: (api) => api.page('/v1/complaints', query: {'customerId': r['id'], 'limit': 20}), empty: 'No complaints', line: (c) => (title: _s(c, 'complaintNo'), subtitle: joinParts([words(c['category']), inDate(c['createdAt'])]), status: _s(c, 'status'), kind: null)),
   ],
 );
+
+/// Only a product that is covered has an end date.
+bool _covered(Json values) => values['status'] == 'eligible';
 
 final warrantyKind = DeskKind(
   title: 'Warranty checks',
@@ -744,12 +747,12 @@ final warrantyKind = DeskKind(
   icon: Icons.shield_outlined,
   color: EcoColors.teal,
   searchHint: 'Search customer, model or serial number',
-  filters: [DeskFilter('warrantyStatus', deskChoices(const ['pending', 'eligible', 'not_eligible']), initial: 'pending')],
+  filters: [DeskFilter('list', [for (final l in warrantyLists) DeskChoice(l.$1, l.$2)], initial: 'pending', query: warrantyQuery)],
   name: (r) => '${words(r['category'])} ${_s(r, 'model')}',
-  subtitle: (r) => joinParts([r['customerName'], r['serialNo']]),
-  status: (r) => _s(r, 'warrantyStatus'),
-  trailing: (r) => r['purchaseDate'] == null ? '' : 'Bought ${inDate(r['purchaseDate'])}',
-  empty: 'No warranty checks waiting',
+  subtitle: (r) => joinParts([r['customerName'], r['serialNo'], if (r['purchaseDate'] != null) 'Bought ${inDate(r['purchaseDate'])}']),
+  status: warrantyTag,
+  trailing: (r) => warrantyTime(r, inDate),
+  empty: 'No products here',
   sections: (r) => [
     DeskSection('Product', [
       DeskInfo('Customer', r['customerName']),
@@ -757,7 +760,11 @@ final warrantyKind = DeskKind(
       DeskInfo('Serial number', r['serialNo']),
       DeskInfo('Bought on', _date(r['purchaseDate'])),
       DeskInfo('Registered on', _time(r['createdAt'])),
+    ]),
+    DeskSection('Warranty', [
+      DeskInfo('Now', joinParts([words(warrantyTag(r)), warrantyTime(r, inDate)])),
       DeskInfo('Checked on', _time(r['warrantyReviewedAt'])),
+      DeskInfo('Note', r['warrantyNote']),
     ]),
   ],
   extra: (context, r) => [
@@ -765,9 +772,11 @@ final warrantyKind = DeskKind(
   ],
   actions: [
     DeskAction('Set warranty', Icons.fact_check_outlined, (c) => c.post('/v1/customer-products/${c.id}/warranty'), main: true, when: (r, me) => me.can('customers.manage'), fields: const [
-      DeskField('status', 'Is it under warranty?', type: DeskFieldType.choice, required: true, options: [DeskChoice('eligible', 'Yes, eligible'), DeskChoice('not_eligible', 'No, not eligible')]),
-      DeskField('note', 'Note', type: DeskFieldType.multiline, max: 300),
-    ]),
+      DeskField('status', 'Is it under warranty?', type: DeskFieldType.choice, required: true, options: [DeskChoice('eligible', 'Yes, under warranty'), DeskChoice('not_eligible', 'No, out of warranty')]),
+      DeskField('purchaseDate', 'Purchase date on the bill', type: DeskFieldType.date),
+      DeskField('warrantyEndDate', 'Warranty ends', type: DeskFieldType.date, showWhen: _covered, help: "Leave empty to use the model's warranty period from the purchase date."),
+      DeskField('note', 'Note to the customer', type: DeskFieldType.multiline, max: 500),
+    ], start: (r) => {'purchaseDate': r['purchaseDate']}),
   ],
 );
 

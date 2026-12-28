@@ -66,13 +66,16 @@ Future<bool> runAction(BuildContext context, RecordAction action, Json row, {Voi
 }
 
 class ListFilter {
-  const ListFilter(this.key, this.label, this.options, {this.initial, this.allLabel});
+  const ListFilter(this.key, this.label, this.options, {this.initial, this.allLabel, this.query});
 
   final String key;
   final String label;
   final List<Choice> options;
   final String? initial;
   final String? allLabel;
+
+  /// What the server is asked for a choice, when that is not simply [key] = the choice.
+  final Map<String, dynamic> Function(String choice)? query;
 }
 
 /// How one kind of record is listed, shown, created and acted on.
@@ -186,7 +189,7 @@ class _ResourceScreenState extends State<ResourceScreen> {
     super.dispose();
   }
 
-  Map<String, dynamic> _query(int page) => {...r.query, ..._filters, if (r.paged) 'page': page, if (r.paged) 'limit': _limit, if (r.searchable && r.paged) 'search': _search};
+  Map<String, dynamic> _query(int page) => {...r.query, for (final f in r.filters) if (_filters[f.key] case final choice?) ...f.query?.call(choice) ?? {f.key: choice}, if (r.paged) 'page': page, if (r.paged) 'limit': _limit, if (r.searchable && r.paged) 'search': _search};
 
   /// The rows on the screen stay until the new ones are there; pale when they answer another question ([changed]).
   Future<void> _reload({bool changed = false}) async {
@@ -524,6 +527,19 @@ bool _isHidden(String key) => _hidden.contains(key) || key.endsWith('Id') || key
 
 final _moneyKey = RegExp(r'(amount|salary|price|payable|mrp|ptr|adjustments)', caseSensitive: false);
 
+/// A warranty in plain words, in place of the server's status, state, reason and number of days.
+Json _plainWarranty(Json row) {
+  if (!row.containsKey('warrantyStatus')) return row;
+  final time = warrantyTime(row, day);
+  return {
+    for (final e in row.entries)
+      if (e.key == 'warrantyStatus')
+        'warranty': [words(warrantyTag(row)), if (time.isNotEmpty) time].join(' · ')
+      else if (!const {'warrantyState', 'warrantyDaysLeft', 'warrantyReason', 'warrantyReminderStage', 'serviceBlockedReason'}.contains(e.key))
+        e.key: e.value,
+  };
+}
+
 bool _empty(Object? v) => v == null || v == '' || (v is List && v.isEmpty) || (v is Map && v.isEmpty);
 
 String _format(String key, Object? v) {
@@ -536,7 +552,8 @@ String _format(String key, Object? v) {
 }
 
 /// Renders any record: plain values as a card of rows, nested objects and lists as sections.
-List<Widget> detailSections(BuildContext context, Json row, {String title = 'Details'}) {
+List<Widget> detailSections(BuildContext context, Json record, {String title = 'Details'}) {
+  final row = _plainWarranty(record);
   final plain = <MapEntry<String, Object?>>[];
   final nested = <Widget>[];
   for (final e in row.entries) {

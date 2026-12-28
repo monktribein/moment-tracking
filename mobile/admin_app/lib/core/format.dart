@@ -70,11 +70,11 @@ String initials(String name) {
 
 Color statusColor(Object? status) {
   switch ('$status'.toLowerCase()) {
-    case 'approved' || 'verified' || 'completed' || 'resolved' || 'done' || 'reimbursed' || 'processed' || 'converted' || 'dispatched' || 'active' || 'present' || 'eligible' || 'finalized' || 'checked_out' || 'interested':
+    case 'approved' || 'verified' || 'completed' || 'resolved' || 'done' || 'reimbursed' || 'processed' || 'converted' || 'dispatched' || 'active' || 'present' || 'eligible' || 'finalized' || 'checked_out' || 'interested' || 'under_warranty':
       return AppColors.green;
-    case 'pending' || 'under_review' || 'in_progress' || 'submitted' || 'checked_in' || 'report_submitted' || 'half_day' || 'follow-up required' || 'high' || 'correction_required' || 'draft':
+    case 'pending' || 'under_review' || 'in_progress' || 'submitted' || 'checked_in' || 'report_submitted' || 'half_day' || 'follow-up required' || 'high' || 'correction_required' || 'draft' || 'bill_to_check' || 'not_checked_yet':
       return AppColors.amber;
-    case 'rejected' || 'cancelled' || 'suspended' || 'inactive' || 'absent' || 'not_eligible' || 'urgent' || 'duplicate' || 'not interested' || 'reopened':
+    case 'rejected' || 'cancelled' || 'suspended' || 'inactive' || 'absent' || 'not_eligible' || 'urgent' || 'duplicate' || 'not interested' || 'reopened' || 'out_of_warranty':
       return AppColors.red;
     default:
       return AppColors.blue;

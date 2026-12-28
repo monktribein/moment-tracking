@@ -11,6 +11,7 @@ import 'business.dart';
 import 'field.dart';
 import 'hr.dart';
 import 'menu.dart';
+import 'notifications.dart';
 import 'pharma.dart';
 import 'system.dart';
 import 'team.dart';
@@ -123,6 +124,8 @@ class HomeScreen extends StatelessWidget {
               Text(session.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 23, fontWeight: FontWeight.w800)),
             ]),
           ),
+          // The key keeps the bell and its count when the numbers replace the grey shapes.
+          NotificationBell(key: GlobalObjectKey(session)),
           IconButton(
             onPressed: () => open(const AccountScreen()),
             icon: CircleAvatar(radius: 23, backgroundColor: Colors.white24, child: Text(initials(session.name), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800))),

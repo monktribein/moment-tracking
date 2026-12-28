@@ -337,7 +337,7 @@ class _TicketDetailScreenState extends ConsumerState<TicketDetailScreen> {
                 ]),
                 InfoRow('Product', '${words(c['productCategory'])} · ${c['model']}', icon: Icons.inventory_2_outlined),
                 InfoRow('Serial no.', '${c['serialNo']}', icon: Icons.qr_code),
-                InfoRow('Warranty', words(c['warrantyStatus']), icon: Icons.verified_user_outlined),
+                InfoRow('Warranty', joinParts([words(warrantyTag(c)), warrantyTime(c, inDate)]), icon: Icons.verified_user_outlined),
                 InfoRow('Created on', inDateTime(c['createdAt']), icon: Icons.event),
                 const SizedBox(height: 6),
                 const Text('Issue details', style: TextStyle(fontWeight: FontWeight.w700)),

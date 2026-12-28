@@ -144,7 +144,11 @@ describe("Warranty tracking (real Postgres)", () => {
     const approved = data(await post(admin, `/customer-products/${p.id}/warranty`, { status: "eligible" }));
     expect(approved).toMatchObject({ warrantyState: "active" });
     expect(await titles(customerUser)).toContain("Service is available for your product");
-    expect((await complain(p.id)).status).toBeLessThan(300);
+    const complaint = await complain(p.id);
+    expect(complaint.status).toBeLessThan(300);
+    // The engineer sees the warranty on the complaint.
+    const detail = await get(admin, `/complaints/${data(complaint).id}`);
+    expect(detail).toMatchObject({ warrantyState: "active", warrantyEndDate: approved.warrantyEndDate, warrantyDaysLeft: approved.warrantyDaysLeft });
   });
 
   it("tells the customer when the bill shows the warranty is over", async () => {

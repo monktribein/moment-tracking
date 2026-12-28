@@ -13,6 +13,7 @@ import 'field.dart';
 import 'field_reports.dart';
 import 'hr.dart';
 import 'maps.dart';
+import 'notifications.dart';
 import 'orders_summary.dart';
 import 'performance.dart';
 import 'pharma.dart';
@@ -117,6 +118,7 @@ List<MenuGroup> adminMenu(Session s) {
       ],
     ]),
     MenuGroup('Administration', [
+      const MenuItem('Notifications', Icons.notifications_outlined, AppColors.primary, NotificationsScreen.new),
       MenuItem('Announcements', Icons.campaign_outlined, AppColors.pink, () => ResourceScreen(announcementsResource(announceRoles))),
       if (reportKinds.isNotEmpty) MenuItem('Reports', Icons.bar_chart, AppColors.blue, () => ReportsScreen(kinds: reportKinds)),
       const MenuItem('Roles', Icons.admin_panel_settings_outlined, AppColors.violet, RolesScreen.new),

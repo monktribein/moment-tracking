@@ -1,7 +1,9 @@
 import { NotFoundException } from "@nestjs/common";
 import type { Db } from "../../../database/sql/sql.service";
 import type { Principal } from "../../rbac/domain/principal";
+import { todayIst } from "../../../common/eco/http";
 import { autoCloseAt, ratingGiven } from "../domain/complaint-state";
+import { warrantyView } from "../domain/warranty";
 
 export interface ComplaintRow {
   id: string;
@@ -61,7 +63,7 @@ export async function logComplaintStatus(db: Db, actor: { id: string | null }, c
 /** The complaint with its product, assignment and a single time-ordered timeline. */
 export async function complaintDetail(db: Db, companyId: string, id: string) {
   const header = await db.one<any>(
-    `SELECT c.id, c.complaint_no, c.customer_id, cu.name AS customer_name, cu.mobile AS customer_mobile, c.customer_product_id, cp.category AS product_category, cp.model, cp.serial_no, cp.warranty_status,
+    `SELECT c.id, c.complaint_no, c.customer_id, cu.name AS customer_name, cu.mobile AS customer_mobile, c.customer_product_id, cp.category AS product_category, cp.model, cp.serial_no, cp.purchase_date, cp.warranty_status, cp.warranty_end_date, cp.warranty_reason,
             c.category, c.description, c.photos, c.warranty_proof_key, c.service_address, c.contact, c.status, c.reopen_count, c.resolved_at, c.closed_at, c.feedback_rating, c.feedback_comment, c.feedback_at, c.created_at, c.updated_at,
             c.distributor_id, d.firm_name AS distributor_name, coalesce(d.partner_type, 'distributor') AS distributor_type,
             (SELECT o.expires_at FROM leads.otp_verifications o WHERE o.complaint_id = c.id AND o.verified_at IS NULL AND o.invalidated_at IS NULL AND o.delivery_status IN ('sent', 'delivered') AND o.expires_at > now() AND o.attempts < o.max_attempts) AS otp_expires_at,
@@ -90,5 +92,5 @@ export async function complaintDetail(db: Db, companyId: string, id: string) {
   // Only the auto-close job closes without an actor.
   const lastClose = statusLogs.filter((l) => l.toStatus === "closed").sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime())[0];
   const autoClosed = header.status === "closed" && Boolean(lastClose) && !lastClose.actorId;
-  return { ...header, awaitingRating, autoCloseAt: autoCloseAt(header), autoClosed, assignments, visits, reports, timeline };
+  return { ...header, ...warrantyView(header, todayIst()), awaitingRating, autoCloseAt: autoCloseAt(header), autoClosed, assignments, visits, reports, timeline };
 }

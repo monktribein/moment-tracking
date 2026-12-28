@@ -1,3 +1,4 @@
+import 'package:app_kit/app_kit.dart';
 import 'package:flutter/material.dart';
 
 import '../core/api.dart';
@@ -35,6 +36,7 @@ List<Field> get _productFields => const [
       Field('category', 'Category', type: FieldType.choice, required: true, options: [Choice('inverter'), Choice('battery')]),
       Field('model', 'Model', required: true),
       Field('sku', 'SKU', required: true),
+      Field('warrantyMonths', 'Warranty (months)', type: FieldType.number, help: 'A customer who claims within 30 days of buying gets this automatically.'),
       Field('description', 'Description', type: FieldType.multiline),
     ];
 
@@ -52,7 +54,11 @@ Resource productsResource() => Resource(
       create: (api, v) => api.post('/v1/products', body: v),
       detail: (api, r) => api.getMap('/v1/products/${r['id']}'),
       actions: [
-        RecordAction('Edit', Icons.edit_outlined, (api, r, v) => api.patch('/v1/products/${r['id']}', v), fields: _productFields),
+        RecordAction('Edit', Icons.edit_outlined, (api, r, v) {
+          // Emptied in the form: the product has no warranty period any more.
+          final noWarranty = r['warrantyMonths'] != null && v['warrantyMonths'] == null;
+          return api.patch('/v1/products/${r['id']}', {...v, if (noWarranty) 'warrantyMonths': null});
+        }, fields: _productFields),
         RecordAction('Upload photo', Icons.add_a_photo_outlined, (api, r, v) {
           final file = v['photo'] as Picked;
           return api.upload('/v1/products/${r['id']}/image', bytes: file.bytes, filename: file.name);
@@ -345,22 +351,26 @@ Resource paymentsResource() => Resource(
         RecordAction('Verify', Icons.verified_outlined, (api, r, v) => api.post('/v1/purchase-requests/${r['requestId']}/verify-payment', body: v), when: (r) => r['status'] == 'pending', fields: const [Field('note', 'Note')], row: (_) => {}),
         RecordAction('Reject', Icons.money_off, (api, r, v) => api.post('/v1/purchase-requests/${r['requestId']}/reject-payment', body: v), when: (r) => r['status'] == 'pending', danger: true, fields: const [Field('reason', 'Reason', required: true)], row: (_) => {}),
       ],
-      extra: (context, r) => Padding(
-        padding: const EdgeInsets.only(top: 8),
-        child: OutlinedButton.icon(
-          onPressed: () async {
-            try {
-              final res = await context.api.getMap('/v1/payments/${r['id']}/proof-url');
-              var url = '${res['url']}';
-              if (url.startsWith('/')) url = Uri.parse(context.mounted ? context.api.baseUrl : '').resolve(url).toString();
-              if (context.mounted) await openLink(context, url);
-            } catch (e) {
-              if (context.mounted) toast(context, '$e', error: true);
-            }
-          },
-          icon: const Icon(Icons.image_outlined),
-          label: const Text('View payment proof'),
-        ),
+      extra: (context, r) => _fileButton(context, 'View payment proof', '/v1/payments/${r['id']}/proof-url'),
+    );
+
+/// Opens a private file; [path] answers with a link that works for a short time.
+Widget _fileButton(BuildContext context, String label, String path, [Map<String, dynamic>? query]) => Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: OutlinedButton.icon(
+        onPressed: () async {
+          final api = context.api;
+          try {
+            final res = await api.getMap(path, query: query);
+            var url = '${res['url']}';
+            if (url.startsWith('/')) url = Uri.parse(api.baseUrl).resolve(url).toString();
+            if (context.mounted) await openLink(context, url);
+          } catch (e) {
+            if (context.mounted) toast(context, '$e', error: true);
+          }
+        },
+        icon: const Icon(Icons.image_outlined),
+        label: Text(label),
       ),
     );
 
@@ -405,20 +415,32 @@ Resource customersResource() => Resource(
       trailing: (r) => '${r['productCount'] ?? 0} products · ${r['complaintCount'] ?? 0} complaints',
     );
 
-Resource warrantyResource() => Resource(
+/// Registered products and their warranty. [list] is the list it opens on, see [warrantyLists].
+Resource warrantyResource({String? list}) => Resource(
       title: 'Warranty checks',
       path: '/v1/customer-products',
       icon: Icons.shield_outlined,
       color: AppColors.accent,
       name: (r) => '${words(r['category'])} ${_s(r, 'model')}',
-      subtitle: (r) => _join([r['customerName'], r['serialNo']]),
-      status: (r) => r['warrantyStatus'],
-      filters: [ListFilter('warrantyStatus', 'Warranty', choices(['pending', 'eligible', 'not_eligible']), initial: 'pending')],
+      subtitle: (r) => _join([r['customerName'], r['serialNo'], if (r['purchaseDate'] != null) 'Bought ${day(r['purchaseDate'])}']),
+      status: warrantyTag,
+      trailing: (r) => warrantyTime(r, day),
+      filters: [ListFilter('list', 'Products', [for (final l in warrantyLists) Choice(l.$1, l.$2)], initial: list ?? 'pending', query: warrantyQuery)],
+      emptyText: 'No products here',
+      extra: (context, r) => _s(r, 'proofKey').isEmpty
+          ? const Padding(padding: EdgeInsets.only(top: 8), child: Text('The customer did not add a bill.', style: TextStyle(color: AppColors.muted)))
+          : _fileButton(context, 'View bill', '/v1/uploads/url', {'key': r['proofKey']}),
       actions: [
-        RecordAction('Review warranty', Icons.fact_check_outlined, (api, r, v) => api.post('/v1/customer-products/${r['id']}/warranty', body: v), fields: const [
-          Field('status', 'Result', type: FieldType.choice, required: true, options: [Choice('eligible'), Choice('not_eligible')]),
-          Field('note', 'Note', type: FieldType.multiline),
-        ], row: (_) => {}),
+        RecordAction('Review warranty', Icons.fact_check_outlined, (api, r, v) {
+          // Only a product that is covered has an end date.
+          if (v['status'] != 'eligible') v.remove('warrantyEndDate');
+          return api.post('/v1/customer-products/${r['id']}/warranty', body: v);
+        }, fields: const [
+          Field('status', 'Result', type: FieldType.choice, required: true, options: [Choice('eligible', 'Under warranty'), Choice('not_eligible', 'Out of warranty')]),
+          Field('purchaseDate', 'Purchase date on the bill', type: FieldType.date),
+          Field('warrantyEndDate', 'Warranty ends', type: FieldType.date, help: "Leave empty to use the model's warranty period from the purchase date."),
+          Field('note', 'Note to the customer', type: FieldType.multiline),
+        ], row: (r) => {'purchaseDate': r['purchaseDate']}),
       ],
     );
 

@@ -96,6 +96,7 @@ Map<String, dynamic> _complaint(int i) {
     'productCategory': prod.$3, 'model': prod.$2, 'serialNo': 'SN${700000 + i * 13}', 'description': 'It switches off after a few minutes of power cut.',
     'customerName': ['Mohan Lal', 'Sita Devi', 'Rakesh Gupta', 'Anjali Verma', 'Dinesh Kumar', 'Meena Sharma', 'Harish Goyal', 'Kavita Rao'][i % 8], 'customerMobile': '98765${(10010 + i * 31).toString().padLeft(5, '0')}',
     'serviceAddress': '${5 + i} Gandhi Nagar, ${_cities[i % 8]}', 'city': _cities[i % 8], 'pin': '28100${i % 9}', 'state': 'Uttar Pradesh', 'warrantyStatus': i % 3 == 2 ? 'pending' : 'eligible',
+    ...const [{'warrantyState': 'active', 'warrantyDaysLeft': 120, 'warrantyEndDate': '2027-04-27'}, {'warrantyState': 'expired', 'warrantyDaysLeft': 0, 'warrantyEndDate': '2026-10-03'}, {'warrantyState': 'pending'}][i % 3],
     'engineerName': status == 'open' ? null : 'Ravi Kumar', 'engineerMobile': status == 'open' ? null : '9876500033', 'assignedName': status == 'open' ? null : 'Ravi Kumar',
     'createdAt': _t(21 - i * 2), 'scheduledDate': _d(22 + i % 3), 'assignmentNote': status == 'open' ? null : 'Call before reaching. Shop is next to the bus stand.', 'awaitingRating': status == 'resolved', 'closedAt': status == 'closed' ? _t(20) : null,
     if (status == 'closed') ...{'feedbackRating': 5, 'feedbackComment': 'Quick and polite service.'},
@@ -437,8 +438,10 @@ class DemoAdapter implements HttpClientAdapter {
       return paged(only([for (var i = 0; i < 6; i++) {'id': 'cu${i + 1}', 'name': _complaint(i)['customerName'], 'mobile': _complaint(i)['customerMobile'], 'mobileVerified': i.isEven, 'email': 'customer${i + 1}@example.test', 'city': _cities[i], 'state': 'Uttar Pradesh', 'createdAt': _t(10 + i), 'productCount': 1 + i % 3, 'complaintCount': i % 3}]), {'summary': {'total': 128, 'verified': 90, 'withProducts': 117, 'withComplaints': 41}});
     }
     if (path == '/v1/customer-products') {
-      const w = ['pending', 'eligible', 'pending', 'not_eligible'];
-      return paged([for (var i = 0; i < 4; i++) if (q['warrantyStatus'] == null || q['warrantyStatus'] == w[i]) {'id': 'wp$i', 'customerId': 'cu${i + 1}', 'customerName': _complaint(i)['customerName'], 'category': _products[i * 2].$3, 'model': _products[i * 2].$2, 'serialNo': 'SN${700100 + i * 11}', 'purchaseDate': '2026-0${i + 4}-12', 'warrantyStatus': w[i], 'createdAt': _t(15 + i)}]);
+      const w = ['pending', 'eligible', 'pending', 'eligible'];
+      const state = ['pending', 'active', 'pending', 'expired'];
+      const reason = ['bill_review', 'auto', null, 'reviewed'];
+      return paged([for (var i = 0; i < 4; i++) if ((q['warrantyState'] ?? state[i]) == state[i] && (q['warrantyReason'] ?? reason[i]) == reason[i]) {'warrantyState': state[i], 'warrantyReason': reason[i], 'warrantyDaysLeft': [null, 120, null, 0][i], 'warrantyEndDate': [null, '2027-04-27', null, '2026-10-03'][i], 'id': 'wp$i', 'customerId': 'cu${i + 1}', 'customerName': _complaint(i)['customerName'], 'category': _products[i * 2].$3, 'model': _products[i * 2].$2, 'serialNo': 'SN${700100 + i * 11}', 'purchaseDate': '2026-0${i + 4}-12', 'warrantyStatus': w[i], 'createdAt': _t(15 + i)}]);
     }
     if (path.startsWith('/v1/reports/')) {
       final section = '${q['section']}';
