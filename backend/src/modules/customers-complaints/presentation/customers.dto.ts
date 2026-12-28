@@ -33,9 +33,29 @@ export class CustomerProductDto {
   @Trim() @IsOptional() @IsString() @MaxLength(300) proofKey?: string;
 }
 
+export class AdminCreateCustomerDto {
+  @Trim() @IsString() @IsNotEmpty() @MaxLength(120) name!: string;
+  @Trim() @IsString() @IsNotEmpty() @MaxLength(20) mobile!: string;
+  @IsOptional() @IsString() @MinLength(PASSWORD_RULES.min) @MaxLength(PASSWORD_RULES.max) password?: string;
+  @Trim() @IsOptional() @IsEmail() @MaxLength(120) email?: string;
+  @Trim() @IsOptional() @IsString() @MaxLength(300) address?: string;
+  @Trim() @IsOptional() @IsString() @MaxLength(80) city?: string;
+  @Trim() @IsOptional() @IsString() @MaxLength(80) state?: string;
+  @Trim() @IsOptional() @Matches(/^\d{6}$/, { message: "pin must be 6 digits" }) pin?: string;
+}
+
 export class WarrantyReviewDto {
   @IsIn(["eligible", "not_eligible"]) status!: "eligible" | "not_eligible";
+  /** Left out on approval: worked out from the purchase date and the model's warranty period. */
+  @IsOptional() @IsDay() warrantyEndDate?: string;
+  /** The date on the bill, when it differs from what the customer entered. */
+  @IsOptional() @IsDay() purchaseDate?: string;
   @Trim() @IsOptional() @IsString() @MaxLength(500) note?: string;
+}
+
+export class WarrantyBillDto {
+  /** Key from POST /uploads (scope "warranty"): a photo of the purchase bill. */
+  @Trim() @IsString() @IsNotEmpty() @MaxLength(300) billKey!: string;
 }
 
 /** The customer's rating of the finished service: 1-5 stars and, if they like, a few lines. */
@@ -86,6 +106,9 @@ export class CustomerProductQueryDto extends PageQueryDto {
   @IsOptional() @IsEntityId() customerId?: string;
   @IsOptional() @IsIn(["inverter", "battery"]) category?: string;
   @IsOptional() @IsIn(["pending", "eligible", "not_eligible"]) warrantyStatus?: string;
+  @IsOptional() @IsIn(["active", "expired", "pending", "not_covered"]) warrantyState?: string;
+  /** Only the bills waiting to be checked. */
+  @IsOptional() @IsIn(["bill_review"]) warrantyReason?: string;
 }
 
 export class ComplaintQueryDto extends PageQueryDto {

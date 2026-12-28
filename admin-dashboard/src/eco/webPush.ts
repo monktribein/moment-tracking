@@ -1,6 +1,7 @@
 import { initializeApp, getApps } from "firebase/app";
 import { getMessaging, getToken, isSupported, onMessage } from "firebase/messaging";
 import { eco } from "./api";
+import { rememberWebPush } from "./webPushToken";
 
 const env = import.meta.env;
 
@@ -16,7 +17,7 @@ const vapidKey = env.VITE_FIREBASE_VAPID_KEY as string | undefined;
 
 let unsubscribeForeground: (() => void) | null = null;
 
-/** Registers browser FCM web push for signed-in Eco Sor users when VITE_FIREBASE_* env vars are configured. */
+/** Registers browser FCM web push for signed-in Eco Sor users and company Super Admins when VITE_FIREBASE_* env vars are configured. */
 export async function initWebPush(onForeground?: (title: string, body: string) => void): Promise<void> {
   if (!config.apiKey || !config.projectId || !config.messagingSenderId || !config.appId || !vapidKey) return;
   if (typeof window === "undefined" || !("Notification" in window) || !("serviceWorker" in navigator)) return;
@@ -43,6 +44,7 @@ export async function initWebPush(onForeground?: (title: string, body: string) =
   if (!token) return;
 
   await eco.registerPushDevice(token).catch(() => undefined);
+  rememberWebPush(token);
 
   if (!unsubscribeForeground && onForeground) {
     unsubscribeForeground = onMessage(messaging, (payload: { notification?: { title?: string; body?: string }; data?: Record<string, string> }) => {

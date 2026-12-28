@@ -8,7 +8,7 @@ import type { Principal } from "../../rbac/domain/principal";
 import { Actor, OpenRoute, Permissions, RequireModule, RequireRoles } from "../../rbac/presentation/decorators";
 import { EcoController } from "../../rbac/presentation/eco-controller.decorator";
 import { CustomersService } from "../application/customers.service";
-import { ComplaintFeedbackDto, ComplaintQueryDto, CreateComplaintDto, CreateCustomerComplaintDto, CustomerProductDto, CustomerProductQueryDto, CustomerQueryDto, RegisterCustomerDto, VerifyMobileDto, WarrantyReviewDto } from "./customers.dto";
+import { AdminCreateCustomerDto, ComplaintFeedbackDto, ComplaintQueryDto, CreateComplaintDto, CreateCustomerComplaintDto, CustomerProductDto, CustomerProductQueryDto, CustomerQueryDto, RegisterCustomerDto, VerifyMobileDto, WarrantyBillDto, WarrantyReviewDto } from "./customers.dto";
 
 const perMobile = (limit: number) => ({ default: { limit, ttl: 900_000, getTracker: accountRateLimitTracker("mobile") } });
 
@@ -47,6 +47,12 @@ export class CustomersController {
     const r = await this.customers.listCustomers(actor, query);
     return { ...paged(r.items, r.page, r.limit, r.total), summary: r.summary };
   }
+
+  @Post()
+  @Permissions("customers.manage")
+  async create(@Actor() actor: Principal, @Body() dto: AdminCreateCustomerDto) {
+    return ok(await this.customers.adminCreateCustomer(actor, dto));
+  }
 }
 
 @RequireModule("service")
@@ -60,6 +66,24 @@ export class CustomerProductsController {
   async list(@Actor() actor: Principal, @Query() query: CustomerProductQueryDto) {
     const r = await this.customers.listProducts(actor, query);
     return paged(r.items, r.page, r.limit, r.total);
+  }
+
+  /** A dealer or distributor: the warranty of the products they sold. */
+  @Get("sold")
+  @RequireRoles("distributor")
+  @Permissions("complaints.view")
+  async sold(@Actor() actor: Principal, @Query() query: CustomerProductQueryDto) {
+    const r = await this.customers.listProducts(actor, query);
+    return paged(r.items, r.page, r.limit, r.total);
+  }
+
+  /** The customer sends their bill to be checked. */
+  @Post(":id/bill")
+  @HttpCode(200)
+  @RequireRoles("customer")
+  @Permissions("customers.self")
+  async bill(@Actor() actor: Principal, @Param() { id }: IdParam, @Body() dto: WarrantyBillDto) {
+    return ok(await this.customers.submitBill(actor, id, dto));
   }
 
   /** Sellers to pick from when registering a product (active distributors, name and city only). */

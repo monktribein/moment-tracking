@@ -8,6 +8,7 @@ import 'screens/expenses_screen.dart';
 import 'screens/home_screen.dart';
 import 'screens/leave_screen.dart';
 import 'screens/profile_screen.dart';
+import 'screens/sales/dialer_screen.dart';
 import 'screens/sales/distributors_screen.dart';
 import 'screens/logistics/shipments_screen.dart';
 import 'screens/sales/purchase_screens.dart';
@@ -97,6 +98,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/leaves/new', builder: (_, __) => const NewLeaveScreen()),
       GoRoute(path: '/alerts', builder: (_, __) => const NotificationsScreen()),
       GoRoute(path: '/distributors', builder: (_, __) => const DistributorsScreen()),
+      GoRoute(path: '/dialer', builder: (_, __) => const DialerScreen()),
       GoRoute(path: '/visits/:id', builder: (_, s) => VisitDetailScreen(id: s.pathParameters['id']!)),
       GoRoute(path: '/followups', builder: (context, __) => deskScreen('followups', context.ecoUser)),
       // The distributor, as far as the page before knows them.

@@ -106,7 +106,8 @@ export default function App() {
   // (The Firebase library is large, so it loads only where browser notifications are set up.)
   const session = getSession()?.id;
   useEffect(() => {
-    if (state.status === "eco" && import.meta.env.VITE_FIREBASE_API_KEY) void import("./eco/webPush").then((m) => m.initWebPush()).catch(() => undefined);
+    const pushUser = state.status === "eco" || (state.status === "admin" && state.admin.role !== "platform_owner");
+    if (pushUser && import.meta.env.VITE_FIREBASE_API_KEY) void import("./eco/webPush").then((m) => m.initWebPush()).catch(() => undefined);
   }, [state.status, session]);
 
   // On a company's own domain only that company's accounts may stay signed in (not the platform

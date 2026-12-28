@@ -12,7 +12,7 @@
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import path from "node:path";
-import { ValidationPipe, type INestApplication } from "@nestjs/common";
+import { ValidationPipe, VERSION_NEUTRAL, VersioningType, type INestApplication } from "@nestjs/common";
 import { Test } from "@nestjs/testing";
 import request from "supertest";
 
@@ -105,6 +105,7 @@ describe("Push notifications (real Postgres, fake FCM)", () => {
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
     app = moduleRef.createNestApplication();
     app.setGlobalPrefix("api");
+    app.enableVersioning({ type: VersioningType.URI, defaultVersion: VERSION_NEUTRAL });
     app.useGlobalPipes(new ValidationPipe({ transform: true, whitelist: true, forbidNonWhitelisted: true }));
     app.useGlobalFilters(new ApiExceptionFilter());
     await app.init();
@@ -177,6 +178,33 @@ describe("Push notifications (real Postgres, fake FCM)", () => {
     expect(live.notification).toMatchObject({ title: "New lead assigned" });
     expect(live.data).toMatchObject({ event: "lead_assigned", entity: "lead", entityId: String(lead._id), notificationId: rows[0].id });
     expect(await tokensOf(a1Id)).toEqual([T1]); // the rejected token is gone
+  });
+
+  it("tells the Super Admin when a lead is created and when it is done, in the bell and by push", async () => {
+    const adminId = (await db.query(`SELECT id FROM leads.admin_users WHERE email = $1`, [ADMIN.email])).rows[0].id as string;
+    const web = tok("admin-browser");
+    ok(await as(adminToken)(http().post("/api/v1/notifications/devices")).send({ token: web, platform: "web", app: "web" }));
+    sent.length = 0;
+
+    const byAgent = ok(await as(a1Token)(http().post("/api/lead-collection/agent/leads")).send({ name: "Agent Added Shop" })).body.data;
+    const bySales = ok(await as(adminToken)(http().post("/api/v1/sales/leads")).send({ name: "Sales Shop" })).body.data;
+    await settled();
+    const created = await notificationsOf(adminId, "lead_created");
+    expect(created.map((r: any) => r.data.entityId)).toEqual(expect.arrayContaining([String(byAgent._id), bySales.id]));
+    expect(sent.filter((m) => m.token === web && m.data?.event === "lead_created")).toHaveLength(2);
+
+    // Done: the agent completes their lead; a sales lead is converted (told once).
+    ok(await as(a1Token)(http().put(`/api/lead-collection/agent/leads/${byAgent._id}`)).send({ name: "Agent Added Shop" }));
+    ok(await as(a1Token)(http().post(`/api/lead-collection/agent/leads/${byAgent._id}/complete`)).send({ location: { lat: 27.4, lng: 77.6 }, images: ["https://example.test/shop.jpg"] }));
+    for (let i = 0; i < 2; i++) ok(await as(adminToken)(http().patch(`/api/v1/sales/leads/${bySales.id}/status`)).send({ status: "converted" }));
+    await settled();
+    const done = await notificationsOf(adminId, "lead_completed");
+    expect(done.map((r: any) => r.data.entityId).sort()).toEqual([String(byAgent._id), bySales.id].sort());
+
+    const bell = ok(await as(adminToken)(http().get("/api/v1/notifications"))).body;
+    expect(bell.unread).toBeGreaterThanOrEqual(4);
+    expect(bell.data.map((n: any) => n.title)).toEqual(expect.arrayContaining(["New lead created", "Lead completed"]));
+    ok(await as(adminToken)(http().post("/api/v1/notifications/devices/remove")).send({ token: web }));
   });
 
   it("notifies only on a real change of assignee", async () => {

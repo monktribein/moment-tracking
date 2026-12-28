@@ -38,6 +38,13 @@ export const IN_APP_EVENTS = [
   "pharma_dcr_approved",
   "pharma_dcr_rejected",
   "pharma_tour_plan_approved",
+  "admin_alert",
+  "lead_created",
+  "warranty_started",
+  "warranty_bill_submitted",
+  "warranty_reviewed",
+  "warranty_expiring",
+  "warranty_expired",
   "pharma_tour_plan_rejected",
   // Movement Tracking and HR: staff hear about leads, leave decisions, announcements and reminders.
   "lead_assigned",

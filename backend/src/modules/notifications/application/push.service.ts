@@ -118,10 +118,11 @@ export class PushService {
     const noteOf = new Map(targets.map((t) => [t.userId, t.notificationId]));
     const devices = await this.sql.all<{ id: string; token: string; userId: string }>(
       `SELECT d.id, d.token, d.user_id FROM leads.push_devices d
-         JOIN leads.lead_users u ON u.id = d.user_id
          JOIN leads.companies c ON c.id = d.company_id
         WHERE d.user_id = ANY($1::text[]) AND ($2::text[] IS NULL OR d.id = ANY($2::text[]))
-          AND u.status = 'active' AND coalesce(u.is_active, true) AND c.status = 'active'`,
+          AND c.status = 'active'
+          AND (EXISTS (SELECT 1 FROM leads.lead_users u WHERE u.id = d.user_id AND u.status = 'active' AND coalesce(u.is_active, true))
+            OR EXISTS (SELECT 1 FROM leads.admin_users a WHERE a.id = d.user_id AND a.status = 'active'))`,
       [[...noteOf.keys()], deviceIds ?? null],
     );
     const gone: string[] = [];

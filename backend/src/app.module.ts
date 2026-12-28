@@ -33,6 +33,7 @@ import { CustomersComplaintsModule } from "./modules/customers-complaints/custom
 import { ServiceModule } from "./modules/service/service.module";
 import { HrModule } from "./modules/hr/hr.module";
 import { DashboardReportsModule } from "./modules/dashboard-reports/dashboard-reports.module";
+import { DialerModule } from "./modules/dialer/dialer.module";
 import { PharmaModule } from "../../pharma/api/pharma.module";
 import { hybridRateLimitTracker, ipRateLimitTracker } from "./common/throttling/rate-limit-trackers";
 import { RateLimitStorage } from "./common/throttling/rate-limit.storage";
@@ -94,6 +95,7 @@ import { RateLimitStorage } from "./common/throttling/rate-limit.storage";
     ServiceModule,
     HrModule,
     DashboardReportsModule,
+    DialerModule,
     PharmaModule,
   ],
   providers: [

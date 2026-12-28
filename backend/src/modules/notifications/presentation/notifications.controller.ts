@@ -43,7 +43,7 @@ export class NotificationsController {
     const where = new Where().eq("n.company_id = ?", actor.companyId).eq("n.user_id = ?", actor.id);
     if (query.unread) where.raw("n.is_read = false");
     const r = await paginate(this.sql, { select: "n.id, n.event, n.title, n.body, n.data, n.is_read, n.read_at, n.created_at", from: "leads.notifications n", where, sorts: { createdAt: "n.created_at" }, query, tiebreak: "n.id" });
-    const unread = await this.sql.one<{ n: number }>(`SELECT count(*)::int AS n FROM leads.notifications WHERE user_id = $1 AND is_read = false`, [actor.id]);
+    const unread = await this.sql.one<{ n: number }>(`SELECT count(*)::int AS n FROM leads.notifications WHERE company_id = $1 AND user_id = $2 AND is_read = false`, [actor.companyId, actor.id]);
     return { ...paged(r.items, r.page, r.limit, r.total), unread: unread?.n ?? 0 };
   }
 
@@ -64,7 +64,7 @@ export class NotificationsController {
   @Permissions("notifications.view")
   @HttpCode(200)
   async registerDevice(@Actor() actor: Principal, @Body() dto: RegisterDeviceDto) {
-    if (actor.kind !== "user") throw new BadRequestException("Push notifications are for the mobile apps");
+    if (actor.kind !== "user" && dto.app !== "web") throw new BadRequestException("Push notifications are for the mobile apps");
     return ok(await this.push.register(actor, dto));
   }
 

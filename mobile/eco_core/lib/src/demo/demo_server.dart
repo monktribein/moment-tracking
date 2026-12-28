@@ -283,13 +283,20 @@ class DemoAdapter implements HttpClientAdapter {
     }
     if (path == '/v1/customer-products/distributors') return _json(ok([for (var i = 0; i < 4; i++) {'id': 'd${i + 1}', 'firmName': _firms[i], 'city': _cities[i], 'name': _firms[i]}]));
     if (path == '/v1/customer-products') {
-      final prods = [
+      final prods = <Map<String, dynamic>>[
         for (var i = 0; i < 3; i++)
           {'id': 'cp${i + 1}', 'category': _products[i * 2].$3, 'productCategory': _products[i * 2].$3, 'model': _products[i * 2].$2, 'serialNo': 'SN${700100 + i * 11}', 'purchaseDate': '2026-0${i + 4}-1${i + 2}', 'warrantyStatus': ['eligible', 'eligible', 'pending'][i], 'distributorName': _firms[i],
            'product': {'name': _products[i * 2].$1, 'model': _products[i * 2].$2}, 'name': _products[i * 2].$1},
       ];
+      for (final p in prods) {
+        final active = p['warrantyStatus'] == 'eligible';
+        p['warrantyState'] = active ? 'active' : 'pending';
+        p['warrantyDaysLeft'] = active ? 120 : null;
+        p['warrantyEndDate'] = active ? '2027-04-27' : null;
+      }
       final w = q['warranty'] ?? q['warrantyStatus'];
-      return paged(w == null ? prods : prods.where((p) => p['warrantyStatus'] == w).toList());
+      final state = q['warrantyState'];
+      return paged(prods.where((p) => (w == null || p['warrantyStatus'] == w) && (state == null || p['warrantyState'] == state)).toList());
     }
 
     return _json(ok(<String, dynamic>{}));

@@ -11,7 +11,7 @@ import '../../eco_core/test/fake_server.dart';
 
 Map<String, dynamic> request(int i, String status) => {'id': 'c$i', 'complaintNo': 'C-$i', 'category': 'battery_low_backup', 'productCategory': 'battery', 'model': 'B150', 'serialNo': 'S$i', 'status': status, 'createdAt': '2026-12-20T05:00:00.000Z', 'timeline': const [], 'description': 'Dies early'};
 
-Map<String, dynamic> product(int i, String warranty) => {'id': 'p$i', 'category': 'battery', 'model': 'Model $i', 'serialNo': 'S$i', 'warrantyStatus': warranty};
+Map<String, dynamic> product(int i, String warranty) => {'id': 'p$i', 'category': 'battery', 'model': 'Model $i', 'serialNo': 'S$i', 'warrantyStatus': warranty, 'warrantyState': warranty == 'eligible' ? 'active' : warranty};
 
 class Shop {
   final requests = [request(1, 'open'), request(2, 'in_progress'), request(3, 'closed')];
@@ -54,15 +54,16 @@ void main() {
     expect(find.text('Battery · Model 2'), findsOneWidget);
     await tester.tap(find.widgetWithText(Tab, 'Under warranty'));
     await turn(tester);
+    expect(find.text('Battery · Model 1'), findsOneWidget);
     expect(find.text('Battery · Model 2'), findsNothing);
-    await tester.ensureVisible(find.widgetWithText(Tab, 'Not covered'));
+    await tester.ensureVisible(find.widgetWithText(Tab, 'Out of warranty'));
     await turn(tester);
-    await tester.tap(find.widgetWithText(Tab, 'Not covered'));
+    await tester.tap(find.widgetWithText(Tab, 'Out of warranty'));
     await turn(tester);
-    expect(find.text('No product without warranty'), findsOneWidget);
+    expect(find.text('No product out of warranty'), findsOneWidget);
     expect(shop.server.to('/v1/customer-products'), hasLength(1));
 
-    await tester.drag(find.text('No product without warranty'), const Offset(0, 300));
+    await tester.drag(find.text('No product out of warranty'), const Offset(0, 300));
     await turn(tester);
     expect(shop.server.to('/v1/customer-products'), hasLength(2));
   });

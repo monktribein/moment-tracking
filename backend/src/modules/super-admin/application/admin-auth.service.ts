@@ -11,6 +11,7 @@ import { JwtService } from "@nestjs/jwt";
 import { hashPassword, upgradePasswordHash, verifyNobody, verifyPassword } from "../../../common/auth/password";
 import { InjectModel } from "../../../database/orm-nest";
 import type { Model } from "../../../database/orm";
+import { SqlService } from "../../../database/sql/sql.service";
 import { LEAD_CONNECTION } from "../../lead-collection/domain/lead-collection.constants";
 import { COMPANY_MODEL, COMPANY_SUSPENDED_MESSAGE } from "../../platform/domain/platform.constants";
 import { enabledModules, industryOf } from "../../platform/domain/company-modules";
@@ -44,6 +45,7 @@ export class AdminAuthService implements OnApplicationBootstrap {
     private readonly companies: Model<any>,
     private readonly jwt: JwtService,
     private readonly config: ConfigService,
+    private readonly sql: SqlService,
   ) {}
 
   static normaliseEmail(value: unknown): string {
@@ -217,6 +219,8 @@ export class AdminAuthService implements OnApplicationBootstrap {
       )
       .lean<any>();
     if (!updated) throw new UnauthorizedException("Admin account not found");
+    // Signed-out browsers must stop getting this account's pushes; this one registers again.
+    await this.sql.exec(`DELETE FROM leads.push_devices WHERE user_id = $1`, [String(admin._id)]);
     return this.session(updated, updated.role === SUPER_ADMIN_ROLE ? await this.companyById(companyId) : null);
   }
 }

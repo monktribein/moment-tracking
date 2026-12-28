@@ -132,7 +132,7 @@ class _Home extends ConsumerWidget {
               StatTile(label: 'My distributors', value: _figure('dash', 'assignedDistributors'), icon: Icons.groups_outlined, color: EcoColors.blue, onTap: () => context.push('/distributors')),
               StatTile(label: "Today's visits", value: _figure('dash', 'visitsToday'), icon: Icons.location_on_outlined, color: EcoColors.green, onTap: () => context.go('/visits')),
               StatTile(label: 'Follow-ups due', value: _figure('dash', 'followupsDueToday'), icon: Icons.event_note_outlined, color: EcoColors.violet, onTap: () => context.push('/followups')),
-              StatTile(label: 'Calls (7 days)', value: _figure('dash', 'callsLast7Days'), icon: Icons.call_outlined, color: EcoColors.orange, onTap: () => context.push('/desk/calls')),
+              StatTile(label: 'Sales Dialer', value: figures?['dash'] is Map ? '${_figure('dash', 'callsLast7Days')} calls' : _figure('dash', 'callsLast7Days'), icon: Icons.phone_in_talk_outlined, color: EcoColors.orange, onTap: () => context.push('/dialer')),
             ]),
           if (has.logistics)
             DeskStats([

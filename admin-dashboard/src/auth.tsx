@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import { ApiError, adminApi, endSession, getSession, onModuleDisabled, onSessionChangedElsewhere, onUnauthorized, setSession, staffApi } from "./api";
 import { eco, type EcoUser } from "./eco/api";
 import { viewerFromEco } from "./eco/access";
+import { forgetWebPush } from "./eco/webPushToken";
 import { landingFor } from "./eco/routes";
 import type { AdminProfile, StaffUser } from "./types";
 
@@ -59,7 +60,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<AuthState>(() => (getSession() ? { status: "loading" } : { status: "signedOut" }));
 
   const signOut = useCallback((message?: string) => {
-    endSession(getSession()?.kind === "eco" ? eco.logout() : undefined);
+    const kind = getSession()?.kind;
+    endSession(kind === "eco" ? eco.logout() : kind === "admin" ? forgetWebPush() : undefined);
     setState({ status: "signedOut", message });
   }, []);
 
