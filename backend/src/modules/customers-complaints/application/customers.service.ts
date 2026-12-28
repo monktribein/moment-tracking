@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, UnprocessableEntityException } from "@nestjs/common";
 import { guarded, todayIst } from "../../../common/eco/http";
 import { paginate, Where } from "../../../common/eco/pagination";
 import { type Db, SqlService } from "../../../database/sql/sql.service";
@@ -9,7 +9,8 @@ import { RbacService } from "../../rbac/application/rbac.service";
 import type { Principal } from "../../rbac/domain/principal";
 import { AccountService, NEW_ID } from "../../users-employees/application/account.service";
 import { categoryFitsProduct } from "../domain/complaint-state";
-import type { ComplaintFeedbackDto, ComplaintQueryDto, CreateComplaintDto, CreateCustomerComplaintDto, CustomerProductDto, CustomerProductQueryDto, CustomerQueryDto, RegisterCustomerDto, WarrantyReviewDto } from "../presentation/customers.dto";
+import { addMonths, serviceBlock, startWarranty, warrantyView, type WarrantyFields } from "../domain/warranty";
+import type { AdminCreateCustomerDto, ComplaintFeedbackDto, ComplaintQueryDto, CreateComplaintDto, CreateCustomerComplaintDto, CustomerProductDto, CustomerProductQueryDto, CustomerQueryDto, RegisterCustomerDto, WarrantyBillDto, WarrantyReviewDto } from "../presentation/customers.dto";
 import { ComplaintClosureService } from "./complaint-closure.service";
 import { assertCanSeeComplaint, complaintDetail, loadComplaint, logComplaintStatus } from "./complaint-ledger";
 import { checkIdempotencyKey, findIdempotent, rememberIdempotent } from "../../../common/eco/idempotency";
@@ -83,6 +84,38 @@ export class CustomersService {
     return { customerId, otpSent: sent.delivered, message: sent.delivered ? "A verification code was sent to your WhatsApp number." : "We could not send the code. Try again in a few minutes." };
   }
 
+  /** Admin / Support Manager creates a verified customer directly without OTP self-registration. */
+  async adminCreateCustomer(actor: Principal, dto: AdminCreateCustomerDto) {
+    const mobile = this.accounts.mobile(dto.mobile);
+    const password = dto.password ?? `Cust@${mobile.slice(-4)}12`;
+    return guarded(
+      () =>
+        this.sql.tx(async (db) => {
+          if (await db.one(`SELECT 1 FROM leads.lead_users WHERE phone = $1`, [mobile])) {
+            throw new ConflictException("This mobile number is already registered");
+          }
+          const userId = await this.accounts.createLogin(db, {
+            companyId: actor.companyId,
+            name: dto.name,
+            mobile,
+            email: dto.email,
+            password,
+            roleCode: "customer",
+            createdBy: actor,
+            active: true,
+          });
+          const row = await db.one<{ id: string }>(
+            `INSERT INTO leads.customers (id, company_id, name, mobile, mobile_verified, email, address, city, state, pin, user_id)
+             VALUES (${NEW_ID}, $1, $2, $3, true, $4, $5, $6, $7, $8, $9) RETURNING id`,
+            [actor.companyId, dto.name, mobile, dto.email ?? null, dto.address ?? null, dto.city ?? null, dto.state ?? null, dto.pin ?? null, userId],
+          );
+          await this.audit.log(actor, "customer.created_by_admin", "customer", row!.id, null, { mobile, name: dto.name }, null, db);
+          return db.one(`SELECT id, name, mobile, mobile_verified, email, city, state, created_at FROM leads.customers WHERE id = $1`, [row!.id]);
+        }),
+      "This mobile number is already registered",
+    );
+  }
+
   async verifyMobile(mobileInput: string, code: string) {
     const mobile = this.accounts.mobile(mobileInput);
     const { companyId } = await this.otp.verify(mobile, "register", code);
@@ -152,48 +185,132 @@ export class CustomersService {
   }
 
   // ---------------------------------------------------------------- products
-  listProducts(actor: Principal, query: CustomerProductQueryDto) {
-    const where = new Where().eq("p.company_id = ?", actor.companyId).eq("p.category = ?", query.category).eq("p.warranty_status = ?", query.warrantyStatus);
-    where.eq("p.customer_id = ?", actor.role === "customer" ? (actor.customerId ?? "none") : query.customerId);
+  /** Adds what the apps show: whether the warranty is running and how many days are left. */
+  private withWarranty<T extends WarrantyFields>(p: T) {
+    return { ...p, ...warrantyView(p, todayIst()), serviceBlockedReason: serviceBlock(p, todayIst())?.message ?? null };
+  }
+
+  private async warrantyMonthsOf(db: Db, companyId: string, category: string, model: string): Promise<number | null> {
+    const row = await db.one<{ warrantyMonths: number | null }>(
+      `SELECT warranty_months FROM leads.products WHERE company_id = $1 AND category = $2 AND lower(trim(model)) = lower(trim($3)) AND warranty_months IS NOT NULL ORDER BY is_active DESC, created_at DESC LIMIT 1`,
+      [companyId, category, model],
+    );
+    return row?.warrantyMonths ?? null;
+  }
+
+  /** A customer's own products, those a dealer or distributor sold, or (for support staff) all of them. */
+  async listProducts(actor: Principal, query: CustomerProductQueryDto) {
+    const where = new Where().eq("p.company_id = ?", actor.companyId).eq("p.category = ?", query.category).eq("p.warranty_status = ?", query.warrantyStatus).eq("p.warranty_reason = ?", query.warrantyReason);
+    if (actor.role === "customer") where.eq("p.customer_id = ?", actor.customerId ?? "none");
+    else if (actor.role === "distributor") where.eq("p.distributor_id = ?", actor.distributorId ?? "none");
+    else where.eq("p.customer_id = ?", query.customerId);
+    if (query.warrantyState === "pending") where.raw("p.warranty_status = 'pending'");
+    else if (query.warrantyState === "not_covered") where.raw("p.warranty_status = 'not_eligible'");
+    else if (query.warrantyState === "active") where.eq("p.warranty_status = 'eligible' AND coalesce(p.warranty_end_date, '9999-12-31') >= ?", todayIst());
+    else if (query.warrantyState === "expired") where.eq("p.warranty_status = 'eligible' AND p.warranty_end_date < ?", todayIst());
     where.search(["p.model", "p.serial_no", "c.name"], query.search);
-    return paginate(this.sql, {
-      select: "p.id, p.customer_id, c.name AS customer_name, p.category, p.model, p.serial_no, p.purchase_date, p.distributor_id, p.proof_key, p.warranty_status, p.warranty_reviewed_at, p.created_at",
+    const page = await paginate<WarrantyFields>(this.sql, {
+      select: "p.id, p.customer_id, c.name AS customer_name, c.mobile AS customer_mobile, p.category, p.model, p.serial_no, p.purchase_date, p.distributor_id, p.proof_key, p.warranty_status, p.warranty_end_date, p.warranty_reason, p.warranty_note, p.warranty_reviewed_at, p.created_at",
       from: "leads.customer_products p JOIN leads.customers c ON c.id = p.customer_id",
       where,
-      sorts: { createdAt: "p.created_at", model: "p.model" },
+      sorts: { createdAt: "p.created_at", model: "p.model", warrantyEndDate: "p.warranty_end_date" },
       query,
       tiebreak: "p.id",
     });
+    return { ...page, items: page.items.map((p) => this.withWarranty(p)) };
   }
 
-  addProduct(actor: Principal, dto: CustomerProductDto) {
+  /** Registering a product is also the warranty claim: see startWarranty for when it starts at once. */
+  async addProduct(actor: Principal, dto: CustomerProductDto) {
     if (!actor.customerId) throw new ForbiddenException("Only customers can register their products");
     if (dto.purchaseDate && dto.purchaseDate > todayIst()) throw new BadRequestException("The purchase date cannot be in the future");
     if (dto.proofKey && !dto.proofKey.startsWith(`${actor.companyId}/`)) throw new BadRequestException("The proof file key is not valid");
-    return guarded(
+    const product = await guarded(
       () =>
         this.sql.tx(async (db) => {
           if (dto.distributorId && !(await db.one(`SELECT 1 FROM leads.distributors WHERE id = $1 AND company_id = $2`, [dto.distributorId, actor.companyId]))) throw new BadRequestException("Distributor not found");
+          const start = startWarranty({ purchaseDate: dto.purchaseDate, hasBill: Boolean(dto.proofKey), warrantyMonths: await this.warrantyMonthsOf(db, actor.companyId, dto.category, dto.model), today: todayIst() });
           const row = await db.one<{ id: string }>(
-            `INSERT INTO leads.customer_products (id, company_id, customer_id, category, model, serial_no, purchase_date, distributor_id, proof_key) VALUES (${NEW_ID}, $1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
-            [actor.companyId, actor.customerId, dto.category, dto.model, dto.serialNo, dto.purchaseDate ?? null, dto.distributorId ?? null, dto.proofKey ?? null],
+            `INSERT INTO leads.customer_products (id, company_id, customer_id, category, model, serial_no, purchase_date, distributor_id, proof_key, warranty_status, warranty_end_date, warranty_reason) VALUES (${NEW_ID}, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id`,
+            [actor.companyId, actor.customerId, dto.category, dto.model, dto.serialNo, dto.purchaseDate ?? null, dto.distributorId ?? null, dto.proofKey ?? null, start.warrantyStatus, start.warrantyEndDate, start.warrantyReason],
           );
-          await this.audit.log(actor, "customer_product.registered", "customer_product", row!.id, null, dto, null, db);
-          return db.one(`SELECT * FROM leads.customer_products WHERE id = $1`, [row!.id]);
+          await this.audit.log(actor, "customer_product.registered", "customer_product", row!.id, null, { ...dto, ...start }, null, db);
+          return (await db.one<any>(`SELECT * FROM leads.customer_products WHERE id = $1`, [row!.id]))!;
         }),
       "This product (model and serial number) is already registered",
     );
+    if (product.warrantyStatus === "eligible") {
+      const partner = dto.distributorId ? await this.sql.one<{ userId: string | null }>(`SELECT user_id FROM leads.distributors WHERE id = $1`, [dto.distributorId]) : null;
+      const about = { companyId: actor.companyId, event: "warranty_started" as const, entity: "customer_product", entityId: product.id as string };
+      await this.whatsapp.notify({ ...about, userId: actor.id, title: "Warranty started", body: `${product.model}: covered until ${product.warrantyEndDate}.` });
+      await this.whatsapp.notify({ ...about, userId: partner?.userId, title: "Customer warranty started", body: `${actor.name} · ${product.model} · covered until ${product.warrantyEndDate}.` });
+    }
+    return this.withWarranty(product);
   }
 
-  /** Support reviews the warranty proof by hand and records the result. */
-  reviewWarranty(actor: Principal, id: string, dto: WarrantyReviewDto) {
-    return this.sql.tx(async (db) => {
+  /** The customer sends their bill when the product shows as out of warranty (or is still unchecked). */
+  async submitBill(actor: Principal, id: string, dto: WarrantyBillDto) {
+    if (!actor.customerId) throw new ForbiddenException("Only customers can send their bill");
+    // Only a file this person uploaded.
+    const [company, , owner] = dto.billKey.split("/");
+    if (company !== actor.companyId || owner !== actor.id) throw new BadRequestException("The bill file key is not valid");
+    const product = await this.sql.tx(async (db) => {
+      const p = await db.one<any>(`SELECT * FROM leads.customer_products WHERE id = $1 AND company_id = $2 AND customer_id = $3 FOR UPDATE`, [id, actor.companyId, actor.customerId]);
+      if (!p) throw new NotFoundException("Product not found");
+      if (p.warrantyReason === "bill_review") throw new ConflictException("Your bill is already being checked");
+      if (warrantyView(p, todayIst()).warrantyState === "active") throw new ConflictException("This product is under warranty; no bill is needed");
+      await db.exec(`UPDATE leads.customer_products SET proof_key = $2, warranty_status = 'pending', warranty_reason = 'bill_review', warranty_note = NULL WHERE id = $1`, [id, dto.billKey]);
+      await this.audit.log(actor, "customer_product.bill_submitted", "customer_product", id, { warrantyStatus: p.warrantyStatus, proofKey: p.proofKey }, { proofKey: dto.billKey }, null, db);
+      return (await db.one<any>(`SELECT * FROM leads.customer_products WHERE id = $1`, [id]))!;
+    });
+    const reviewers = await this.sql.all<{ id: string }>(`SELECT u.id FROM leads.lead_users u JOIN leads.roles r ON r.id = u.role_id WHERE u.company_id = $1 AND u.is_active AND r.code = 'support_manager'`, [actor.companyId]);
+    const about = { companyId: actor.companyId, entity: "customer_product", entityId: id, title: "Bill to check", body: `${actor.name} · ${product.model} (S/N ${product.serialNo})` };
+    await this.whatsapp.notifyUsers(reviewers.map((r) => r.id), { ...about, event: "warranty_bill_submitted" });
+    await this.whatsapp.notifyAdmins(actor.companyId, { ...about, event: "warranty_bill_submitted" });
+    return this.withWarranty(product);
+  }
+
+  /** Support reviews the warranty proof or bill by hand and records the result. */
+  async reviewWarranty(actor: Principal, id: string, dto: WarrantyReviewDto) {
+    if (dto.purchaseDate && dto.purchaseDate > todayIst()) throw new BadRequestException("The purchase date cannot be in the future");
+    const { product, customerUserId, partnerUserId } = await this.sql.tx(async (db) => {
       const p = await db.one<any>(`SELECT * FROM leads.customer_products WHERE id = $1 AND company_id = $2 FOR UPDATE`, [id, actor.companyId]);
       if (!p) throw new NotFoundException("Product not found");
-      await db.exec(`UPDATE leads.customer_products SET warranty_status = $2, warranty_reviewed_by = $3, warranty_reviewed_at = now() WHERE id = $1`, [id, dto.status, actor.id]);
-      await this.audit.log(actor, "customer_product.warranty_reviewed", "customer_product", id, { warrantyStatus: p.warrantyStatus }, { warrantyStatus: dto.status }, dto.note ?? null, db);
-      return db.one(`SELECT * FROM leads.customer_products WHERE id = $1`, [id]);
+      const purchaseDate: string | null = dto.purchaseDate ?? p.purchaseDate ?? null;
+      let endDate: string | null = null;
+      if (dto.status === "eligible") {
+        const months = purchaseDate ? await this.warrantyMonthsOf(db, actor.companyId, p.category, p.model) : null;
+        endDate = dto.warrantyEndDate ?? (months && purchaseDate ? addMonths(purchaseDate, months) : p.warrantyEndDate ?? null);
+      }
+      await db.exec(
+        `UPDATE leads.customer_products SET warranty_status = $2, warranty_end_date = $3, warranty_reviewed_by = $4, warranty_reviewed_at = now(), purchase_date = $5, warranty_reason = 'reviewed', warranty_note = $6, warranty_reminder_stage = NULL WHERE id = $1`,
+        [id, dto.status, endDate, actor.id, purchaseDate, dto.note ?? null],
+      );
+      await this.audit.log(actor, "customer_product.warranty_reviewed", "customer_product", id, { warrantyStatus: p.warrantyStatus, warrantyEndDate: p.warrantyEndDate }, { warrantyStatus: dto.status, warrantyEndDate: endDate }, dto.note ?? null, db);
+      const who = await db.one<{ customerUserId: string | null; partnerUserId: string | null }>(
+        `SELECT c.user_id AS customer_user_id, d.user_id AS partner_user_id FROM leads.customer_products p JOIN leads.customers c ON c.id = p.customer_id LEFT JOIN leads.distributors d ON d.id = p.distributor_id WHERE p.id = $1`,
+        [id],
+      );
+      return { product: (await db.one<any>(`SELECT * FROM leads.customer_products WHERE id = $1`, [id]))!, ...who! };
     });
+    const view = this.withWarranty(product);
+    const covered = view.warrantyState === "active";
+    const until = product.warrantyEndDate ? ` until ${product.warrantyEndDate}` : "";
+    const about = { companyId: actor.companyId, event: "warranty_reviewed" as const, entity: "customer_product", entityId: id };
+    await this.whatsapp.notify({
+      ...about,
+      userId: customerUserId,
+      title: covered ? "Service is available for your product" : "Your product is out of warranty",
+      body: covered ? `${product.model} is under warranty${until}. You can raise a service request.` : `${product.model}: we can't give service.${dto.note ? ` ${dto.note}` : ""}`,
+    });
+    await this.whatsapp.notify({ ...about, userId: partnerUserId, title: covered ? "Customer product under warranty" : "Customer product out of warranty", body: `${product.model} (S/N ${product.serialNo})${covered ? ` · covered${until}` : ""}` });
+    return view;
+  }
+
+  /** No new service request for a product that is out of warranty. */
+  private assertServiceable(product: WarrantyFields): void {
+    const block = serviceBlock(product, todayIst());
+    if (block) throw new UnprocessableEntityException(block);
   }
 
   // -------------------------------------------------------------- complaints
@@ -258,6 +375,7 @@ export class CustomersService {
       if (replay) return { id: replay, complaintNo: "", mobile: "", replayed: true };
       const product = await db.one<any>(`SELECT p.*, c.address, c.mobile, c.name AS customer_name FROM leads.customer_products p JOIN leads.customers c ON c.id = p.customer_id WHERE p.id = $1 AND p.customer_id = $2`, [dto.customerProductId, actor.customerId]);
       if (!product) throw new BadRequestException("That product is not registered to you");
+      this.assertServiceable(product);
       if (!categoryFitsProduct(dto.category, product.category)) throw new BadRequestException(`This issue category does not apply to a ${product.category}`);
       const address = dto.serviceAddress ?? product.address;
       if (!address) throw new BadRequestException("A service address is required");
@@ -272,7 +390,10 @@ export class CustomersService {
       await this.audit.log(actor, "complaint.created", "complaint", row!.id, null, { complaintNo: no!.n, category: dto.category, customerProductId: dto.customerProductId }, null, db);
       return { id: row!.id, complaintNo: no!.n, mobile: product.mobile as string, replayed: false };
     });
-    if (!out.replayed) await this.whatsapp.notify({ companyId: actor.companyId, event: "complaint_registered", mobile: out.mobile, userId: actor.id, title: "Complaint registered", body: out.complaintNo, params: [out.complaintNo], entity: "complaint", entityId: out.id });
+    if (!out.replayed) {
+      await this.whatsapp.notify({ companyId: actor.companyId, event: "complaint_registered", mobile: out.mobile, userId: actor.id, title: "Complaint registered", body: out.complaintNo, params: [out.complaintNo], entity: "complaint", entityId: out.id });
+      await this.whatsapp.notifyAdmins(actor.companyId, { title: `New complaint: ${out.complaintNo}`, body: `${dto.category} · ${dto.description.slice(0, 80)}`, entity: "complaint", entityId: out.id });
+    }
     return this.getComplaint(actor, out.id);
   }
 
@@ -300,9 +421,10 @@ export class CustomersService {
               `INSERT INTO leads.customers (id, company_id, name, mobile, mobile_verified, address, city, state, pin) VALUES (${NEW_ID}, $1, $2, $3, false, $4, $5, $6, $7) RETURNING id, user_id`,
               [companyId, dto.customerName, mobile, dto.serviceAddress, dto.city ?? null, dto.state ?? null, dto.pin ?? null],
             ))!;
-          const known = await db.one<{ id: string; customerId: string; category: string }>(`SELECT id, customer_id, category FROM leads.customer_products WHERE company_id = $1 AND model = $2 AND serial_no = $3`, [companyId, dto.model, dto.serialNo]);
+          const known = await db.one<{ id: string; customerId: string; category: string } & WarrantyFields>(`SELECT id, customer_id, category, warranty_status, warranty_end_date, warranty_reason FROM leads.customer_products WHERE company_id = $1 AND model = $2 AND serial_no = $3`, [companyId, dto.model, dto.serialNo]);
           if (known && known.customerId !== customer.id) throw new ConflictException("This product (model and serial number) is registered to a different mobile number. Use that customer's number, or contact support.");
           if (known && known.category !== dto.productCategory) throw new BadRequestException(`This product is registered as a ${known.category}`);
+          if (known) this.assertServiceable(known);
           const productId =
             known?.id ??
             (await db.one<{ id: string }>(

@@ -30,6 +30,7 @@ import {
   Users,
   Wallet,
   Wrench,
+  ShieldCheck,
 } from "lucide-react";
 import type { NavItem } from "../components/Layout";
 import { can, hasMod, homeFor, isCustomRole, type Viewer } from "./access";
@@ -55,6 +56,7 @@ const ShipmentDetail = page(logistics, "ShipmentDetail");
 const Visits = page(() => import("../pages/sales/Visits"), "default");
 const VisitDetail = page(() => import("../pages/sales/VisitDetail"), "default");
 const SalesLeads = page(() => import("../pages/sales/SalesLeads"), "default");
+const Dialer = page(() => import("../pages/sales/Dialer"), "default");
 const TargetsOrders = page(() => import("../pages/sales/TargetsOrders"), "default");
 const sales = () => import("../pages/sales/SalesWork");
 const CallLogs = page(sales, "CallLogs");
@@ -68,6 +70,7 @@ const ComplaintDetail = page(support, "ComplaintDetail");
 const Complaints = page(support, "Complaints");
 const Engineers = page(support, "Engineers");
 const Customers = page(support, "Customers");
+const WarrantyClaims = page(() => import("../pages/support/WarrantyClaims"), "default");
 const SupportHome = page(() => import("../pages/support/SupportHome"), "SupportHome");
 const hr = () => import("../pages/hr/Hr");
 const Expenses = page(hr, "Expenses");
@@ -126,6 +129,7 @@ export const ECO_ROUTES: EcoRoute[] = [
   { path: "/distributors", element: <Distributors />, modules: ["sales", "orders"], perms: ["distributors.view", "distributors.manage"], nav: { label: "Distributors", icon: <Store size={18} />, section: SECTION.sales } },
   { path: "/distributors/:id", element: <DistributorDetail />, modules: ["sales", "orders"], perms: ["distributors.view", "distributors.manage"] },
   { path: "/sales/leads", element: <SalesLeads />, modules: ["sales"], roles: ["sales_manager", "tele_sales", "field_sales"], perms: ["leads.view"], custom: (v) => can(v, "leads.view"), nav: { label: "Leads", icon: <ClipboardList size={18} />, section: SECTION.sales } },
+  { path: "/sales/dialer", element: <Dialer />, modules: ["sales"], roles: ["sales_manager", "tele_sales", "field_sales"], perms: ["dialer.use", "dialer.manage"], custom: (v) => can(v, "dialer.use", "dialer.manage"), nav: { label: "Dialer", icon: <PhoneCall size={18} />, section: SECTION.sales } },
   { path: "/sales/targets", element: <TargetsOrders />, modules: ["sales"], roles: ["sales_manager", "tele_sales", "field_sales"], perms: ["targets.view"], custom: (v) => can(v, "targets.view"), nav: { label: "Targets & orders", icon: <Target size={18} />, section: SECTION.sales } },
   { path: "/reports/sales", element: <Reports fixedKind="sales" />, modules: ["sales"], roles: ["sales_manager"], perms: ["reports.view"], custom: customReports("sales"), nav: { label: "Reports", icon: <BarChart3 size={18} />, section: SECTION.sales } },
 
@@ -149,6 +153,7 @@ export const ECO_ROUTES: EcoRoute[] = [
   { path: "/complaints/:id", element: <ComplaintDetail />, modules: ["service"], perms: ["complaints.view"] },
   { path: "/service/engineers", element: <Engineers />, modules: ["service"], roles: ["support_manager"], perms: ["complaints.assign", "reports.view"], custom: (v) => can(v, "complaints.assign") && can(v, "reports.view"), nav: { label: "Engineers", icon: <UserCog size={18} />, section: SECTION.service } },
   { path: "/service/customers", element: <Customers />, modules: ["service"], perms: ["customers.manage"], nav: { label: "Customers", icon: <Users size={18} />, section: SECTION.service } },
+  { path: "/service/warranty", element: <WarrantyClaims />, modules: ["service"], perms: ["customers.manage"], nav: { label: "Warranty", icon: <ShieldCheck size={18} />, section: SECTION.service } },
   { path: "/reports/service", element: <Reports fixedKind="service" />, modules: ["service"], roles: ["support_manager"], perms: ["reports.view"], custom: customReports("service"), nav: { label: "Reports", icon: <BarChart3 size={18} />, section: SECTION.service } },
 
   { path: "/employees", element: <Employees />, perms: ["employees.manage"], nav: { label: "Employees", icon: <Users size={18} />, section: SECTION.hr } },

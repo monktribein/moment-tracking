@@ -136,6 +136,24 @@ export const eco = {
   salesTargets: (q: Query) => get<Row>("/sales/targets", q),
   saveSalesTarget: (body: Row) => post("/sales/targets", body),
 
+  // dialer (P0)
+  dialerSummary: () => get<Row>("/dialer/summary"),
+  dialerCampaigns: () => get<Row[]>("/dialer/campaigns"),
+  createDialerCampaign: (body: Row) => post("/dialer/campaigns", body),
+  updateDialerCampaign: (id: string, body: Row) => patch(`/dialer/campaigns/${enc(id)}`, body),
+  dialerLeads: (q: Query) => list("/dialer/leads", q),
+  importDialerLeads: (body: { campaignId: string; leads: Row[] }) => post("/dialer/leads/import", body),
+  assignDialerLeads: (body: { leadIds: string[]; mode: "manual" | "round_robin"; employeeIds: string[] }) => post("/dialer/leads/assign", body),
+  dialerCalls: (q: Query) => list("/dialer/calls", q),
+  dialerDnc: () => get<Row[]>("/dialer/dnc"),
+  addDialerDnc: (body: { phone: string; reason?: string }) => post("/dialer/dnc", body),
+  removeDialerDnc: (id: string) => del(`/dialer/dnc/${enc(id)}`),
+  dialerPresence: () => get<Row[]>("/dialer/presence"),
+  dialerPipelines: () => get<Row[]>("/dialer/pipelines"),
+  dialerOpportunities: () => get<Row[]>("/dialer/opportunities"),
+  createDialerOpportunity: (body: Row) => post("/dialer/opportunities", body),
+  updateDialerOpportunityStage: (id: string, body: Row) => patch(`/dialer/opportunities/${enc(id)}/stage`, body),
+
   weeklyPerformance: (to?: string) => get<WeeklyPerformance>("/performance/weekly", { to }),
   savePerformanceTarget: (body: Row) => post("/performance/targets", body),
 
@@ -163,6 +181,10 @@ export const eco = {
 
   // service
   customers: (q: Query) => list("/customers", q),
+  createCustomer: (body: Row) => post("/customers", body),
+  customerProducts: (q: Query) => list("/customer-products", q),
+  soldProducts: (q: Query) => list("/customer-products/sold", q),
+  reviewWarranty: (id: string, body: Row) => post(`/customer-products/${enc(id)}/warranty`, body),
   complaints: (q: Query) => list("/complaints", q),
   complaint: (id: string) => get(`/complaints/${enc(id)}`),
   /** A distributor or dealer raises a complaint for their customer. */
@@ -205,6 +227,7 @@ export const eco = {
   uploadPhoto: (file: File) => upload<{ key: string }>("/uploads", { scope: "photo" }, file),
   fileUrl: (key: string) => get<{ url: string; expiresAt: string }>("/uploads/url", { key }),
   registerPushDevice: (token: string) => post("/notifications/devices", { token, platform: "web", app: "web" }),
+  removePushDevice: (token: string) => post("/notifications/devices/remove", { token }),
   put,
 };
 

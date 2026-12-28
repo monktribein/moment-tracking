@@ -215,6 +215,7 @@ export class PurchasesService {
     );
     await notifyParties(this.whatsapp, out.r, "request_submitted");
     if (actor.role !== "distributor") await notifyParties(this.whatsapp, out.r, "request_received");
+    await this.whatsapp.notifyAdmins(actor.companyId, { title: `New order: ${out.r.requestNo}`, body: `${out.r.distributorName ?? "Distributor"} submitted a purchase request`, entity: "purchase_request", entityId: out.r.id });
     return { request: out.detail, replayed: false };
   }
 

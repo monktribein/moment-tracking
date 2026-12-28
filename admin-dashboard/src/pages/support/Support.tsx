@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type FormEvent } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { ArrowLeft, BarChart3, CheckCircle2, Clock, Headset, MapPin, Package, PieChart, RefreshCw, RotateCcw, Search, UserCheck, UserRoundCog, Users, Wrench } from "lucide-react";
 import { eco, type Row } from "../../eco/api";
@@ -10,7 +10,7 @@ import { Stars } from "../../eco/Stars";
 import { DataTable, KV, ReasonModal, StatusBadge, Timeline, useAction, usePaged } from "../../eco/ui";
 import { useViewer } from "../../eco/viewer";
 import { Kpi, Panel, sumOf } from "../../eco/widgets";
-import { Badge, Button, ErrorBox, Field, Modal, PageHeader, Spinner } from "../../components/ui";
+import { Badge, Button, ErrorBox, Field, Modal, PageHeader, Spinner, useFeedback } from "../../components/ui";
 import { useAsync, useDebounced } from "../../hooks";
 
 const STATUSES = ["open", "assigned", "in_progress", "pending", "resolved", "closed", "reopened"];
@@ -195,9 +195,36 @@ export function Engineers() {
 
 /** Registered customers: KPI cards, city/verification/complaint charts, and customer directory. */
 export function Customers() {
+  const { toast } = useFeedback();
   const [search, setSearch] = useState("");
   const term = useDebounced(search.trim());
   const list = usePaged((page) => eco.customers({ page, limit: 20, search: term, sort: "createdAt", order: "desc" }), [term]);
+  const [showAdd, setShowAdd] = useState(false);
+  const [custName, setCustName] = useState("");
+  const [custMobile, setCustMobile] = useState("");
+  const [custCity, setCustCity] = useState("");
+  const [custAddress, setCustAddress] = useState("");
+
+  async function onCreateCustomer(e: FormEvent) {
+    e.preventDefault();
+    try {
+      await eco.createCustomer({
+        name: custName.trim(),
+        mobile: custMobile.trim(),
+        ...(custCity.trim() ? { city: custCity.trim() } : {}),
+        ...(custAddress.trim() ? { address: custAddress.trim() } : {}),
+      });
+      toast("Customer created.");
+      setShowAdd(false);
+      setCustName("");
+      setCustMobile("");
+      setCustCity("");
+      setCustAddress("");
+      list.reload();
+    } catch (err) {
+      toast(err instanceof Error ? err.message : "Failed to create customer", "error");
+    }
+  }
 
   const summary = (list.data?.summary as Row | undefined) ?? null;
   const total = Number(summary?.total ?? list.data?.meta?.total ?? 0);
@@ -208,7 +235,25 @@ export function Customers() {
 
   return (
     <>
-      <PageHeader title="Customers" subtitle="Registered customers, mobile verification, products, and complaint history." />
+      <PageHeader
+        title="Customers"
+        subtitle="Registered customers, mobile verification, products, and complaint history."
+        actions={<Button variant="primary" onClick={() => setShowAdd(true)}>Add customer</Button>}
+      />
+      {showAdd && (
+        <Modal title="Add customer" onClose={() => setShowAdd(false)}>
+          <form onSubmit={onCreateCustomer}>
+            <Field label="Name" required>{(id) => <input id={id} className="input" required value={custName} onChange={(e) => setCustName(e.target.value)} />}</Field>
+            <Field label="Mobile" required>{(id) => <input id={id} className="input" required value={custMobile} onChange={(e) => setCustMobile(e.target.value)} placeholder="10-digit mobile" />}</Field>
+            <Field label="City">{(id) => <input id={id} className="input" value={custCity} onChange={(e) => setCustCity(e.target.value)} />}</Field>
+            <Field label="Address">{(id) => <input id={id} className="input" value={custAddress} onChange={(e) => setCustAddress(e.target.value)} />}</Field>
+            <div className="modal-actions">
+              <Button variant="secondary" type="button" onClick={() => setShowAdd(false)}>Cancel</Button>
+              <Button variant="primary" type="submit">Create customer</Button>
+            </div>
+          </form>
+        </Modal>
+      )}
       <div className="kpi-grid kpi-grid-4">
         <Kpi icon={<Users size={22} />} tone="blue" label="Total customers" value={list.loading && !list.data ? "—" : total} />
         <Kpi icon={<UserCheck size={22} />} tone="green" label="Mobile verified" value={list.loading && !list.data ? "—" : verified} hint={total ? `${Math.round((verified / total) * 100)}% verified` : undefined} />

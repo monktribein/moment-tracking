@@ -78,6 +78,7 @@ export default function Products() {
             { key: "model", label: "Model" },
             { key: "sku", label: "SKU", render: (r) => <span className="mono">{r.sku}</span> },
             { key: "price", label: "Price", className: "num", render: (r) => (r.price == null ? <span className="muted">—</span> : <span className="nowrap">{inr(r.price)}</span>) },
+            { key: "warrantyMonths", label: "Warranty", render: (r) => (r.warrantyMonths ? <span className="nowrap">{r.warrantyMonths} months</span> : <span className="muted">—</span>) },
             { key: "isActive", label: "Status", render: (r) => <StatusBadge status={r.isActive ? "active" : "inactive"} /> },
             ...(manage
               ? [{
@@ -106,7 +107,7 @@ export default function Products() {
 }
 
 function ProductForm({ product, onClose, onSaved }: { product: Row | null; onClose: () => void; onSaved: () => void }) {
-  const [f, setF] = useState({ category: product?.category ?? "inverter", name: product?.name ?? "", model: product?.model ?? "", sku: product?.sku ?? "", description: product?.description ?? "", price: product?.price == null ? "" : String(product.price) });
+  const [f, setF] = useState({ category: product?.category ?? "inverter", name: product?.name ?? "", model: product?.model ?? "", sku: product?.sku ?? "", description: product?.description ?? "", price: product?.price == null ? "" : String(product.price), warrantyMonths: product?.warrantyMonths ? String(product.warrantyMonths) : "" });
   const [file, setFile] = useState<File | null>(null);
   const [error, setError] = useState("");
   const { busy, run } = useAction();
@@ -119,6 +120,8 @@ function ProductForm({ product, onClose, onSaved }: { product: Row | null; onClo
     const priceText = f.price.trim().replace(/,/g, "");
     const price = priceText === "" ? null : Number(priceText);
     if (price !== null && (!Number.isFinite(price) || price < 0 || Math.round(price * 100) !== price * 100)) return setError("Enter the price in rupees, e.g. 12500 or 12500.50.");
+    const months = f.warrantyMonths.trim() === "" ? null : Number(f.warrantyMonths);
+    if (months !== null && (!Number.isInteger(months) || months < 1 || months > 240)) return setError("Enter the warranty in whole months, from 1 to 240.");
     const body = {
       category: f.category,
       name: f.name.trim(),
@@ -127,6 +130,7 @@ function ProductForm({ product, onClose, onSaved }: { product: Row | null; onClo
       ...(f.description.trim() ? { description: f.description.trim() } : {}),
       // An empty box clears the price of an existing product; a new one simply has none.
       ...(price !== null ? { price } : product ? { price: null } : {}),
+      ...(months !== null ? { warrantyMonths: months } : product ? { warrantyMonths: null } : {}),
     };
     await run(async () => {
       const saved = product ? await eco.updateProduct(product.id, body) : await eco.createProduct(body);
@@ -160,6 +164,7 @@ function ProductForm({ product, onClose, onSaved }: { product: Row | null; onClo
           <Field label="Model" required>{(id) => <input id={id} required maxLength={80} value={f.model} onChange={(e) => set("model", e.target.value)} />}</Field>
           <Field label="SKU" required hint="Unique in your company.">{(id) => <input id={id} required maxLength={80} value={f.sku} onChange={(e) => set("sku", e.target.value)} />}</Field>
           <Field label="Price (₹)" hint="Leave empty if not decided yet.">{(id) => <input id={id} inputMode="decimal" placeholder="e.g. 12500" value={f.price} onChange={(e) => set("price", e.target.value)} />}</Field>
+          <Field label="Warranty (months)" hint="A customer who claims within 30 days of buying gets this automatically.">{(id) => <input id={id} inputMode="numeric" placeholder="e.g. 24" value={f.warrantyMonths} onChange={(e) => set("warrantyMonths", e.target.value)} />}</Field>
         </div>
         <Field label="Description">{(id) => <textarea id={id} rows={2} maxLength={1000} value={f.description} onChange={(e) => set("description", e.target.value)} />}</Field>
         <Field label="Image" hint="JPG or PNG, up to 2 MB.">

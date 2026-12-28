@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { NavLink, Navigate, Route, Routes, useLocation, useNavigate, useParams } from "react-router-dom";
-import { ArrowLeft, Check, CheckCircle2, ClipboardList, Clock, FileCheck2, History, Home, LogOut, Package, PackageCheck, Plus, Search, ShoppingCart, Trash2, UserRound, Wrench } from "lucide-react";
+import { ArrowLeft, Check, CheckCircle2, ClipboardList, Clock, FileCheck2, History, Home, LogOut, Package, PackageCheck, Plus, Search, ShieldCheck, ShoppingCart, Trash2, UserRound, Wrench } from "lucide-react";
 import { useAuth } from "../../auth";
 import { BrandMark } from "../../brand";
 import { eco, type EcoUser, type Row } from "../../eco/api";
@@ -12,6 +12,7 @@ import { KV, StatusBadge, usePaged } from "../../eco/ui";
 import { Button, Empty, ErrorBox, Pagination, PageHeader, Spinner, Tabs } from "../../components/ui";
 import { useAsync, useDebounced } from "../../hooks";
 import { NewPortalComplaint, PortalComplaint, PortalComplaints } from "./PortalComplaints";
+import { PortalWarranty } from "./PortalWarranty";
 
 // ── Cart: products picked on the product list, carried into New request (this tab only) ──
 
@@ -57,6 +58,7 @@ export default function Portal({ user }: { user: EcoUser }) {
         <NavLink to="/portal/products"><Package size={18} /> Products</NavLink>
         <NavLink to="/portal/new"><Plus size={18} /> New</NavLink>
         {service && <NavLink to="/portal/complaints"><Wrench size={18} /> Complaints</NavLink>}
+        {service && <NavLink to="/portal/warranty"><ShieldCheck size={18} /> Warranty</NavLink>}
         <NavLink to="/portal/profile"><UserRound size={18} /> Profile</NavLink>
       </nav>
       <main className="portal-main">
@@ -72,6 +74,7 @@ export default function Portal({ user }: { user: EcoUser }) {
               <Route path="/portal/complaints" element={<PortalComplaints />} />
               <Route path="/portal/complaints/new" element={<NewPortalComplaint />} />
               <Route path="/portal/complaints/:id" element={<PortalComplaint />} />
+              <Route path="/portal/warranty" element={<PortalWarranty />} />
             </>
           )}
           <Route path="/portal/profile" element={<Profile user={user} />} />
