@@ -25,7 +25,7 @@ class DeviceTokenDto {
 }
 class RegisterDeviceDto extends DeviceTokenDto {
   @IsIn(["android", "ios", "web"]) platform!: "android" | "ios" | "web";
-  @IsIn(["employee", "customer", "distributor", "web"]) app!: "employee" | "customer" | "distributor" | "web";
+  @IsIn(["employee", "customer", "distributor", "web", "admin"]) app!: "employee" | "customer" | "distributor" | "web" | "admin";
 }
 
 @KeepsCache()
@@ -57,14 +57,16 @@ export class NotificationsController {
 
   /**
    * The app on this phone receives the signed-in person's notifications as push messages. Sent by
-   * the Employee, customer and distributor apps and the web dashboard after sign-in (and when Firebase
+   * the Employee, customer, distributor and Admin apps and the web dashboard after sign-in (and when Firebase
    * gives them a new token).
    */
   @Post("devices")
   @Permissions("notifications.view")
   @HttpCode(200)
   async registerDevice(@Actor() actor: Principal, @Body() dto: RegisterDeviceDto) {
-    if (actor.kind !== "user" && dto.app !== "web") throw new BadRequestException("Push notifications are for the mobile apps");
+    // A Super Admin uses the dashboard and the Admin app; the other apps are for the people of the company.
+    if (actor.kind !== "user" && dto.app !== "web" && dto.app !== "admin") throw new BadRequestException("This app is not for a Super Admin");
+    if (actor.kind === "user" && dto.app === "admin") throw new BadRequestException("The Admin app is for Super Admins");
     return ok(await this.push.register(actor, dto));
   }
 

@@ -184,6 +184,9 @@ describe("Push notifications (real Postgres, fake FCM)", () => {
     const adminId = (await db.query(`SELECT id FROM leads.admin_users WHERE email = $1`, [ADMIN.email])).rows[0].id as string;
     const web = tok("admin-browser");
     ok(await as(adminToken)(http().post("/api/v1/notifications/devices")).send({ token: web, platform: "web", app: "web" }));
+    const phone = tok("admin-phone");
+    ok(await as(adminToken)(http().post("/api/v1/notifications/devices")).send({ token: phone, platform: "android", app: "admin" }));
+    await as(adminToken)(http().post("/api/v1/notifications/devices")).send({ token: phone, platform: "android", app: "employee" }).expect(400);
     sent.length = 0;
 
     const byAgent = ok(await as(a1Token)(http().post("/api/lead-collection/agent/leads")).send({ name: "Agent Added Shop" })).body.data;
@@ -191,7 +194,9 @@ describe("Push notifications (real Postgres, fake FCM)", () => {
     await settled();
     const created = await notificationsOf(adminId, "lead_created");
     expect(created.map((r: any) => r.data.entityId)).toEqual(expect.arrayContaining([String(byAgent._id), bySales.id]));
+    // Both on the dashboard and on the phone with the Admin app, which opens the lead by its id.
     expect(sent.filter((m) => m.token === web && m.data?.event === "lead_created")).toHaveLength(2);
+    expect(sent.filter((m) => m.token === phone).map((m) => m.data)).toEqual(expect.arrayContaining([expect.objectContaining({ entity: "lead", entityId: String(byAgent._id), notificationId: expect.any(String) })]));
 
     // Done: the agent completes their lead; a sales lead is converted (told once).
     ok(await as(a1Token)(http().put(`/api/lead-collection/agent/leads/${byAgent._id}`)).send({ name: "Agent Added Shop" }));
@@ -204,7 +209,7 @@ describe("Push notifications (real Postgres, fake FCM)", () => {
     const bell = ok(await as(adminToken)(http().get("/api/v1/notifications"))).body;
     expect(bell.unread).toBeGreaterThanOrEqual(4);
     expect(bell.data.map((n: any) => n.title)).toEqual(expect.arrayContaining(["New lead created", "Lead completed"]));
-    ok(await as(adminToken)(http().post("/api/v1/notifications/devices/remove")).send({ token: web }));
+    for (const token of [web, phone]) ok(await as(adminToken)(http().post("/api/v1/notifications/devices/remove")).send({ token }));
   });
 
   it("notifies only on a real change of assignee", async () => {

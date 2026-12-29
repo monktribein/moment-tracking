@@ -96,6 +96,8 @@ class Session extends ChangeNotifier {
     if (res is Map && res['token'] is String) {
       api.token = res['token'] as String;
       await vault.write(api.token!);
+      // The server forgot this phone with the old password: it is registered for push again.
+      notifyListeners();
     }
   }
 

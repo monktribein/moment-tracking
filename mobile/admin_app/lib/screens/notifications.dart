@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../core/api.dart';
 import '../core/format.dart';
+import '../core/session.dart';
 import '../core/theme.dart';
 import '../ui/resource.dart';
 import '../ui/widgets.dart';
@@ -12,6 +13,9 @@ import 'business.dart';
 import 'field.dart';
 
 const _path = '/v1/notifications';
+
+/// Moves when a push message arrives or one is opened, so the bell counts again.
+final notificationsChanged = ValueNotifier<int>(0);
 
 /// The bell on the home screen, with how many notifications are unread. It asks again every minute while
 /// the app is in use, when the app comes back to the front and when the list is closed.
@@ -31,6 +35,7 @@ class _NotificationBellState extends State<NotificationBell> with WidgetsBinding
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    notificationsChanged.addListener(_count);
     _timer = Timer.periodic(const Duration(minutes: 1), (_) {
       if (_inUse) _count();
     });
@@ -41,6 +46,7 @@ class _NotificationBellState extends State<NotificationBell> with WidgetsBinding
   void dispose() {
     _timer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
+    notificationsChanged.removeListener(_count);
     super.dispose();
   }
 
@@ -74,6 +80,28 @@ class _NotificationBellState extends State<NotificationBell> with WidgetsBinding
           child: const Icon(Icons.notifications_outlined, color: Colors.white, size: 27),
         ),
       );
+}
+
+/// The record a notification is about; null when this app has no screen for it.
+Widget? notificationScreen(Session session, Json n) {
+  final data = n['data'];
+  if (data is! Map || '${data['entityId'] ?? ''}'.isEmpty) return null;
+  final id = '${data['entityId']}';
+  return switch (data['entity']) {
+    'lead' when session.has('field_tracking') => _Record(leadsResource(), id),
+    'complaint' when session.has('service') => _Record(complaintsResource(), id),
+    'customer_product' when session.has('service') => ResourceScreen(warrantyResource(list: n['event'] == 'warranty_bill_submitted' ? 'bill_review' : null)),
+    _ => null,
+  };
+}
+
+/// A push message was opened: its notification is read. Quiet when that fails, it then stays unread.
+Future<void> markNotificationRead(Api api, Object? id) async {
+  if ('${id ?? ''}'.isEmpty) return;
+  try {
+    await api.post('$_path/$id/read');
+    notificationsChanged.value++;
+  } catch (_) {}
 }
 
 /// What happened in the company, newest first: new leads, complaints, warranty bills and more.
@@ -170,22 +198,8 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
 
   void _open(Json n) {
     if (n['isRead'] != true) unawaited(_markRead([n], '$_path/${n['id']}/read'));
-    final screen = _about(n);
+    final screen = notificationScreen(context.session, n);
     if (screen != null) push<void>(context, screen);
-  }
-
-  /// The record the notification is about; null when this app has no screen for it.
-  Widget? _about(Json n) {
-    final data = n['data'];
-    if (data is! Map || '${data['entityId'] ?? ''}'.isEmpty) return null;
-    final id = '${data['entityId']}';
-    final session = context.session;
-    return switch (data['entity']) {
-      'lead' when session.has('field_tracking') => _Record(leadsResource(), id),
-      'complaint' when session.has('service') => _Record(complaintsResource(), id),
-      'customer_product' when session.has('service') => ResourceScreen(warrantyResource(list: n['event'] == 'warranty_bill_submitted' ? 'bill_review' : null)),
-      _ => null,
-    };
   }
 
   IconData _icon(Json n) {
