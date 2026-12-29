@@ -10,6 +10,7 @@ import { PaymentProofDto, RejectPaymentDto, VerifyPaymentDto } from "../../payme
 import type { Principal } from "../../rbac/domain/principal";
 import { Actor, Permissions, RequireModule, RequireRoles } from "../../rbac/presentation/decorators";
 import { EcoController } from "../../rbac/presentation/eco-controller.decorator";
+import { InvoicesService } from "../application/invoices.service";
 import { PurchasesService } from "../application/purchases.service";
 import { CreatePurchaseDto, OptionalReasonDto, ProcessDto, PurchaseQueryDto, ReasonDto, UpdateDraftDto } from "./purchases.dto";
 
@@ -19,6 +20,7 @@ export class PurchasesController {
   constructor(
     private readonly purchases: PurchasesService,
     private readonly payments: PaymentsService,
+    private readonly invoices: InvoicesService,
   ) {}
 
   /** Distributors see their own requests; tele/field sales those they created or for their distributors; managers all. */
@@ -122,5 +124,19 @@ export class PurchasesController {
   @Permissions("purchases.process")
   async process(@Actor() actor: Principal, @Param() { id }: IdParam, @Body() dto: ProcessDto) {
     return ok(await this.purchases.process(actor, id, dto.externalInvoiceRef));
+  }
+
+  /** Makes the invoice of an approved order from its frozen prices. It cannot be changed afterwards. */
+  @Post(":id/invoice")
+  @Permissions("purchases.process")
+  async makeInvoice(@Actor() actor: Principal, @Param() { id }: IdParam) {
+    return ok(await this.invoices.create(actor, id));
+  }
+
+  /** { path, expiresAt }: the invoice page, opened at this API address + path, for a few minutes. */
+  @Get(":id/invoice")
+  @Permissions("purchases.view")
+  async invoice(@Actor() actor: Principal, @Param() { id }: IdParam) {
+    return ok(await this.invoices.link(actor, id));
   }
 }

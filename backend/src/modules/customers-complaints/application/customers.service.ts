@@ -12,7 +12,7 @@ import { categoryFitsProduct } from "../domain/complaint-state";
 import { addMonths, serviceBlock, startWarranty, warrantyView, type WarrantyFields } from "../domain/warranty";
 import type { AdminCreateCustomerDto, ComplaintFeedbackDto, ComplaintQueryDto, CreateComplaintDto, CreateCustomerComplaintDto, CustomerProductDto, CustomerProductQueryDto, CustomerQueryDto, RegisterCustomerDto, WarrantyBillDto, WarrantyReviewDto } from "../presentation/customers.dto";
 import { ComplaintClosureService } from "./complaint-closure.service";
-import { assertCanSeeComplaint, complaintDetail, loadComplaint, logComplaintStatus } from "./complaint-ledger";
+import { assertCanSeeComplaint, complaintDetail, DELETED_MOBILE, loadComplaint, logComplaintStatus } from "./complaint-ledger";
 import { checkIdempotencyKey, findIdempotent, rememberIdempotent } from "../../../common/eco/idempotency";
 import { enabledModules, moduleDisabled } from "../../platform/domain/company-modules";
 
@@ -135,14 +135,14 @@ export class CustomersService {
     const counts = await this.sql.one(
       `SELECT (SELECT count(*)::int FROM leads.customer_products WHERE customer_id = $1) AS products,
               (SELECT count(*)::int FROM leads.complaints WHERE customer_id = $1) AS complaints,
-              (SELECT count(*)::int FROM leads.complaints WHERE customer_id = $1 AND status NOT IN ('closed')) AS open_complaints`,
+              (SELECT count(*)::int FROM leads.complaints WHERE customer_id = $1 AND status NOT IN ('closed', 'cancelled')) AS open_complaints`,
       [actor.customerId],
     );
     return { ...profile, ...counts };
   }
 
   async listCustomers(actor: Principal, query: CustomerQueryDto) {
-    const where = new Where().eq("c.company_id = ?", actor.companyId).search(["c.name", "c.mobile", "c.email"], query.search);
+    const where = new Where().eq("c.company_id = ?", actor.companyId).raw(`c.mobile NOT LIKE '${DELETED_MOBILE}%'`).search(["c.name", "c.mobile", "c.email"], query.search);
     const [page, counts, byCity] = await Promise.all([
       paginate(this.sql, {
         select: `c.id, c.name, c.mobile, c.mobile_verified, c.email, c.city, c.state, c.created_at, (SELECT count(*)::int FROM leads.customer_products p WHERE p.customer_id = c.id) AS product_count, (SELECT count(*)::int FROM leads.complaints k WHERE k.customer_id = c.id) AS complaint_count`,
@@ -263,9 +263,8 @@ export class CustomersService {
       await this.audit.log(actor, "customer_product.bill_submitted", "customer_product", id, { warrantyStatus: p.warrantyStatus, proofKey: p.proofKey }, { proofKey: dto.billKey }, null, db);
       return (await db.one<any>(`SELECT * FROM leads.customer_products WHERE id = $1`, [id]))!;
     });
-    const reviewers = await this.sql.all<{ id: string }>(`SELECT u.id FROM leads.lead_users u JOIN leads.roles r ON r.id = u.role_id WHERE u.company_id = $1 AND u.is_active AND r.code = 'support_manager'`, [actor.companyId]);
     const about = { companyId: actor.companyId, entity: "customer_product", entityId: id, title: "Bill to check", body: `${actor.name} · ${product.model} (S/N ${product.serialNo})` };
-    await this.whatsapp.notifyUsers(reviewers.map((r) => r.id), { ...about, event: "warranty_bill_submitted" });
+    await this.whatsapp.notifySupportManagers(actor.companyId, { ...about, event: "warranty_bill_submitted" });
     await this.whatsapp.notifyAdmins(actor.companyId, { ...about, event: "warranty_bill_submitted" });
     return this.withWarranty(product);
   }
@@ -372,7 +371,7 @@ export class CustomersService {
     for (const key of [...(dto.photos ?? []), ...(dto.warrantyProofKey ? [dto.warrantyProofKey] : [])]) if (!key.startsWith(`${actor.companyId}/`)) throw new BadRequestException("A file key is not valid");
     const out = await this.sql.tx(async (db) => {
       const replay = await findIdempotent(db, "complaints", "customer_id", actor.customerId!, key);
-      if (replay) return { id: replay, complaintNo: "", mobile: "", replayed: true };
+      if (replay) return { id: replay, complaintNo: "", mobile: "", sellerId: null, replayed: true };
       const product = await db.one<any>(`SELECT p.*, c.address, c.mobile, c.name AS customer_name FROM leads.customer_products p JOIN leads.customers c ON c.id = p.customer_id WHERE p.id = $1 AND p.customer_id = $2`, [dto.customerProductId, actor.customerId]);
       if (!product) throw new BadRequestException("That product is not registered to you");
       this.assertServiceable(product);
@@ -388,11 +387,16 @@ export class CustomersService {
       await rememberIdempotent(db, "complaints", row!.id, key);
       await logComplaintStatus(db, actor, { id: row!.id, companyId: actor.companyId }, null, "open", "Complaint registered");
       await this.audit.log(actor, "complaint.created", "complaint", row!.id, null, { complaintNo: no!.n, category: dto.category, customerProductId: dto.customerProductId }, null, db);
-      return { id: row!.id, complaintNo: no!.n, mobile: product.mobile as string, replayed: false };
+      return { id: row!.id, complaintNo: no!.n, mobile: product.mobile as string, sellerId: product.distributorId as string | null, replayed: false };
     });
     if (!out.replayed) {
       await this.whatsapp.notify({ companyId: actor.companyId, event: "complaint_registered", mobile: out.mobile, userId: actor.id, title: "Complaint registered", body: out.complaintNo, params: [out.complaintNo], entity: "complaint", entityId: out.id });
-      await this.whatsapp.notifyAdmins(actor.companyId, { title: `New complaint: ${out.complaintNo}`, body: `${dto.category} · ${dto.description.slice(0, 80)}`, entity: "complaint", entityId: out.id });
+      const news = { title: `New complaint: ${out.complaintNo}`, body: `${dto.category} · ${dto.description.slice(0, 80)}`, entity: "complaint", entityId: out.id };
+      await this.whatsapp.notifySupportManagers(actor.companyId, { ...news, event: "complaint_registered" });
+      await this.whatsapp.notifyAdmins(actor.companyId, news);
+      // The distributor or dealer who sold the product, if they have a login.
+      const seller = out.sellerId ? await this.sql.one<{ userId: string | null }>(`SELECT user_id FROM leads.distributors WHERE id = $1 AND is_active`, [out.sellerId]) : null;
+      await this.whatsapp.notifyUsers([seller?.userId ?? ""], { ...news, title: `New complaint from your customer: ${out.complaintNo}`, companyId: actor.companyId, event: "complaint_registered" });
     }
     return this.getComplaint(actor, out.id);
   }
@@ -447,8 +451,7 @@ export class CustomersService {
     if (!out.replayed) {
       const about = { companyId, event: "complaint_registered" as const, entity: "complaint", entityId: out.id };
       await this.whatsapp.notify({ ...about, mobile, userId: out.customerUserId, title: "Complaint registered", body: out.complaintNo, params: [out.complaintNo] });
-      const managers = await this.sql.all<{ id: string }>(`SELECT u.id FROM leads.lead_users u JOIN leads.roles r ON r.id = u.role_id WHERE u.company_id = $1 AND u.is_active AND r.code = 'support_manager'`, [companyId]);
-      await this.whatsapp.notifyUsers(managers.map((m) => m.id), { ...about, title: `New complaint: ${out.complaintNo}`, body: `Raised by ${actor.name}. Assign an engineer.` });
+      await this.whatsapp.notifySupportManagers(companyId, { ...about, title: `New complaint: ${out.complaintNo}`, body: `Raised by ${actor.name}. Assign an engineer.` });
     }
     return this.getComplaint(actor, out.id);
   }

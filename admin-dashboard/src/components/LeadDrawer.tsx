@@ -16,12 +16,13 @@ const DECISIONS: {
   done: string;
   variant: "success" | "danger" | "primary" | "secondary";
   next: LeadStatus;
-  when: (s: LeadStatus) => boolean;
+  /** `done`: the agent has completed it. */
+  when: (s: LeadStatus, done: boolean) => boolean;
 }[] = [
   { decision: "approve", next: "approved", label: "Approve", done: "Lead approved", variant: "success", when: (s) => s === "pending" || s === "rejected" },
   { decision: "convert", next: "converted", label: "Mark converted", done: "Lead marked as converted", variant: "primary", when: (s) => s === "approved" },
   { decision: "reject", next: "rejected", label: "Reject", done: "Lead rejected", variant: "danger", when: (s) => s === "pending" || s === "approved" },
-  { decision: "reopen", next: "pending", label: "Reopen for review", done: "Lead reopened for review", variant: "secondary", when: (s) => s !== "pending" },
+  { decision: "reopen", next: "pending", label: "Reopen for the agent", done: "Lead reopened. The agent can update it again.", variant: "secondary", when: (s, done) => s !== "pending" || done },
 ];
 
 function Row({ label, children }: { label: string; children: ReactNode }) {
@@ -185,7 +186,7 @@ export function LeadDrawer({
   };
 
   const decide = async ({ decision, next, done }: (typeof DECISIONS)[number]) => {
-    if (await run(decision, { status: next }, () => adminApi.decideLead(lead._id, decision, note), done)) setNote("");
+    if (await run(decision, { status: next, ...(next === "pending" ? { completion: null } : {}) }, () => adminApi.decideLead(lead._id, decision, note), done)) setNote("");
   };
 
   const remove = async () => {
@@ -314,7 +315,7 @@ export function LeadDrawer({
             )}
             <textarea rows={2} placeholder="Note for this decision (optional)" value={note} onChange={(e) => setNote(e.target.value)} maxLength={1000} />
             <div className="button-row">
-              {DECISIONS.filter((d) => d.when(lead.status)).map((d) => (
+              {DECISIONS.filter((d) => d.when(lead.status, Boolean(done))).map((d) => (
                 <Button key={d.decision} size="sm" variant={d.variant} disabled={busy !== null} onClick={() => decide(d)}>
                   {d.label}
                 </Button>

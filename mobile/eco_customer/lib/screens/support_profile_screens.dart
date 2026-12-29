@@ -69,6 +69,15 @@ class ProfileScreen extends ConsumerWidget {
             ]),
           ),
           EcoCard(
+            onTap: () async {
+              if (await context.push<bool>('/profile/edit') != true) return;
+              await reload();
+              // The name on the home screen.
+              await ref.read(authControllerProvider.notifier).refreshUser().catchError((_) {});
+            },
+            child: const Row(children: [Icon(Icons.edit_outlined, color: EcoColors.blue), SizedBox(width: 10), Expanded(child: Text('Edit name and address', style: TextStyle(fontWeight: FontWeight.w600))), Icon(Icons.chevron_right)]),
+          ),
+          EcoCard(
             onTap: () => context.push('/notifications'),
             child: const Row(children: [Icon(Icons.notifications_outlined, color: EcoColors.blue), SizedBox(width: 10), Expanded(child: Text('Notifications', style: TextStyle(fontWeight: FontWeight.w600))), Icon(Icons.chevron_right)]),
           ),
@@ -90,6 +99,11 @@ class ProfileScreen extends ConsumerWidget {
             },
             icon: const Icon(Icons.logout),
             label: const Text('Logout'),
+          ),
+          TextButton(
+            style: TextButton.styleFrom(foregroundColor: EcoColors.muted),
+            onPressed: () => context.push('/profile/delete'),
+            child: const Text('Delete account'),
           ),
         ]),
       ),

@@ -11,6 +11,7 @@ import 'business.dart';
 import 'field.dart';
 import 'hr.dart';
 import 'menu.dart';
+import 'notifications.dart';
 import 'pharma.dart';
 import 'system.dart';
 import 'team.dart';
@@ -123,6 +124,8 @@ class HomeScreen extends StatelessWidget {
               Text(session.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 23, fontWeight: FontWeight.w800)),
             ]),
           ),
+          // The key keeps the bell and its count when the numbers replace the grey shapes.
+          NotificationBell(key: GlobalObjectKey(session)),
           IconButton(
             onPressed: () => open(const AccountScreen()),
             icon: CircleAvatar(radius: 23, backgroundColor: Colors.white24, child: Text(initials(session.name), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800))),
@@ -163,7 +166,7 @@ class HomeScreen extends StatelessWidget {
             if (session.has('hr')) StatCard(label: 'Present today', value: '${b['presentToday'] ?? 0}/${b['employees'] ?? 0}', icon: Icons.how_to_reg, color: AppColors.green, onTap: () => open(ResourceScreen(hrAttendanceResource()))),
             if (session.has('sales')) StatCard(label: 'Visits today', value: '${b['visitsToday'] ?? 0}', icon: Icons.place_outlined, color: AppColors.blue, onTap: () => open(ResourceScreen(visitsResource()))),
             if (session.has('orders')) StatCard(label: 'Payments to verify', value: '${b['paymentsAwaitingVerification'] ?? 0}', icon: Icons.account_balance_wallet_outlined, color: AppColors.amber, onTap: () => open(ResourceScreen(paymentsResource()))),
-            if (session.has('service')) StatCard(label: 'Open complaints', value: '${_sum(b['complaints']) - _of(b['complaints'], 'closed')}', icon: Icons.build_circle_outlined, color: AppColors.red, onTap: () => open(ResourceScreen(complaintsResource()))),
+            if (session.has('service')) StatCard(label: 'Open complaints', value: '${_sum(b['complaints']) - _of(b['complaints'], 'closed') - _of(b['complaints'], 'cancelled')}', icon: Icons.build_circle_outlined, color: AppColors.red, onTap: () => open(ResourceScreen(complaintsResource()))),
             if (session.has('hr')) StatCard(label: 'Pending leaves', value: '${b['pendingLeaves'] ?? 0}', icon: Icons.beach_access_outlined, color: AppColors.accent, onTap: () => open(ResourceScreen(leavesResource()))),
             if (session.has('sales')) StatCard(label: 'Overdue follow-ups', value: '${b['overdueFollowups'] ?? 0}', icon: Icons.alarm, color: AppColors.pink, onTap: () => open(ResourceScreen(followupsResource()))),
             if (session.has('sales') || session.has('orders')) StatCard(label: 'Distributors', value: '${b['distributors'] ?? 0}', icon: Icons.storefront_outlined, color: AppColors.violet, onTap: () => open(ResourceScreen(distributorsResource()))),

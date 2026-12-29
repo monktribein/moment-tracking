@@ -566,9 +566,9 @@ describe("several API servers together (real Postgres)", () => {
       "POST /api/auth/login", "POST /api/lead-collection/auth/login",
       "GET /api/lead-collection/public/reviews/:token", "POST /api/lead-collection/public/reviews/:token",
       "POST /api/v1/auth/login", "GET /api/v1/auth/brand/:key", "POST /api/v1/auth/forgot-password", "POST /api/v1/auth/reset-password",
-      "POST /api/v1/customers/register", "POST /api/v1/customers/register/verify",
+      "POST /api/v1/customers/register", "POST /api/v1/customers/register/verify", "POST /api/v1/customers/delete-account",
       "GET /api/v1/complaint-ratings/:token", "POST /api/v1/complaint-ratings/:token", "POST /api/v1/complaint-ratings/:token/resend-otp",
-      "GET /api/v1/files",
+      "GET /api/v1/files", "GET /api/v1/purchase-invoices/view",
     ];
     /** Routes for every signed-in person, about their own account or files. */
     const OWN = [

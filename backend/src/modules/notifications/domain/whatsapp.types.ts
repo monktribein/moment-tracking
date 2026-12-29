@@ -50,16 +50,36 @@ export const IN_APP_EVENTS = [
   "lead_assigned",
   "lead_reassigned",
   "lead_completed",
+  // The company decided about the field agent's lead.
+  "lead_approved",
+  "lead_rejected",
+  "lead_reopened",
   // The customer reviewed the field agent's visit.
   "lead_reviewed",
   "leave_approved",
   "leave_rejected",
+  // A leave or expense waits for the manager and HR; the employee hears what was decided, and about the salary slip.
+  "leave_requested",
+  "expense_requested",
+  "expense_approved",
+  "expense_rejected",
+  "payslip_ready",
+  // Sales staff: follow-ups whose date is today.
+  "followup_due",
+  // Support managers: the customer was not satisfied.
+  "complaint_reopened",
+  // The customer cancelled it: its engineer, the distributor or dealer, and the support managers.
+  "complaint_cancelled",
   "admin_announcement",
   "attendance_reminder",
   // Logistics: a shipment to handle (new or transferred), and the distributor hears it was dispatched or delivered.
   "shipment_assigned",
   "order_dispatched",
   "order_delivered",
+  // The distributor: the delivery failed or its shipment was cancelled, and the invoice of the order was made.
+  "shipment_rejected",
+  "shipment_cancelled",
+  "invoice_ready",
 ] as const;
 export type InAppEvent = (typeof IN_APP_EVENTS)[number];
 

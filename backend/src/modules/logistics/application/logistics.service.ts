@@ -250,6 +250,7 @@ export class LogisticsService {
     const out = await this.transition(actor, id, "reject", dto.reason, async (db) => {
       await db.exec(`UPDATE leads.shipments SET rejected_at = now(), rejection_reason = $2 WHERE id = $1`, [id, dto.reason]);
     });
+    await this.tellStopped(out.s, "shipment_rejected", dto.reason);
     return out.detail;
   }
 
@@ -259,6 +260,11 @@ export class LogisticsService {
       await db.exec(`UPDATE leads.shipments SET dispatched_at = NULL, dispatched_by = NULL, expected_date = NULL WHERE id = $1`, [id]);
     });
     return out.detail;
+  }
+
+  /** The distributor (and who placed the order) hears that the goods are not coming as planned, and why. */
+  private async tellStopped(s: ShipmentRow, event: "shipment_rejected" | "shipment_cancelled", reason: string): Promise<void> {
+    await this.whatsapp.notifyUsers([s.distributorUserId ?? "", s.creatorUserId], { companyId: s.companyId, event, title: event === "shipment_rejected" ? "Delivery failed" : "Shipment cancelled", body: `${s.requestNo} · ${reason}`, entity: "purchase_request", entityId: s.requestId });
   }
 
   /** Hands the shipment to another logistics employee (they are notified). */
@@ -289,6 +295,7 @@ export class LogisticsService {
     const out = await this.transition(actor, id, "cancel", dto.reason, async (db) => {
       await db.exec(`UPDATE leads.shipments SET cancelled_at = now(), cancelled_by = $2, cancel_reason = $3 WHERE id = $1`, [id, actor.id, dto.reason]);
     });
+    await this.tellStopped(out.s, "shipment_cancelled", dto.reason);
     return out.detail;
   }
 

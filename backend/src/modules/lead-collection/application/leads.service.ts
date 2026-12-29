@@ -16,6 +16,7 @@ import { tenDigits, WhatsAppService } from "../../notifications/application/what
 import { Types, type Model } from "../../../database/orm";
 import { escapeRegex } from "../../../common/utils/escape-regex";
 import { dayInIst } from "../../../common/eco/http";
+import { AuditService } from "../../audit/application/audit.service";
 import {
   LEAD_ASSIGNER_ROLES,
   LEAD_CONNECTION,
@@ -100,6 +101,7 @@ export class LeadsService {
     private readonly leadUsers: Model<LeadUserDocument>,
     @Optional() private readonly notifications?: WhatsAppService,
     @Optional() private readonly otps?: LeadOtpService,
+    @Optional() private readonly audit?: AuditService,
   ) {}
 
   /** The steps of a visit this server can do right now, for the field app. */
@@ -122,6 +124,25 @@ export class LeadsService {
       entity: "lead",
       entityId: String((lead as any)._id ?? ""),
     });
+  }
+
+  /** Tells the field agent (in-app + push) what the company decided about their lead: who it is assigned to, otherwise who added it. */
+  private async notifyDecision(companyId: string, lead: LeadRecord, note: string): Promise<void> {
+    const agentId = String(lead.assignedAgentId ?? lead.capturedBy ?? "");
+    const news = { approved: ["lead_approved", "Lead approved"], rejected: ["lead_rejected", "Lead rejected"], pending: ["lead_reopened", "Lead reopened: you can update it again"] } as const;
+    if (!this.notifications || !agentId || !(lead.status in news)) return;
+    const [event, title] = news[lead.status as keyof typeof news];
+    await this.notifications.notify({ companyId, userId: agentId, event, title, body: [lead.name, note].filter(Boolean).join(" · "), entity: "lead", entityId: String(lead._id) });
+  }
+
+  /**
+   * A lead that goes back to pending is open for its agent again, so it is no longer completed. The proof of
+   * the finished visit (place, photos, note) is kept in the audit log first.
+   */
+  private async reopened(companyId: string, lead: LeadRecord, actor: { id?: string | null; role?: string }): Promise<{ completion: null }> {
+    if (lead.completion)
+      await this.audit?.log({ companyId, id: actor.id ?? null, role: actor.role ?? "super_admin" }, "lead.reopened", "lead", String(lead._id), { status: lead.status, completion: lead.completion }, { status: "pending", completion: null });
+    return { completion: null };
   }
 
   /** Tells the company's Super Admins that a lead was added or finished. */
@@ -590,7 +611,12 @@ export class LeadsService {
     );
     const unset = update.geo === undefined ? { geo: "" } : undefined;
     if (unset) delete update.geo;
-    if (!scope && dto.status) update.status = dto.status;
+    // Only a real change: a full-object save sends the same status back.
+    const decided = !scope && Boolean(dto.status) && dto.status !== existing.status;
+    if (decided) {
+      update.status = dto.status;
+      if (dto.status === "pending") Object.assign(update, await this.reopened(companyId, existing, actor ?? {}));
+    }
 
     // Sending the same assignee back (a full-object save) changes nothing.
     const currentAgent = existing.assignedAgentId ? String(existing.assignedAgentId) : "";
@@ -636,6 +662,7 @@ export class LeadsService {
       .lean<LeadRecord>();
     if (!row) throw new NotFoundException("Lead not found");
     await this.notifyAssigned(companyId, row, existing.assignedAgentId, actor?.name);
+    if (decided) await this.notifyDecision(companyId, row, "");
     return row;
   }
 
@@ -937,13 +964,16 @@ export class LeadsService {
     dto: LeadDecisionDto,
     actor: LeadAdminActor,
   ): Promise<LeadRecord> {
+    const existing = await this.findOne(companyId, id);
+    const note = dto.note?.trim() ?? "";
     const row = await this.leads
       .findOneAndUpdate(
         this.one(companyId, id),
         {
           $set: {
             status,
-            reviewNote: dto.note?.trim() ?? "",
+            ...(status === "pending" ? await this.reopened(companyId, existing, actor) : {}),
+            reviewNote: note,
             reviewedByAdminId: actor.id,
             reviewedByAdminName: actor.name,
             reviewedAt: new Date(),
@@ -953,6 +983,8 @@ export class LeadsService {
       )
       .lean<LeadRecord>();
     if (!row) throw new NotFoundException("Lead not found");
+    // Nothing to tell when it already was like this.
+    if (existing.status !== status || (status === "pending" && existing.completion)) await this.notifyDecision(companyId, row, note);
     return row;
   }
 

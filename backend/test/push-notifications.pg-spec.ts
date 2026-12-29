@@ -184,6 +184,9 @@ describe("Push notifications (real Postgres, fake FCM)", () => {
     const adminId = (await db.query(`SELECT id FROM leads.admin_users WHERE email = $1`, [ADMIN.email])).rows[0].id as string;
     const web = tok("admin-browser");
     ok(await as(adminToken)(http().post("/api/v1/notifications/devices")).send({ token: web, platform: "web", app: "web" }));
+    const phone = tok("admin-phone");
+    ok(await as(adminToken)(http().post("/api/v1/notifications/devices")).send({ token: phone, platform: "android", app: "admin" }));
+    await as(adminToken)(http().post("/api/v1/notifications/devices")).send({ token: phone, platform: "android", app: "employee" }).expect(400);
     sent.length = 0;
 
     const byAgent = ok(await as(a1Token)(http().post("/api/lead-collection/agent/leads")).send({ name: "Agent Added Shop" })).body.data;
@@ -191,7 +194,9 @@ describe("Push notifications (real Postgres, fake FCM)", () => {
     await settled();
     const created = await notificationsOf(adminId, "lead_created");
     expect(created.map((r: any) => r.data.entityId)).toEqual(expect.arrayContaining([String(byAgent._id), bySales.id]));
+    // Both on the dashboard and on the phone with the Admin app, which opens the lead by its id.
     expect(sent.filter((m) => m.token === web && m.data?.event === "lead_created")).toHaveLength(2);
+    expect(sent.filter((m) => m.token === phone).map((m) => m.data)).toEqual(expect.arrayContaining([expect.objectContaining({ entity: "lead", entityId: String(byAgent._id), notificationId: expect.any(String) })]));
 
     // Done: the agent completes their lead; a sales lead is converted (told once).
     ok(await as(a1Token)(http().put(`/api/lead-collection/agent/leads/${byAgent._id}`)).send({ name: "Agent Added Shop" }));
@@ -204,7 +209,7 @@ describe("Push notifications (real Postgres, fake FCM)", () => {
     const bell = ok(await as(adminToken)(http().get("/api/v1/notifications"))).body;
     expect(bell.unread).toBeGreaterThanOrEqual(4);
     expect(bell.data.map((n: any) => n.title)).toEqual(expect.arrayContaining(["New lead created", "Lead completed"]));
-    ok(await as(adminToken)(http().post("/api/v1/notifications/devices/remove")).send({ token: web }));
+    for (const token of [web, phone]) ok(await as(adminToken)(http().post("/api/v1/notifications/devices/remove")).send({ token }));
   });
 
   it("notifies only on a real change of assignee", async () => {
@@ -224,6 +229,46 @@ describe("Push notifications (real Postgres, fake FCM)", () => {
     expect(moved).toHaveLength(1);
     expect(moved[0]).toMatchObject({ title: "Lead reassigned to you", data: expect.objectContaining({ entityId: String(lead._id) }) });
     expect(await notificationsOf(a2Id, "lead_assigned")).toHaveLength(1);
+  });
+
+  it("tells the agent when their lead is approved, rejected or reopened, and a reopened lead can be worked on again", async () => {
+    const lead = ok(await as(a2Token)(http().post("/api/lead-collection/agent/leads")).send({ name: "Reopen Shop" })).body.data;
+    const agentUrl = `/api/lead-collection/agent/leads/${lead._id}`;
+    const adminUrl = `/api/lead-collection/admin/leads/${lead._id}`;
+    const finish = async (image: string) => {
+      ok(await as(a2Token)(http().put(agentUrl)).send({ name: "Reopen Shop" }));
+      return as(a2Token)(http().post(`${agentUrl}/complete`)).send({ location: { lat: 27.4, lng: 77.6 }, images: [image] });
+    };
+    ok(await finish("https://example.test/first.jpg"));
+    await as(a2Token)(http().put(agentUrl)).send({ name: "Reopen Shop" }).expect(403);
+
+    // Completed, not decided yet: sent back to the agent, with the first proof kept in the audit log.
+    const open = ok(await as(adminToken)(http().post(`${adminUrl}/reopen`)).send({ note: "Photo is not clear" })).body.data;
+    expect(open).toMatchObject({ status: "pending", completion: null });
+    await settled();
+    expect(await notificationsOf(a2Id, "lead_reopened")).toEqual([expect.objectContaining({ body: "Reopen Shop · Photo is not clear", data: { entity: "lead", entityId: String(lead._id) } })]);
+    const kept = (await db.query(`SELECT old_values FROM leads.audit_logs WHERE action = 'lead.reopened' AND entity_id = $1`, [String(lead._id)])).rows;
+    expect(kept).toHaveLength(1);
+    expect(kept[0].old_values.completion.images).toEqual(["https://example.test/first.jpg"]);
+
+    // An open lead that is reopened again is no news.
+    ok(await as(adminToken)(http().post(`${adminUrl}/reopen`)).send({}));
+    ok(await finish("https://example.test/second.jpg"));
+    ok(await as(adminToken)(http().post(`${adminUrl}/approve`)).send({}));
+    ok(await as(adminToken)(http().post(`${adminUrl}/approve`)).send({}));
+    ok(await as(adminToken)(http().post(`${adminUrl}/reject`)).send({ note: "Closed shop" }));
+    ok(await as(adminToken)(http().post(`${adminUrl}/reopen`)).send({}));
+    await settled();
+    expect(await notificationsOf(a2Id, "lead_approved")).toHaveLength(1);
+    expect((await notificationsOf(a2Id, "lead_rejected")).map((n: any) => n.body)).toEqual(["Reopen Shop · Closed shop"]);
+    expect(await notificationsOf(a2Id, "lead_reopened")).toHaveLength(2);
+    expect(sent.some((m) => m.token === T2 && m.data?.event === "lead_approved")).toBe(true);
+    ok(await finish("https://example.test/third.jpg"));
+
+    // The admin's edit form sends the whole lead back: the same status changes nothing.
+    const saved = ok(await as(adminToken)(http().put(adminUrl)).send({ name: "Reopen Shop", status: "pending" })).body.data;
+    expect(saved.completion).toBeTruthy();
+    expect(await notificationsOf(a2Id, "lead_reopened")).toHaveLength(2);
   });
 
   it("shows the agent their notification history and marks it read", async () => {

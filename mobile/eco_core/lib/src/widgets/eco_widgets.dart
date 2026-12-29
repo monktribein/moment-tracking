@@ -380,6 +380,7 @@ class StatusChip extends StatelessWidget {
       case 'reimbursed':
       case 'processed':
       case 'eligible':
+      case 'under_warranty':
       case 'checked_out':
       case 'present':
       case 'active':
@@ -389,6 +390,8 @@ class StatusChip extends StatelessWidget {
         return EcoColors.green;
       case 'pending':
       case 'under_review':
+      case 'bill_to_check':
+      case 'not_checked_yet':
       case 'in_progress':
       case 'checked_in':
       case 'report_submitted':
@@ -397,6 +400,7 @@ class StatusChip extends StatelessWidget {
       case 'rejected':
       case 'correction_required':
       case 'not_eligible':
+      case 'out_of_warranty':
       case 'reopened':
       case 'absent':
       case 'cancelled':

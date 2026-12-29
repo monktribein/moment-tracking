@@ -5,7 +5,7 @@ import { useAuth } from "../../auth";
 import { BrandMark } from "../../brand";
 import { eco, type EcoUser, type Row } from "../../eco/api";
 import { can, hasMod, viewerFromEco } from "../../eco/access";
-import { inDateTime, words } from "../../eco/format";
+import { inDateTime, inr, words } from "../../eco/format";
 import { PurchaseForm } from "../../eco/PurchaseForm";
 import { RequestDetail } from "../../eco/RequestDetail";
 import { KV, PagedList, StatusBadge, usePaged } from "../../eco/ui";
@@ -181,6 +181,7 @@ function PortalProducts() {
                 <div className="grow">
                   <div className="cell-title">{p.name}</div>
                   <div className="cell-sub">{p.model} · <span className="mono">{p.sku}</span></div>
+                  {p.price != null && <div>{inr(p.price)}</div>}
                   {cart[p.id] ? <div className="cell-sub text-green">{cart[p.id]} in cart</div> : null}
                 </div>
                 <button type="button" className={`add-btn${cart[p.id] ? " added" : ""}`} onClick={() => add(p.id)} aria-label={`Add ${p.name}`}>

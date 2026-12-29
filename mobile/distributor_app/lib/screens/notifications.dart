@@ -74,7 +74,10 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
 
   IconData _icon(Json n) {
     final e = '${n['event'] ?? ''}${n['title'] ?? ''}'.toLowerCase();
+    if (e.contains('complaint')) return Icons.build_rounded;
+    if (e.contains('invoice')) return Icons.receipt_long_rounded;
     if (e.contains('pay')) return Icons.payments_rounded;
+    if (e.contains('shipment_')) return Icons.cancel_rounded;
     if (e.contains('dispatch') || e.contains('ship') || e.contains('deliver')) return Icons.local_shipping_rounded;
     if (e.contains('approv')) return Icons.thumb_up_alt_rounded;
     if (e.contains('reject') || e.contains('cancel')) return Icons.cancel_rounded;
@@ -105,7 +108,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
               itemBuilder: (context, i) {
                 if (i == 0) {
                   if (_error != null) return StaleNote(_error!, onRetry: _load);
-                  return _items.isEmpty ? const Message('No notifications yet.\nOrder and payment updates will show here.', icon: Icons.notifications_none) : const SizedBox.shrink();
+                  return _items.isEmpty ? const Message('No notifications yet.\nOrder, payment and complaint updates will show here.', icon: Icons.notifications_none) : const SizedBox.shrink();
                 }
                 final n = _items[i - 1];
                 final fresh = n['isRead'] != true;

@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { CheckCircle2, FileCheck2, PackageCheck, Pencil, XCircle } from "lucide-react";
+import { CheckCircle2, FileCheck2, PackageCheck, Pencil, ReceiptText, XCircle } from "lucide-react";
+import { apiPage } from "../api";
 import { eco, type Row } from "./api";
 import { can, type Viewer } from "./access";
 import { inDate, inDateTime, inr, words } from "./format";
@@ -39,6 +40,22 @@ export function RequestDetail({ id, viewer, portal, before }: { id: string; view
     if (await run(() => eco.requestAction(id, "approve"), "Request approved")) refresh();
   };
 
+  const makeInvoice = async () => {
+    if (!(await confirm({ title: `Make the invoice of ${x.requestNo}?`, message: `Total ${inr(x.totalAmount)}. It cannot be changed afterwards, and the distributor can open it at once.`, confirmLabel: "Make invoice" }))) return;
+    if (await run(() => eco.makeInvoice(id), "Invoice made")) refresh();
+  };
+  const openInvoice = async () => {
+    // Opened within the click, or the browser blocks it; the address follows.
+    const tab = window.open("", "_blank");
+    const ok = await run(async () => {
+      const { path } = await eco.invoiceLink(id);
+      if (!tab) throw new Error("The browser blocked the new tab. Allow pop-ups for this page and try again.");
+      tab.opener = null;
+      tab.location.href = apiPage(path);
+    });
+    if (!ok) tab?.close();
+  };
+
   const timeline = [
     ...(h.data?.statusLog ?? []).map((l: Row) => ({ at: l.at, title: l.fromStatus ? `${words(l.fromStatus)} → ${words(l.toStatus)}` : words(l.toStatus), sub: [l.actorName, l.reason].filter(Boolean).join(" · "), status: l.toStatus })),
   ];
@@ -73,6 +90,13 @@ export function RequestDetail({ id, viewer, portal, before }: { id: string; view
           )}
           {viewer.role === "admin" && can(viewer, "purchases.approve") && ["submitted", "under_review", "correction_required"].includes(x.status) && <Button variant="danger" onClick={() => setDialog("reject")}>Reject request</Button>}
           {can(viewer, "purchases.process") && x.status === "approved" && <Button className="btn-accent" icon={<PackageCheck size={15} />} onClick={() => setDialog("process")}>Mark processed</Button>}
+          {/* false, not missing: an older server makes no invoices. */}
+          {can(viewer, "purchases.process") && ["approved", "processed"].includes(x.status) && x.hasInvoice === false && !x.externalInvoiceRef && (
+            <Button icon={<ReceiptText size={15} />} busy={busy} disabled={x.totalAmount == null} title={x.totalAmount == null ? "A product in this order has no price" : undefined} onClick={makeInvoice}>
+              Make invoice
+            </Button>
+          )}
+          {x.hasInvoice && <Button icon={<ReceiptText size={15} />} busy={busy} onClick={openInvoice}>Open invoice</Button>}
           {["draft", "submitted", "under_review", "correction_required"].includes(x.status) && isOwner && <Button variant="ghost" onClick={() => setDialog("cancel")}>Cancel request</Button>}
         </div>
       </div>
@@ -82,14 +106,15 @@ export function RequestDetail({ id, viewer, portal, before }: { id: string; view
           <div className="card-head"><h2>Items</h2></div>
           <div className="table-wrap">
             <table className="table table-cards">
-              <thead><tr><th>Product</th><th>Model</th><th>SKU</th><th className="num">Qty</th><th>Remarks</th></tr></thead>
+              <thead><tr><th>Product</th><th>Model</th><th>SKU</th><th className="num">Qty</th><th className="num">Price</th><th className="num">Amount</th><th>Remarks</th></tr></thead>
               <tbody>
                 {x.items.map((i: Row) => (
-                  <tr key={i.id}><td>{i.productSnapshot?.name}</td><td data-label="Model">{i.productSnapshot?.model}</td><td data-label="SKU" className="mono">{i.productSnapshot?.sku}</td><td data-label="Qty" className="num">{i.quantity}</td><td data-label="Remarks">{i.remarks || "—"}</td></tr>
+                  <tr key={i.id}><td>{i.productSnapshot?.name}</td><td data-label="Model">{i.productSnapshot?.model}</td><td data-label="SKU" className="mono">{i.productSnapshot?.sku}</td><td data-label="Qty" className="num">{i.quantity}</td><td data-label="Price" className="num">{inr(i.unitPrice)}</td><td data-label="Amount" className="num">{inr(i.lineAmount)}</td><td data-label="Remarks">{i.remarks || "—"}</td></tr>
                 ))}
               </tbody>
             </table>
           </div>
+          <p>Order total: <b>{x.totalAmount == null ? "not known, a product had no price" : inr(x.totalAmount)}</b></p>
           {x.remarks && <p className="muted">Remarks: {x.remarks}</p>}
           {x.externalInvoiceRef && <p>Invoice reference: <b className="mono">{x.externalInvoiceRef}</b></p>}
           {x.shipment && (
@@ -125,6 +150,9 @@ export function RequestDetail({ id, viewer, portal, before }: { id: string; view
           ) : (
             <>
               <KV items={[["Amount", <b>{inr(p.amount)}</b>], ["Method", methodName(p.method)], ["Payment date", inDate(p.paymentDate)], ["UTR", <span className="mono">{p.utrRaw}</span>], ["Normalized UTR", <span className="mono">{p.utrNormalized}</span>], ["Reviewed", p.reviewedAt ? inDateTime(p.reviewedAt) : "—"], ["Rejection reason", p.rejectionReason]]} />
+              {x.totalAmount != null && Number(p.amount) !== x.totalAmount && (
+                <p className="muted">The payment is {inr(Math.round(Math.abs(p.amount - x.totalAmount) * 100) / 100)} {p.amount < x.totalAmount ? "less" : "more"} than the order total of {inr(x.totalAmount)}.</p>
+              )}
               {p.proof && <SignedImageButton label="View payment proof" load={() => eco.proofUrl(p.id)} />}
               {x.paymentSubmissions > 1 && <p className="muted small">{x.paymentSubmissions} submissions in total; earlier ones are kept in the history.</p>}
             </>
@@ -179,7 +207,7 @@ export function RequestDetail({ id, viewer, portal, before }: { id: string; view
       {dialog === "rejectPayment" && <ReasonModal title="Reject payment" danger confirmLabel="Reject payment" message="The request goes back to the submitter for correction." onClose={() => setDialog(null)} onSubmit={async (reason) => (await eco.requestAction(id, "reject-payment", { reason }), refresh())} />}
       {dialog === "reject" && <ReasonModal title={`Reject ${x.requestNo}?`} danger confirmLabel="Reject request" message="This is final." onClose={() => setDialog(null)} onSubmit={async (reason) => (await eco.requestAction(id, "reject", { reason }), refresh())} />}
       {dialog === "cancel" && <ReasonModal title={`Cancel ${x.requestNo}?`} optional danger confirmLabel="Cancel request" onClose={() => setDialog(null)} onSubmit={async (reason) => (await eco.requestAction(id, "cancel", reason ? { reason } : {}), refresh())} />}
-      {dialog === "process" && <ProcessModal onClose={() => setDialog(null)} onSubmit={async (ref) => (await eco.requestAction(id, "process", ref ? { externalInvoiceRef: ref } : {}), refresh())} />}
+      {dialog === "process" && <ProcessModal invoice={x.externalInvoiceRef} onClose={() => setDialog(null)} onSubmit={async (ref) => (await eco.requestAction(id, "process", ref ? { externalInvoiceRef: ref } : {}), refresh())} />}
       {dialog === "correct" && (
         <Modal title={`Correct ${x.requestNo}`} onClose={() => setDialog(null)} wide>
           <PurchaseForm correction={x} onDone={() => (setDialog(null), refresh())} />
@@ -189,14 +217,20 @@ export function RequestDetail({ id, viewer, portal, before }: { id: string; view
   );
 }
 
-function ProcessModal({ onClose, onSubmit }: { onClose: () => void; onSubmit: (ref: string) => Promise<unknown> }) {
+function ProcessModal({ invoice, onClose, onSubmit }: { invoice: string | null; onClose: () => void; onSubmit: (ref: string) => Promise<unknown> }) {
   const [ref, setRef] = useState("");
   const { busy, run } = useAction();
   return (
     <Modal title="Mark as processed" onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" busy={busy} onClick={async () => (await run(() => onSubmit(ref.trim()), "Marked processed")) && onClose()}>Mark processed</Button></>}>
       <div className="form">
-        <p>The invoice is raised outside the system. Record its reference here.</p>
-        <Field label="External invoice reference">{(id) => <input id={id} maxLength={80} value={ref} onChange={(e) => setRef(e.target.value)} autoFocus />}</Field>
+        {invoice ? (
+          <p>The invoice of this order is <b className="mono">{invoice}</b>.</p>
+        ) : (
+          <>
+            <p>Was the invoice made outside this system? Record its number here. Leave it empty to make the invoice here with "Make invoice".</p>
+            <Field label="External invoice reference">{(id) => <input id={id} maxLength={80} value={ref} onChange={(e) => setRef(e.target.value)} autoFocus />}</Field>
+          </>
+        )}
       </div>
     </Modal>
   );

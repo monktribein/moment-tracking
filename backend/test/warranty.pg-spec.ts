@@ -144,7 +144,11 @@ describe("Warranty tracking (real Postgres)", () => {
     const approved = data(await post(admin, `/customer-products/${p.id}/warranty`, { status: "eligible" }));
     expect(approved).toMatchObject({ warrantyState: "active" });
     expect(await titles(customerUser)).toContain("Service is available for your product");
-    expect((await complain(p.id)).status).toBeLessThan(300);
+    const complaint = await complain(p.id);
+    expect(complaint.status).toBeLessThan(300);
+    // The engineer sees the warranty on the complaint.
+    const detail = await get(admin, `/complaints/${data(complaint).id}`);
+    expect(detail).toMatchObject({ warrantyState: "active", warrantyEndDate: approved.warrantyEndDate, warrantyDaysLeft: approved.warrantyDaysLeft });
   });
 
   it("tells the customer when the bill shows the warranty is over", async () => {
@@ -167,5 +171,97 @@ describe("Warranty tracking (real Postgres)", () => {
     expect(await reminders.run(day(22))).toBe(0);
     expect((await titles(customerUser)).slice(-3)).toEqual(["Warranty ends in 20 days", "Warranty ends in 14 days", "Your product is out of warranty"]);
     expect((await titles(dealerUser)).slice(-3)).toEqual(["Customer warranty ends in 20 days", "Customer warranty ends in 14 days", "Customer product out of warranty"]);
+  });
+
+  // ------------------------------------------------- the customer's own account
+  const patchMe = (body: object) => as(customer)(http().patch("/api/v1/customers/me")).send(body);
+  const staff = async (name: string, mobile: string, roleCode: string) => {
+    const out = data(await post(admin, "/employees", { name, mobile, roleCode, fixedSalary: 20000, joiningDate: "2025-01-01" }));
+    const session = data(await http().post("/api/v1/auth/login").send({ identifier: mobile, password: out.temporaryPassword }));
+    return { id: out.employee.id as string, token: session.token as string, user: session.user.id as string };
+  };
+  let engineer: Awaited<ReturnType<typeof staff>>;
+  let manager: Awaited<ReturnType<typeof staff>>;
+
+  it("the customer changes their name, email and address; the mobile number stays", async () => {
+    const me = data(await patchMe({ name: "Meena Devi", email: "Meena@Example.test", address: "7 New Road", city: "Agra", state: "Uttar Pradesh", pin: "282001" }));
+    expect(me).toMatchObject({ name: "Meena Devi", email: "Meena@Example.test", address: "7 New Road", city: "Agra", pin: "282001", mobile: CUSTOMER.mobile });
+    expect(await get(customer, "/auth/me")).toMatchObject({ name: "Meena Devi", email: "meena@example.test" });
+    expect(data(await patchMe({ email: "" }))).toMatchObject({ email: null, address: "7 New Road" }); // only what was sent
+    for (const wrong of [{ name: " " }, { name: null }, { pin: "12" }, { email: "nonsense" }, { mobile: "9900022234" }]) expect((await patchMe(wrong)).status).toBe(400);
+    await db.query("UPDATE leads.lead_users SET email = 'dealer@example.test' WHERE id = $1", [dealerUser]);
+    expect((await patchMe({ email: "Dealer@example.test" })).status).toBe(409);
+    expect((await as(dealer)(http().patch("/api/v1/customers/me")).send({ name: "x" })).status).toBe(403);
+  });
+
+  it("the customer cancels a complaint until the engineer is at work; everyone concerned hears it", async () => {
+    engineer = await staff("Test Engineer", "9900055501", "field_support");
+    manager = await staff("Test Manager", "9900055502", "support_manager");
+    const { id: productId } = await register("W-CANCEL", day(-3));
+    const c = data(await complain(productId));
+    expect((await titles(dealerUser)).filter((t: string) => t === `New complaint from your customer: ${c.complaintNo}`)).toHaveLength(1);
+    expect((await post(manager.token, `/complaints/${c.id}/cancel`, {})).status).toBe(403);
+    data(await post(manager.token, `/complaints/${c.id}/assign`, { engineerId: engineer.id, scheduledDate: day(0) }));
+    const cancelled = data(await post(customer, `/complaints/${c.id}/cancel`, { reason: "It works again" }));
+    expect(cancelled).toMatchObject({ status: "cancelled", closedAt: null });
+    expect(cancelled.timeline.at(-1)).toMatchObject({ from: "assigned", to: "cancelled", reason: "It works again" });
+    for (const user of [engineer.user, manager.user, dealerUser]) expect(await titles(user)).toContain(`Complaint cancelled: ${c.complaintNo}`);
+    expect((await db.query("SELECT status FROM leads.service_visits WHERE complaint_id = $1", [c.id])).rows).toEqual([{ status: "cancelled" }]);
+    // Final: nothing more can be done with it, and it is not counted as open.
+    expect((await post(customer, `/complaints/${c.id}/cancel`, {})).status).toBe(409);
+    expect((await post(customer, `/complaints/${c.id}/reopen`, { reason: "again" })).status).toBe(409);
+    expect((await post(engineer.token, `/complaints/${c.id}/check-in`, { lat: 26.9, lng: 75.8 })).status).toBe(409);
+    expect((await get(customer, "/complaints?status=cancelled")).map((x: any) => x.id)).toEqual([c.id]);
+
+    const busy = data(await complain(productId));
+    data(await post(manager.token, `/complaints/${busy.id}/assign`, { engineerId: engineer.id, scheduledDate: day(0) }));
+    data(await post(engineer.token, `/complaints/${busy.id}/check-in`, { lat: 26.9, lng: 75.8 }));
+    expect((await post(customer, `/complaints/${busy.id}/cancel`, {})).status).toBe(409);
+  });
+
+  it("deleting the account needs the password, removes who the customer was, and frees the number and serials", async () => {
+    const { PrivateStorageService } = await import("../src/modules/uploads/application/private-storage.service");
+    const bills = (await db.query("SELECT proof_key FROM leads.customer_products WHERE proof_key IS NOT NULL")).rows.map((r: any) => path.join(process.env.STORAGE_LOCAL_DIR!, r.proof_key));
+    expect(bills.length).toBeGreaterThan(1);
+    expect(bills.every((f: string) => fs.existsSync(f))).toBe(true);
+    expect(app.get(PrivateStorageService).driver).toBe("local");
+    const complaints = (await db.query("SELECT count(*)::int AS n FROM leads.complaints")).rows[0].n;
+
+    expect((await post(customer, "/customers/me/delete", { password: "wrong" })).status).toBe(400);
+    expect((await post(customer, "/customers/me/delete", {})).status).toBe(400);
+    expect((await post(dealer, "/customers/me/delete", { password: "x" })).status).toBe(403);
+    expect(data(await post(customer, "/customers/me/delete", { password: CUSTOMER.password }))).toEqual({ deleted: true });
+
+    expect((await as(customer)(http().get("/api/v1/customers/me"))).status).toBe(401);
+    expect((await http().post("/api/v1/auth/login").send({ identifier: CUSTOMER.mobile, password: CUSTOMER.password })).status).toBe(401);
+    expect(bills.some((f: string) => fs.existsSync(f))).toBe(false);
+    // The number and the names are nowhere any more, except in the audit trail, which cannot be changed.
+    for (const [table, columns] of [["customers", "name || mobile || coalesce(address, '')"], ["lead_users", "name || phone || coalesce(email, '')"], ["complaints", "contact || service_address"], ["whatsapp_logs", "recipient"], ["mobile_otps", "mobile"]])
+      expect([table, (await db.query(`SELECT 1 FROM leads.${table} WHERE ${columns} ~ '9900022233|Meena|New Road|Test Road'`)).rowCount]).toEqual([table, 0]);
+    expect(await titles(customerUser)).toEqual([]);
+    // The service history stays, and nothing is left open.
+    const rows = (await db.query("SELECT status FROM leads.complaints")).rows.map((r: any) => r.status);
+    expect(rows).toHaveLength(complaints);
+    expect(rows.every((s: string) => ["closed", "cancelled"].includes(s))).toBe(true);
+    expect(await get(admin, "/customers")).toEqual([]);
+    expect((await get(manager.token, "/complaints"))[0]).toMatchObject({ customerName: "Deleted customer" });
+
+    // The same person comes back: same number, same product.
+    data(await post(admin, "/customers", CUSTOMER));
+    customer = data(await http().post("/api/v1/auth/login").send({ identifier: CUSTOMER.mobile, password: CUSTOMER.password })).token;
+    expect((await register("W-CANCEL", day(-3))).serialNo).toBe("W-CANCEL");
+    expect(await get(customer, "/complaints")).toEqual([]);
+  });
+
+  it("the web page deletes with mobile number and password, customers only", async () => {
+    const remove = (mobile: string, password: string) => http().post("/api/v1/customers/delete-account").send({ mobile, password });
+    expect((await remove(CUSTOMER.mobile, "nope")).status).toBe(400);
+    expect((await remove("9900099999", "nope")).status).toBe(400);
+    // A dealer's own right password deletes nothing here.
+    const { hashPassword } = await import("../src/common/auth/password");
+    await db.query("UPDATE leads.lead_users SET password_hash = $2 WHERE id = $1", [dealerUser, await hashPassword("Dealer-Pass-1")]);
+    expect((await remove("9900044455", "Dealer-Pass-1")).status).toBe(400);
+    expect(data(await remove(CUSTOMER.mobile, CUSTOMER.password))).toEqual({ deleted: true });
+    expect((await remove(CUSTOMER.mobile, CUSTOMER.password)).status).toBe(400);
   });
 });

@@ -230,6 +230,14 @@ void main() {
     expect(forms, greaterThan(30));
   });
 
+  test('a completed lead can be reopened before it is approved or rejected', () {
+    final reopen = leadsResource().actions.firstWhere((a) => a.label == 'Reopen');
+    expect(reopen.when!({'status': 'pending'}), isFalse);
+    expect(reopen.when!({'status': 'pending', 'completion': const {'byName': 'Ravi'}}), isTrue);
+    expect(reopen.when!({'status': 'pending', 'completion': null, '_extra': const {'completion': {'byName': 'Ravi'}}}), isTrue);
+    expect(reopen.when!({'status': 'rejected'}), isTrue);
+  });
+
   testWidgets('approving a lead from the inbox calls the right endpoint', (tester) async {
     final (server, _) = await start(tester);
     await tester.tap(find.descendant(of: find.byType(NavigationBar), matching: find.text('Approvals')));

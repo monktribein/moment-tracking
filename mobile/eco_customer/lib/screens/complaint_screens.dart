@@ -334,7 +334,7 @@ const _requestTabs = [
   (label: 'All', statuses: <String>{}, empty: 'No requests yet'),
   (label: 'Open', statuses: {'open', 'assigned', 'reopened'}, empty: 'No open request'),
   (label: 'In Progress', statuses: {'in_progress', 'pending', 'resolved'}, empty: 'No request in progress'),
-  (label: 'Closed', statuses: {'closed'}, empty: 'No closed request'),
+  (label: 'Closed', statuses: {'closed', 'cancelled'}, empty: 'No closed request'),
 ];
 
 /// My requests with status tabs (design: All / Open / In Progress / Closed).
@@ -388,13 +388,13 @@ class _RequestCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final closed = c['status'] == 'closed';
+    final closed = c['status'] == 'closed', cancelled = c['status'] == 'cancelled';
     return EcoCard(
       onTap: () => context.push('/complaints/${c['id']}'),
       child: CardRow(
         leading: CircleAvatar(
-          backgroundColor: closed ? const Color(0xFFE8F5EC) : const Color(0xFFFFF1E6),
-          child: Icon(closed ? Icons.check : Icons.build, color: closed ? EcoColors.green : EcoColors.orange),
+          backgroundColor: closed ? const Color(0xFFE8F5EC) : (cancelled ? const Color(0xFFF1F3F6) : const Color(0xFFFFF1E6)),
+          child: Icon(closed ? Icons.check : (cancelled ? Icons.close : Icons.build), color: closed ? EcoColors.green : (cancelled ? EcoColors.muted : EcoColors.orange)),
         ),
         lines: [
           Text('${c['complaintNo']}', style: const TextStyle(fontWeight: FontWeight.w800)),
@@ -453,6 +453,7 @@ class ComplaintDetailScreen extends ConsumerWidget {
         builder: (context, c, reload) {
           final status = '${c['status']}';
           final timeline = (c['timeline'] as List? ?? []).cast<Map>();
+          final cancelled = status == 'cancelled';
           return ListView(padding: const EdgeInsets.all(14), children: [
             EcoCard(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -461,10 +462,18 @@ class ComplaintDetailScreen extends ConsumerWidget {
                 Text(issueCategories[c['category']] ?? words(c['category']), style: const TextStyle(fontWeight: FontWeight.w700)),
                 Text('${words(c['productCategory'])} ${c['model']} · S/N ${c['serialNo']}', style: const TextStyle(color: EcoColors.muted)),
                 Text('Raised ${inDateTime(c['createdAt'])}', style: const TextStyle(color: EcoColors.muted, fontSize: 12)),
-                const SizedBox(height: 16),
-                RequestTracker(complaint: c),
+                if (!cancelled) ...[const SizedBox(height: 16), RequestTracker(complaint: c)],
               ]),
             ),
+            if (cancelled)
+              const EcoCard(
+                color: Color(0xFFF1F3F6),
+                child: Row(children: [
+                  Icon(Icons.cancel_outlined, color: EcoColors.muted),
+                  SizedBox(width: 10),
+                  Expanded(child: Text('This request was cancelled. If you need service again, raise a new request.', style: TextStyle(fontWeight: FontWeight.w600))),
+                ]),
+              ),
             if (status == 'resolved')
               EcoCard(
                 color: const Color(0xFFFFF7ED),
@@ -507,8 +516,8 @@ class ComplaintDetailScreen extends ConsumerWidget {
                 ]),
               ),
             if (status == 'resolved' || status == 'closed') _ReviewCard(complaintId: id, complaint: c, onSaved: reload),
-            if (c['engineerName'] != null && status != 'closed') _EngineerVisitCard(c, timeline),
-            if (c['engineerName'] == null && status != 'closed' && status != 'resolved')
+            if (c['engineerName'] != null && status != 'closed' && !cancelled) _EngineerVisitCard(c, timeline),
+            if (c['engineerName'] == null && status != 'closed' && status != 'resolved' && !cancelled)
               const EcoCard(
                 child: Row(children: [
                   CircleAvatar(backgroundColor: Color(0xFFFFF4DC), child: Icon(Icons.hourglass_top, color: EcoColors.amber)),
@@ -526,7 +535,7 @@ class ComplaintDetailScreen extends ConsumerWidget {
                     done: true,
                     warn: t['to'] == 'reopened',
                   ),
-                if (status != 'closed') (title: 'Closed with your rating and OTP', subtitle: 'Waiting', done: false, warn: false),
+                if (status != 'closed' && !cancelled) (title: 'Closed with your rating and OTP', subtitle: 'Waiting', done: false, warn: false),
               ]),
             ),
             const SectionTitle('Issue'),
@@ -537,13 +546,29 @@ class ComplaintDetailScreen extends ConsumerWidget {
                 child: OutlinedButton.icon(
                   style: OutlinedButton.styleFrom(foregroundColor: EcoColors.red, side: const BorderSide(color: EcoColors.red)),
                   onPressed: () async {
-                    final reason = await _askReason(context);
+                    final reason = await _askReason(context, title: 'Reopen request', label: 'What is wrong?', confirm: 'Reopen');
                     if (reason == null || !context.mounted) return;
                     final ok = await runSubmit(context, () => api.post('/v1/complaints/$id/reopen', body: {'reason': reason}), success: 'Request reopened');
                     if (ok) await reload();
                   },
                   icon: const Icon(Icons.replay),
                   label: const Text('Problem is back — reopen'),
+                ),
+              ),
+            // Until the field agent is at work.
+            if (const {'open', 'assigned', 'pending', 'reopened'}.contains(status))
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(foregroundColor: EcoColors.red, side: const BorderSide(color: EcoColors.red)),
+                  onPressed: () async {
+                    final reason = await _askReason(context, title: 'Cancel this request?', label: 'Why? (optional)', confirm: 'Cancel request', required: false);
+                    if (reason == null || !context.mounted) return;
+                    final ok = await runSubmit(context, () => api.post('/v1/complaints/$id/cancel', body: {if (reason.isNotEmpty) 'reason': reason}), success: 'Request cancelled');
+                    if (ok) await reload();
+                  },
+                  icon: const Icon(Icons.close),
+                  label: const Text('Cancel request'),
                 ),
               ),
             ],
@@ -553,31 +578,32 @@ class ComplaintDetailScreen extends ConsumerWidget {
     );
   }
 
-  Future<String?> _askReason(BuildContext context) {
+  /// What the customer wrote ('' when it is not [required]), or null when they went back.
+  Future<String?> _askReason(BuildContext context, {required String title, required String label, required String confirm, bool required = true}) {
     final text = TextEditingController();
     return showDialog<String>(
       context: context,
       builder:
           (c) => AlertDialog(
-            title: const Text('Reopen request'),
+            title: Text(title),
             content: TextField(
               controller: text,
               maxLines: 3,
               maxLength: 500,
-              decoration: const InputDecoration(labelText: 'What is wrong?'),
+              decoration: InputDecoration(labelText: label),
             ),
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(c),
-                child: const Text('Cancel'),
+                child: const Text('Back'),
               ),
               FilledButton(
                 onPressed: () {
-                  if (text.text.trim().isNotEmpty) {
+                  if (!required || text.text.trim().isNotEmpty) {
                     Navigator.pop(c, text.text.trim());
                   }
                 },
-                child: const Text('Reopen'),
+                child: Text(confirm),
               ),
             ],
           ),

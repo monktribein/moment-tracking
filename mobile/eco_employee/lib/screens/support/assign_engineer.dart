@@ -79,7 +79,7 @@ class _AssignSheetState extends ConsumerState<_AssignSheet> {
     setState(() => _dayJobs = null);
     try {
       final p = await ref.read(apiClientProvider).page('/v1/complaints', query: {'engineerId': id, 'scheduledDate': _day, 'limit': 50});
-      final n = p.items.where((c) => (c as Map)['status'] != 'closed').length;
+      final n = p.items.where((c) => !const {'closed', 'cancelled'}.contains((c as Map)['status'])).length;
       if (mounted && _engineerId == id) setState(() => _dayJobs = n);
     } catch (_) {}
   }

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import 'screens/account_screens.dart';
 import 'screens/complaint_screens.dart';
 import 'screens/home_screen.dart';
 import 'screens/product_screens.dart';
@@ -63,6 +64,8 @@ final routerProvider = Provider<GoRouter>((ref) {
           '/profile': (_) => const ProfileScreen(),
         },
       ),
+      GoRoute(path: '/profile/edit', builder: (_, __) => const EditProfileScreen()),
+      GoRoute(path: '/profile/delete', builder: (_, __) => const DeleteAccountScreen()),
       GoRoute(path: '/products/new', builder: (_, __) => const RegisterProductScreen()),
       GoRoute(path: '/scan', builder: (_, __) => const ScanSerialScreen()),
       GoRoute(path: '/complaints/new', builder: (_, s) => RaiseComplaintScreen(productId: s.uri.queryParameters['product'])),

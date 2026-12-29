@@ -193,7 +193,37 @@ http.Client demoClient() {
       if (path == '/v1/attendance') {
         return json(paged([for (var i = 0; i < 8; i++) {'id': 'at$i', 'agentName': _people[i], 'date': '2026-12-21', 'checkInTime': '2026-12-21T04:0$i:00.000Z', 'checkOutTime': i < 3 ? null : '2026-12-21T12:3$i:00.000Z', 'status': i < 3 ? 'checked_in' : 'present', 'formattedWorkingHours': i < 3 ? 'On duty' : '8h ${20 + i}m'}]));
       }
-      if (path == '/v1/customer-products') return json(paged(_rows(['active'], extra: {'warrantyStatus': 'pending', 'category': 'inverter', 'purchaseDate': '2026-10-12'})));
+      if (path == '/v1/customer-products') {
+        const kinds = [
+          {'warrantyStatus': 'pending', 'warrantyState': 'pending', 'warrantyReason': 'bill_review'},
+          {'warrantyStatus': 'eligible', 'warrantyState': 'active', 'warrantyDaysLeft': 653, 'warrantyEndDate': '2028-10-12'},
+          {'warrantyStatus': 'pending', 'warrantyState': 'pending'},
+          {'warrantyStatus': 'eligible', 'warrantyState': 'active', 'warrantyDaysLeft': 12, 'warrantyEndDate': '2027-01-09'},
+          {'warrantyStatus': 'eligible', 'warrantyState': 'expired', 'warrantyDaysLeft': 0, 'warrantyEndDate': '2026-10-03'},
+          {'warrantyStatus': 'not_eligible', 'warrantyState': 'not_covered', 'warrantyReason': 'claim_window_closed'},
+        ];
+        final q = req.url.queryParameters;
+        return json(paged([
+          for (var i = 0; i < kinds.length; i++)
+            if ((q['warrantyState'] ?? kinds[i]['warrantyState']) == kinds[i]['warrantyState'] && (q['warrantyReason'] ?? kinds[i]['warrantyReason']) == kinds[i]['warrantyReason'])
+              _row(i, ['active'], extra: {'category': i.isEven ? 'inverter' : 'battery', 'purchaseDate': '2026-10-12', ...kinds[i]}),
+        ]));
+      }
+      if (path == '/v1/notifications') {
+        const notes = [
+          ('lead_created', 'New lead', 'Radhe Power House · by Ravi Kumar', 'lead'),
+          ('warranty_bill_submitted', 'Warranty bill to check', 'A customer sent a bill for an inverter.', 'customer_product'),
+          ('admin_alert', 'New complaint: C-0121', 'Battery not charging', 'complaint'),
+          ('lead_completed', 'Lead completed', 'Gupta Electricals · by Ravi Kumar', 'lead'),
+        ];
+        return json({
+          ...paged([
+            for (var i = 0; i < notes.length; i++)
+              {'id': 'n$i', 'event': notes[i].$1, 'title': notes[i].$2, 'body': notes[i].$3, 'data': {'entity': notes[i].$4, 'entityId': 'd1'}, 'isRead': i > 1, 'createdAt': '2026-12-2${2 - i ~/ 2}T0${8 - i}:15:00.000Z'},
+          ]),
+          'unread': 2,
+        });
+      }
       if (path == '/v1/roles') return json({'data': {'roles': roles, 'catalogue': _permissions}});
       if (path == '/v1/roles/hierarchy') {
         return json({'data': {'roles': roles, 'catalogue': _permissions, 'employees': [

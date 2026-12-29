@@ -1,8 +1,8 @@
 import { Type } from "class-transformer";
-import { ArrayMaxSize, ArrayMinSize, IsArray, IsIn, IsInt, IsNotEmpty, IsOptional, IsString, Max, MaxLength, Min, ValidateNested } from "class-validator";
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsIn, IsInt, IsNotEmpty, IsNumber, IsOptional, IsString, Matches, Max, MaxLength, Min, ValidateNested } from "class-validator";
 import { IsEntityId } from "../../../common/decorators/is-entity-id.decorator";
 import { PageQueryDto } from "../../../common/eco/pagination";
-import { IsDay, Trim } from "../../../common/eco/params";
+import { IdParam, IsDay, Trim } from "../../../common/eco/params";
 import { PURCHASE_STATUSES } from "../domain/purchase-state";
 
 export class ItemDto {
@@ -36,6 +36,23 @@ export class OptionalReasonDto {
 
 export class ProcessDto {
   @Trim() @IsOptional() @IsString() @IsNotEmpty() @MaxLength(80) externalInvoiceRef?: string;
+}
+
+export class InvoiceSettingsDto {
+  @Trim() @IsString() @IsNotEmpty() @MaxLength(160) legalName!: string;
+  @Trim() @IsString() @IsNotEmpty() @MaxLength(400) address!: string;
+  @Trim() @IsOptional() @IsString() @MaxLength(15) gstin?: string;
+  @Trim() @IsOptional() @IsString() @MaxLength(40) phone?: string;
+  /** GST inside the product prices. null or left out: no tax is shown. */
+  @IsOptional() @IsNumber({ maxDecimalPlaces: 2, allowNaN: false, allowInfinity: false }) @Min(0) @Max(50) gstPercent?: number | null;
+  @Trim() @IsOptional() @Matches(/^(\d{4,8})?$/, { message: "An HSN code has 4 to 8 digits" }) hsnInverter?: string;
+  @Trim() @IsOptional() @Matches(/^(\d{4,8})?$/, { message: "An HSN code has 4 to 8 digits" }) hsnBattery?: string;
+  @Trim() @IsOptional() @IsString() @MaxLength(500) note?: string;
+}
+
+export class InvoiceLinkDto extends IdParam {
+  @Type(() => Number) @IsInt() @Min(1) exp!: number;
+  @IsString() @MaxLength(100) sig!: string;
 }
 
 export class PurchaseQueryDto extends PageQueryDto {

@@ -12,7 +12,7 @@ import { LogisticsService } from "../../logistics/application/logistics.service"
 import { createShipmentForRequest } from "../../logistics/application/shipment-ledger";
 import { isEditable, itemsProblem, nextStatus, type PurchaseAction } from "../domain/purchase-state";
 import type { CreatePurchaseDto, ItemDto, PurchaseQueryDto, UpdateDraftDto } from "../presentation/purchases.dto";
-import { activePayments, assertCanEdit, assertCanSee, latestShipments, loadDetail, lockRequest, logStatus, notifyParties, type RequestRow } from "./purchase-ledger";
+import { activePayments, assertCanEdit, assertCanSee, latestShipments, loadDetail, lockRequest, logStatus, notifyParties, TOTAL_AMOUNT_SQL, type RequestRow } from "./purchase-ledger";
 
 const PAST: Record<PurchaseAction, string> = { submit: "submitted", verify_payment: "verified", reject_payment: "rejected", resubmit: "resubmitted", approve: "approved", reject: "rejected", cancel: "cancelled", process: "processed" };
 
@@ -41,7 +41,7 @@ export class PurchasesService {
     }
     where.search(["r.request_no", "d.firm_name"], query.search);
     const page = await paginate<{ id: string }>(this.sql, {
-      select: `r.id, r.request_no, r.distributor_id, d.firm_name AS distributor_name, r.source, r.creator_user_id, u.name AS creator_name, r.status, r.payment_status, r.version, r.external_invoice_ref,
+      select: `r.id, r.request_no, r.distributor_id, d.firm_name AS distributor_name, r.source, r.creator_user_id, u.name AS creator_name, r.status, r.payment_status, r.version, r.external_invoice_ref, r.invoice IS NOT NULL AS has_invoice, ${TOTAL_AMOUNT_SQL} AS total_amount,
         r.submitted_at, r.approved_at, r.processed_at, r.created_at, r.updated_at,
         (SELECT count(*)::int FROM leads.purchase_request_items i WHERE i.request_id = r.id) AS item_count,
         (SELECT coalesce(sum(i.quantity), 0)::int FROM leads.purchase_request_items i WHERE i.request_id = r.id) AS total_quantity`,
@@ -78,17 +78,18 @@ export class PurchasesService {
   }
 
   // ------------------------------------------------------------------ writes
-  /** Resolves product ids to active products and freezes name/model/sku in the line. */
-  private async buildItems(db: Db, companyId: string, items: ItemDto[]) {
+  /** Resolves product ids to active products and freezes name/model/sku and the price in the line. [agreed]: prices that stay as they were, by product id. */
+  private async buildItems(db: Db, companyId: string, items: ItemDto[], agreed: Map<string, number> = new Map()) {
     const problem = itemsProblem(items);
     if (problem) throw new BadRequestException(problem);
-    const products = await db.all<any>(`SELECT id, product_code, category, name, model, sku, is_active FROM leads.products WHERE company_id = $1 AND id = ANY($2::text[])`, [companyId, items.map((i) => i.productId)]);
+    const products = await db.all<any>(`SELECT id, product_code, category, name, model, sku, price, is_active FROM leads.products WHERE company_id = $1 AND id = ANY($2::text[])`, [companyId, items.map((i) => i.productId)]);
     const byId = new Map(products.map((p) => [p.id, p]));
     return items.map((item) => {
       const p = byId.get(item.productId);
       if (!p) throw new BadRequestException("A product in the list does not exist");
       if (!p.isActive) throw new BadRequestException(`${p.name} (${p.sku}) is not active and cannot be ordered`);
-      return { productId: p.id, quantity: item.quantity, remarks: item.remarks ?? null, snapshot: { name: p.name, model: p.model, sku: p.sku, category: p.category, productCode: p.productCode } };
+      const price: number | null = agreed.get(p.id) ?? p.price;
+      return { productId: p.id, quantity: item.quantity, remarks: item.remarks ?? null, snapshot: { name: p.name, model: p.model, sku: p.sku, category: p.category, productCode: p.productCode, ...(price === null ? {} : { price }) } };
     });
   }
 
@@ -166,7 +167,11 @@ export class PurchasesService {
       assertCanEdit(actor, r);
       if (!isEditable(r.status)) throw new ConflictException(`A ${r.status.replace(/_/g, " ")} request cannot be edited`);
       const before = await loadDetail(db, actor.companyId, id);
-      if (dto.items) await this.writeItems(db, actor.companyId, id, await this.buildItems(db, actor.companyId, dto.items));
+      if (dto.items) {
+        // An order sent back was already sent (and paid) at its prices; a draft takes today's.
+        const agreed = new Map<string, number>(r.status === "draft" ? [] : before.items.flatMap((i: { productId: string; unitPrice: number | null }): [string, number][] => (i.unitPrice === null ? [] : [[i.productId, i.unitPrice]])));
+        await this.writeItems(db, actor.companyId, id, await this.buildItems(db, actor.companyId, dto.items, agreed));
+      }
       if (dto.remarks !== undefined) await db.exec(`UPDATE leads.purchase_requests SET remarks = $2 WHERE id = $1`, [id, dto.remarks]);
       const after = await loadDetail(db, actor.companyId, id);
       await this.audit.log(actor, "purchase.draft_updated", "purchase_request", id, { items: before.items, remarks: before.remarks }, { items: after.items, remarks: after.remarks }, null, db);
@@ -302,9 +307,11 @@ export class PurchasesService {
     return out.detail;
   }
 
-  /** The invoice is raised outside the system; this records that the approved request is done. */
+  /** The approved request is done. [invoiceRef] is the number of an invoice raised outside the system; one made here keeps its own. */
   async process(actor: Principal, id: string, invoiceRef?: string) {
-    const out = await this.transition(actor, id, "process", invoiceRef ? `Invoice ${invoiceRef}` : null, () => undefined, async (db) => {
+    const out = await this.transition(actor, id, "process", invoiceRef ? `Invoice ${invoiceRef}` : null, (_db, r) => {
+      if (r.invoice && invoiceRef && invoiceRef !== r.invoice.number) throw new ConflictException(`This order already has invoice ${r.invoice.number}`);
+    }, async (db) => {
       await db.exec(`UPDATE leads.purchase_requests SET processed_by = $2, processed_at = now(), external_invoice_ref = coalesce($3, external_invoice_ref) WHERE id = $1`, [id, actor.id, invoiceRef ?? null]);
     });
     await notifyParties(this.whatsapp, out.r, "request_processed", invoiceRef);

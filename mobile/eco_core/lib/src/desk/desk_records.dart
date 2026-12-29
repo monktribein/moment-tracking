@@ -67,12 +67,15 @@ class DeskAction {
 }
 
 class DeskFilter {
-  const DeskFilter(this.key, this.options, {this.initial, this.all = 'All'});
+  const DeskFilter(this.key, this.options, {this.initial, this.all = 'All', this.query});
 
   final String key;
   final List<DeskChoice> options;
   final String? initial;
   final String all;
+
+  /// What the server is asked for a choice, when that is not simply [key] = the choice.
+  final Json Function(String choice)? query;
 }
 
 /// One line of a record: hidden when it has no value.
@@ -223,7 +226,7 @@ class _DeskListScreenState extends ConsumerState<DeskListScreen> {
 
   Map<String, dynamic> get _query => {
         ...k.query,
-        ..._filters,
+        for (final e in _filters.entries) ...k.filters.where((f) => f.key == e.key).firstOrNull?.query?.call(e.value) ?? {e.key: e.value},
         if (_range != null) ...{'from': apiDay(_range!.start), 'to': apiDay(_range!.end)},
         if (k.paged && k.searchHint != null) 'search': _search,
       };

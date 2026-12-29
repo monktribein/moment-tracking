@@ -51,6 +51,8 @@ void main() {
     expect(find.text('Call before reaching. Shop is next to the bus stand.'), findsOneWidget);
     expect(find.text('Directions'), findsOneWidget);
     expect(find.text('Call customer'), findsOneWidget);
+    // Its warranty has ended, although it was approved once.
+    expect(find.textContaining('Out of warranty · Ended on'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

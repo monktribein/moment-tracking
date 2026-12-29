@@ -31,7 +31,7 @@ export function PortalComplaints() {
       <Tabs
         value={status}
         onChange={(s) => (setStatus(s), list.setPage(1))}
-        items={[{ value: "", label: "All" }, { value: "open", label: "Open" }, { value: "in_progress", label: "In progress" }, { value: "resolved", label: "To close" }, { value: "closed", label: "Closed" }]}
+        items={[{ value: "", label: "All" }, { value: "open", label: "Open" }, { value: "in_progress", label: "In progress" }, { value: "resolved", label: "To close" }, { value: "closed", label: "Closed" }, { value: "cancelled", label: "Cancelled" }]}
       />
       <div style={{ margin: "10px 0" }}>
         <SearchBox placeholder="Complaint no., customer, model or serial" value={term} onSearch={(t) => (setTerm(t), list.setPage(1))} />

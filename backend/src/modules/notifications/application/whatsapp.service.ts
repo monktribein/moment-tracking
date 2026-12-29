@@ -186,6 +186,20 @@ export class WhatsAppService {
     }
   }
 
+  /** The company's support managers, who assign engineers. Never throws. */
+  async notifySupportManagers(companyId: string, input: Omit<NotifyInput, "companyId" | "userId" | "mobile" | "otp" | "params" | "wait"> & { except?: string }): Promise<void> {
+    try {
+      const managers = await this.sql.all<{ id: string }>(
+        `SELECT u.id FROM leads.lead_users u JOIN leads.roles r ON r.id = u.role_id WHERE u.company_id = $1 AND u.is_active AND r.code = 'support_manager'`,
+        [companyId],
+      );
+      const { except, ...message } = input;
+      await this.notifyUsers(managers.map((m) => m.id).filter((id) => id !== except), { ...message, companyId });
+    } catch (error) {
+      this.logger.warn(`notifySupportManagers failed: ${(error as Error).message}`);
+    }
+  }
+
   /** Retries failed messages (at most 3 times each, spaced out, within a day). One-time codes are never retried. */
   @Cron(CronExpression.EVERY_MINUTE)
   async retryFailed(): Promise<number> {

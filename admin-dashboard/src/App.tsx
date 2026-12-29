@@ -45,6 +45,7 @@ const Portal = lazyPage<typeof import("./pages/portal/Portal"), { user: EcoUser 
 const passwordReset = () => import("./pages/PasswordReset");
 const ForgotPassword = lazyPage(passwordReset, "ForgotPassword");
 const ResetPassword = lazyPage(passwordReset, "ResetPassword");
+const DeleteAccount = lazyPage(() => import("./pages/DeleteAccount"), "default");
 const RateService = lazyPage(() => import("./pages/RateService"), "default");
 const ReviewVisit = lazyPage(() => import("./pages/ReviewVisit"), "default");
 
@@ -133,10 +134,12 @@ export default function App() {
   }, [state]);
 
   // The links customers get on WhatsApp: the same page whether or not someone is signed in here.
-  if (/^\/(rate|lead-review)\/[^/]+\/?$/.test(pathname))
+  // And the page where a customer deletes their account (Google Play asks for its address).
+  if (/^\/((rate|lead-review)\/[^/]+|delete-account)\/?$/.test(pathname))
     return (
       <Suspense fallback={<OpeningPage />}>
         <Routes>
+          <Route path="/delete-account" element={<DeleteAccount />} />
           <Route path="/rate/:token" element={<RateService />} />
           <Route path="/lead-review/:token" element={<ReviewVisit />} />
         </Routes>

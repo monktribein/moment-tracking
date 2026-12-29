@@ -20,6 +20,7 @@ import {
   PhoneCall,
   PieChart,
   Receipt,
+  ReceiptText,
   ScrollText,
   Store,
   Target,
@@ -42,6 +43,7 @@ const Employees = page(() => import("../pages/admin/Employees"), "default");
 const Products = page(() => import("../pages/admin/Products"), "default");
 const Distributors = page(() => import("../pages/admin/Distributors"), "default");
 const DistributorDetail = page(() => import("../pages/admin/DistributorDetail"), "default");
+const InvoiceDetails = page(() => import("../pages/admin/InvoiceDetails"), "default");
 const PaymentQueue = page(() => import("../pages/admin/PaymentQueue"), "default");
 const OrdersSummary = page(() => import("../pages/admin/OrdersSummary"), "default");
 const AuditLogs = page(() => import("../pages/admin/AuditLogs"), "default");
@@ -143,6 +145,7 @@ export const ECO_ROUTES: EcoRoute[] = [
   { path: "/purchase-requests/:id", element: <PurchaseRequestDetail />, modules: ["orders"], perms: ["purchases.view"] },
   { path: "/payments", element: <PaymentQueue />, modules: ["orders"], perms: ["payments.verify"], nav: { label: "Payment verification", icon: <CreditCard size={18} />, section: SECTION.orders } },
   { path: "/products", element: <Products />, modules: ["orders"], perms: ["products.manage"], nav: { label: "Products", icon: <Package size={18} />, section: SECTION.orders } },
+  { path: "/invoice-details", element: <InvoiceDetails />, modules: ["orders"], perms: ["settings.manage"], nav: { label: "Invoice details", icon: <ReceiptText size={18} />, section: SECTION.orders } },
   { path: "/orders/summary", element: <OrdersSummary />, modules: ["orders"], roles: ["sales_manager"], perms: ["purchases.view"], custom: (v) => can(v, "purchases.view"), nav: { label: "Summary", icon: <PieChart size={18} />, section: SECTION.orders } },
   { path: "/reports/purchases", element: <Reports fixedKind="purchases" />, modules: ["orders"], roles: ["sales_manager"], perms: ["reports.view"], custom: customReports("purchases"), nav: { label: "Reports", icon: <BarChart3 size={18} />, section: SECTION.orders } },
   { path: "/logistics", element: <LogisticsHome />, modules: ["orders"], perms: ["logistics.view"], nav: { label: "Logistics", icon: <Truck size={18} />, section: SECTION.logistics, end: true } },

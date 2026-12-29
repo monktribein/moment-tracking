@@ -34,6 +34,20 @@ const _products = [
   ('Tall Tubular Battery 100Ah', 'TT100', 'battery'), ('Tall Tubular Battery 150Ah', 'TT150', 'battery'), ('Tall Tubular Battery 200Ah', 'TT200', 'battery'), ('Solar Battery 12V 150Ah', 'SB150', 'battery'),
 ];
 
+// What each product costs. The last one has no price yet.
+const _prices = <num?>[4200, 5600, 7350.5, 21500, 9800, 13200, 16900, null];
+
+/// The lines as the server gives them, with the price each was ordered at, and what they add up to.
+Map<String, dynamic> _priced(List<(int, int)> lines) => {
+      'itemCount': lines.length,
+      'totalQuantity': lines.fold<int>(0, (n, l) => n + l.$2),
+      'totalAmount': lines.any((l) => _prices[l.$1] == null) ? null : lines.fold<num>(0, (n, l) => n + _prices[l.$1]! * l.$2),
+      'items': [
+        for (final (p, n) in lines)
+          {'productId': 'p${p + 1}', 'productSnapshot': {'name': _products[p].$1, 'model': _products[p].$2}, 'quantity': n, 'unitPrice': _prices[p], 'lineAmount': _prices[p] == null ? null : _prices[p]! * n},
+      ],
+    };
+
 // (status, order payment status, payment record status or null, units)
 const _orders = [
   ('submitted', 'pending', 'pending', 12), ('approved', 'verified', 'verified', 8), ('processed', 'verified', 'verified', 20), ('under_review', 'pending', null, 6),
@@ -52,17 +66,13 @@ Map<String, dynamic> _summary(int i) {
 
 Map<String, dynamic> _record(int i) {
   final o = _orders[i];
-  final a = _products[i % 8];
-  final b = _products[(i + 3) % 8];
   return {
     ..._summary(i),
     if (o.$1 == 'processed' || o.$1 == 'approved')
       'shipment': {'shipmentNo': 'SH-${(30 + i).toString().padLeft(4, '0')}', 'status': i == 1 ? 'pending' : (i == 2 ? 'dispatched' : 'delivered'), 'expectedDate': '2026-12-24', if (o.$1 == 'processed') ...{'transporter': 'VRL Logistics', 'vehicleNo': 'UP85 AT 4410', 'trackingNo': 'VRL88210$i', 'dispatchedAt': '2026-12-17T09:30:00Z'}, if (i > 2) ...{'deliveredAt': '2026-12-19T11:15:00Z', 'receivedBy': 'Suresh Jain'}},
     'remarks': i.isEven ? 'Deliver before Friday please.' : null,
-    'items': [
-      {'productId': 'p${i % 8 + 1}', 'productSnapshot': {'name': a.$1, 'model': a.$2}, 'quantity': o.$4 - 2},
-      {'productId': 'p${(i + 3) % 8 + 1}', 'productSnapshot': {'name': b.$1, 'model': b.$2}, 'quantity': 2},
-    ],
+    ..._priced([(i % 8, o.$4 - 2), ((i + 3) % 8, 2)]),
+    if (i == 2) ...{'externalInvoiceRef': 'INV-2026-000012', 'hasInvoice': true},
     'payment': o.$3 == null
         ? null
         : {'status': o.$3, 'amount': 18000 + i * 6500, 'method': i.isEven ? 'upi' : 'bank_transfer', 'utrRaw': 'UTR${640000 + i * 17}', 'paymentDate': '2026-12-${(21 - i * 2).clamp(1, 28).toString().padLeft(2, '0')}', if (o.$3 == 'rejected') 'rejectionReason': 'UTR does not match the bank statement'},
@@ -79,14 +89,7 @@ http.Client demoClient() {
 
   /// The lines of an order as the server keeps them.
   Map<String, dynamic> lines(Object? items) {
-    final rows = [for (final x in items as List? ?? const []) Map<String, dynamic>.from(x as Map)];
-    return {
-      'itemCount': rows.length,
-      'totalQuantity': rows.fold<int>(0, (n, r) => n + (r['quantity'] as num).toInt()),
-      'items': [
-        for (final r in rows) {...r, 'productSnapshot': {'name': _products[int.parse('${r['productId']}'.substring(1)) - 1].$1, 'model': _products[int.parse('${r['productId']}'.substring(1)) - 1].$2}},
-      ],
-    };
+    return _priced([for (final x in items as List? ?? const []) (int.parse('${(x as Map)['productId']}'.substring(1)) - 1, (x['quantity'] as num).toInt())]);
   }
 
   return MockClient((req) async {
@@ -144,6 +147,7 @@ http.Client demoClient() {
           ('n1', 'purchase.approved', 'Order approved', 'PR-1041 is approved and will be sent to logistics.', '2026-12-21T09:10:00Z'),
           ('n2', 'payment.verified', 'Payment verified', 'Your payment of ₹24,500 for PR-1042 is verified.', '2026-12-20T15:30:00Z'),
           ('n3', 'shipment.dispatched', 'Order dispatched', 'PR-1042 left the warehouse. Expected 24 Dec.', '2026-12-20T11:00:00Z'),
+          ('n5', 'complaint_registered', 'New complaint from your customer: C-0101', 'inverter_not_working · No output since morning', '2026-12-19T09:00:00Z'),
           ('n4', 'purchase.rejected', 'Order rejected', 'PR-1044 was rejected. See the reason in the order.', '2026-12-18T10:00:00Z'),
         ])
           {'id': n.$1, 'event': n.$2, 'title': n.$3, 'body': n.$4, 'isRead': read.contains(n.$1) || n.$1 == 'n4', 'createdAt': n.$5},
@@ -154,9 +158,10 @@ http.Client demoClient() {
       return reply({'data': shown, 'meta': {'total': shown.length}, 'unread': unread});
     }
     if (path == '/v1/products') {
-      return reply({'data': [for (var i = 0; i < _products.length; i++) {'id': 'p${i + 1}', 'name': _products[i].$1, 'model': _products[i].$2, 'sku': 'SKU-${100 + i}', 'category': _products[i].$3}], 'meta': {'total': _products.length}});
+      return reply({'data': [for (var i = 0; i < _products.length; i++) {'id': 'p${i + 1}', 'name': _products[i].$1, 'model': _products[i].$2, 'sku': 'SKU-${100 + i}', 'category': _products[i].$3, 'price': _prices[i]}], 'meta': {'total': _products.length}});
     }
     if (path == '/v1/purchase-requests') return reply({'data': [for (final o in orders) {'shipment': null, ...o}..remove('items')], 'meta': {'total': orders.length}});
+    if (path.endsWith('/invoice')) return reply({'data': {'path': '/v1/purchase-invoices/view?id=${path.split('/')[3]}&exp=1&sig=demo'}});
     if (path.endsWith('/history')) {
       return reply({'data': {'statusLog': [
         {'toStatus': 'submitted', 'at': '2026-12-12T10:00:00Z'}, {'toStatus': 'under_review', 'at': '2026-12-12T14:20:00Z'}, {'toStatus': 'approved', 'at': '2026-12-13T09:45:00Z'},

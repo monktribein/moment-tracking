@@ -12,8 +12,8 @@ export interface PushSender {
 export interface DeviceInput {
   token: string;
   platform: "android" | "ios" | "web";
-  /** employee / customer / distributor: those apps. web: the dashboard. field: the Movement Tracking field-agent app. */
-  app: "employee" | "customer" | "distributor" | "field" | "web";
+  /** employee / customer / distributor / admin: those apps. web: the dashboard. field: the Movement Tracking field-agent app. */
+  app: "employee" | "customer" | "distributor" | "field" | "web" | "admin";
 }
 
 /** One person's in-app notification; its id goes into the push, so the app can open and mark it. */

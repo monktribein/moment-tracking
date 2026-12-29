@@ -599,6 +599,9 @@ final callsKind = DeskKind(
 
 bool _awaiting(Json r) => const ['submitted', 'under_review'].contains(r['status']);
 
+/// Approved, without an invoice of any kind. [hasInvoice] is missing from an older server, which makes none.
+bool _invoiceable(Json r) => const ['approved', 'processed'].contains(r['status']) && r['hasInvoice'] == false && r['externalInvoiceRef'] == null;
+
 final ordersKind = DeskKind(
   title: 'Orders',
   path: '/v1/purchase-requests',
@@ -624,6 +627,7 @@ final ordersKind = DeskKind(
         DeskInfo('Placed by', joinParts([r['creatorName'], words(r['source'])])),
         DeskInfo('Placed on', _time(r['submittedAt'] ?? r['createdAt'])),
         DeskInfo('Remarks', r['remarks']),
+        DeskInfo('Order total', r['totalAmount'] == null ? null : inr(r['totalAmount'])),
         DeskInfo('Invoice', r['externalInvoiceRef']),
         DeskInfo('Reason', r['rejectionReason'], color: EcoColors.red),
       ]),
@@ -668,6 +672,7 @@ final ordersKind = DeskKind(
     DeskAction('Verify payment', Icons.verified_outlined, (c) => c.post('/v1/purchase-requests/${c.id}/verify-payment'), main: true, when: (r, me) => _awaiting(r) && r['paymentStatus'] == 'pending' && me.can('payments.verify'), fields: const [DeskField('note', 'Note', max: 300)]),
     DeskAction('Reject payment', Icons.money_off, (c) => c.post('/v1/purchase-requests/${c.id}/reject-payment'), main: true, danger: true, when: (r, me) => _awaiting(r) && r['paymentStatus'] == 'pending' && me.can('payments.verify'), fields: const [DeskField('reason', 'Reason', type: DeskFieldType.multiline, required: true, max: 300)]),
     DeskAction('Mark processed', Icons.inventory_outlined, (c) => c.post('/v1/purchase-requests/${c.id}/process'), main: true, when: (r, me) => r['status'] == 'approved' && me.can('purchases.process'), fields: const [DeskField('externalInvoiceRef', 'Invoice number')]),
+    DeskAction('Make invoice', Icons.receipt_long_outlined, (c) => c.post('/v1/purchase-requests/${c.id}/invoice'), when: (r, me) => _invoiceable(r) && me.can('purchases.process'), confirm: 'It is made from the prices of this order and cannot be changed afterwards. The distributor can open it in their app.'),
     DeskAction('Cancel order', Icons.cancel_outlined, (c) => c.post('/v1/purchase-requests/${c.id}/cancel'),
         danger: true,
         when: (r, me) => const ['draft', 'submitted', 'under_review', 'correction_required'].contains(r['status']) && (me.can('purchases.review') || (me.can('purchases.create') && r['creatorUserId'] == me.id)),
@@ -733,10 +738,13 @@ final customersKind = DeskKind(
     ]),
   ],
   extra: (context, r) => [
-    DeskRelated(title: 'Products', load: (api) => api.page('/v1/customer-products', query: {'customerId': r['id'], 'limit': 20}), empty: 'No products registered', line: (p) => (title: '${words(p['category'])} ${_s(p, 'model')}', subtitle: joinParts([p['serialNo'], 'Bought ${inDate(p['purchaseDate'])}']), status: _s(p, 'warrantyStatus'), kind: warrantyKind)),
+    DeskRelated(title: 'Products', load: (api) => api.page('/v1/customer-products', query: {'customerId': r['id'], 'limit': 20}), empty: 'No products registered', line: (p) => (title: '${words(p['category'])} ${_s(p, 'model')}', subtitle: joinParts([p['serialNo'], if (p['purchaseDate'] != null) 'Bought ${inDate(p['purchaseDate'])}', warrantyTime(p, inDate)]), status: warrantyTag(p), kind: warrantyKind)),
     DeskRelated(title: 'Complaints', load: (api) => api.page('/v1/complaints', query: {'customerId': r['id'], 'limit': 20}), empty: 'No complaints', line: (c) => (title: _s(c, 'complaintNo'), subtitle: joinParts([words(c['category']), inDate(c['createdAt'])]), status: _s(c, 'status'), kind: null)),
   ],
 );
+
+/// Only a product that is covered has an end date.
+bool _covered(Json values) => values['status'] == 'eligible';
 
 final warrantyKind = DeskKind(
   title: 'Warranty checks',
@@ -744,12 +752,12 @@ final warrantyKind = DeskKind(
   icon: Icons.shield_outlined,
   color: EcoColors.teal,
   searchHint: 'Search customer, model or serial number',
-  filters: [DeskFilter('warrantyStatus', deskChoices(const ['pending', 'eligible', 'not_eligible']), initial: 'pending')],
+  filters: [DeskFilter('list', [for (final l in warrantyLists) DeskChoice(l.$1, l.$2)], initial: 'pending', query: warrantyQuery)],
   name: (r) => '${words(r['category'])} ${_s(r, 'model')}',
-  subtitle: (r) => joinParts([r['customerName'], r['serialNo']]),
-  status: (r) => _s(r, 'warrantyStatus'),
-  trailing: (r) => r['purchaseDate'] == null ? '' : 'Bought ${inDate(r['purchaseDate'])}',
-  empty: 'No warranty checks waiting',
+  subtitle: (r) => joinParts([r['customerName'], r['serialNo'], if (r['purchaseDate'] != null) 'Bought ${inDate(r['purchaseDate'])}']),
+  status: warrantyTag,
+  trailing: (r) => warrantyTime(r, inDate),
+  empty: 'No products here',
   sections: (r) => [
     DeskSection('Product', [
       DeskInfo('Customer', r['customerName']),
@@ -757,7 +765,11 @@ final warrantyKind = DeskKind(
       DeskInfo('Serial number', r['serialNo']),
       DeskInfo('Bought on', _date(r['purchaseDate'])),
       DeskInfo('Registered on', _time(r['createdAt'])),
+    ]),
+    DeskSection('Warranty', [
+      DeskInfo('Now', joinParts([words(warrantyTag(r)), warrantyTime(r, inDate)])),
       DeskInfo('Checked on', _time(r['warrantyReviewedAt'])),
+      DeskInfo('Note', r['warrantyNote']),
     ]),
   ],
   extra: (context, r) => [
@@ -765,9 +777,11 @@ final warrantyKind = DeskKind(
   ],
   actions: [
     DeskAction('Set warranty', Icons.fact_check_outlined, (c) => c.post('/v1/customer-products/${c.id}/warranty'), main: true, when: (r, me) => me.can('customers.manage'), fields: const [
-      DeskField('status', 'Is it under warranty?', type: DeskFieldType.choice, required: true, options: [DeskChoice('eligible', 'Yes, eligible'), DeskChoice('not_eligible', 'No, not eligible')]),
-      DeskField('note', 'Note', type: DeskFieldType.multiline, max: 300),
-    ]),
+      DeskField('status', 'Is it under warranty?', type: DeskFieldType.choice, required: true, options: [DeskChoice('eligible', 'Yes, under warranty'), DeskChoice('not_eligible', 'No, out of warranty')]),
+      DeskField('purchaseDate', 'Purchase date on the bill', type: DeskFieldType.date),
+      DeskField('warrantyEndDate', 'Warranty ends', type: DeskFieldType.date, showWhen: _covered, help: "Leave empty to use the model's warranty period from the purchase date."),
+      DeskField('note', 'Note to the customer', type: DeskFieldType.multiline, max: 500),
+    ], start: (r) => {'purchaseDate': r['purchaseDate']}),
   ],
 );
 

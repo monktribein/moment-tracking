@@ -22,6 +22,7 @@ const _issues = {
       'resolved' => ('Resolved', Palette.green),
       'closed' => ('Closed', Palette.green),
       'reopened' => ('Reopened', Palette.red),
+      'cancelled' => ('Cancelled', Palette.muted),
       _ => (words(status), Palette.muted),
     };
 
@@ -82,9 +83,9 @@ class _ServiceScreenState extends State<ServiceScreen> {
   }
 
   bool _holds(Json c) => switch (_filter) {
-        'Open' => !const ['resolved', 'closed'].contains(c['status']),
+        'Open' => !const ['resolved', 'closed', 'cancelled'].contains(c['status']),
         'Resolved' => c['status'] == 'resolved',
-        'Closed' => c['status'] == 'closed',
+        'Closed' => const ['closed', 'cancelled'].contains(c['status']),
         _ => true,
       };
 
@@ -120,7 +121,7 @@ class _ServiceScreenState extends State<ServiceScreen> {
               const Text('Customer service', style: TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w800)),
               const SizedBox(height: 4),
               Text(
-                !_loaded ? ' ' : '${_items.where((c) => !const ['resolved', 'closed'].contains(c['status'])).length} open · ${_items.length} in all',
+                !_loaded ? ' ' : '${_items.where((c) => !const ['resolved', 'closed', 'cancelled'].contains(c['status'])).length} open · ${_items.length} in all',
                 style: const TextStyle(color: Colors.white70),
               ),
             ]),
@@ -272,8 +273,7 @@ class _ComplaintDetailState extends State<_ComplaintDetail> {
                 Expanded(child: Text(_issues['${c['category']}'] ?? words(c['category']), style: const TextStyle(color: Palette.ink, fontWeight: FontWeight.w800, fontSize: 16))),
                 Pill(_complaintStatus(c['status'])),
               ]),
-              const SizedBox(height: 14),
-              _Stages(step == 0 ? 0 : step),
+              if (c['status'] != 'cancelled') ...[const SizedBox(height: 14), _Stages(step == 0 ? 0 : step)],
               const Divider(height: 28),
               Info('Customer', c['customerName']),
               Info('Mobile', c['customerMobile']),
@@ -306,7 +306,8 @@ class _ComplaintDetailState extends State<_ComplaintDetail> {
           ),
           if (c['status'] == 'resolved')
             const Tile(child: Text('The service is done. The customer gives a rating and receives a closing OTP on WhatsApp. The field agent enters the OTP to close the request.', style: TextStyle(color: Palette.muted, height: 1.4))),
-          if (c['status'] != 'resolved' && c['status'] != 'closed')
+          if (c['status'] == 'cancelled') const Tile(child: Text('The customer cancelled this request. No visit is needed.', style: TextStyle(color: Palette.muted, height: 1.4))),
+          if (!const ['resolved', 'closed', 'cancelled'].contains(c['status']))
             const Tile(child: Text('How it ends: the field agent visits and finishes the work, the customer rates it and gives the OTP, then the field agent closes the request.', style: TextStyle(color: Palette.muted, height: 1.4))),
         ]),
       ),

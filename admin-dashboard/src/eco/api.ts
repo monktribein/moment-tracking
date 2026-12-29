@@ -167,6 +167,10 @@ export const eco = {
   requestAction: (id: string, action: "submit" | "resubmit" | "approve" | "reject" | "cancel" | "process" | "verify-payment" | "reject-payment", body: Row = {}, idempotencyKey?: string) =>
     post(`/purchase-requests/${enc(id)}/${action}`, body, idempotencyKey ? { "Idempotency-Key": idempotencyKey } : undefined),
   paymentQueue: (q: Query) => list("/payments/verification-queue", q),
+  makeInvoice: (id: string) => post(`/purchase-requests/${enc(id)}/invoice`),
+  invoiceLink: (id: string) => get<{ path: string; expiresAt: string }>(`/purchase-requests/${enc(id)}/invoice`),
+  invoiceSettings: () => get("/purchase-invoices/settings"),
+  saveInvoiceSettings: (body: Row) => put("/purchase-invoices/settings", body),
   proofUrl: (paymentId: string) => get<{ url: string; expiresAt: string }>(`/payments/${enc(paymentId)}/proof-url`),
 
   // logistics
@@ -193,6 +197,8 @@ export const eco = {
   sendComplaintOtp: (id: string) => post(`/complaints/${enc(id)}/send-otp`),
   verifyComplaintOtp: (id: string, otp: string) => post(`/complaints/${enc(id)}/verify-otp`, { otp }),
   closeComplaint: (id: string) => post(`/complaints/${enc(id)}/close`),
+  // The public page where a customer deletes their account (no sign-in).
+  deleteCustomerAccount: (mobile: string, password: string) => apiRequest<Row>(`${V}/customers/delete-account`, { method: "POST", body: { mobile, password }, auth: false }),
   // The public page behind the rating link (no sign-in).
   ratingPage: (token: string) => apiRequest<Row>(`${V}/complaint-ratings/${enc(token)}`, { auth: false }),
   submitRating: (token: string, rating: number, comment: string) => apiRequest<Row>(`${V}/complaint-ratings/${enc(token)}`, { method: "POST", body: { rating, ...(comment ? { comment } : {}) }, auth: false }),
