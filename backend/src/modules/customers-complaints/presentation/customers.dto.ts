@@ -1,4 +1,4 @@
-import { ArrayMaxSize, IsArray, IsEmail, IsIn, IsInt, IsNotEmpty, IsOptional, IsString, Matches, Max, MaxLength, Min, MinLength } from "class-validator";
+import { ArrayMaxSize, IsArray, IsEmail, IsIn, IsInt, IsNotEmpty, IsOptional, IsString, Matches, Max, MaxLength, Min, MinLength, ValidateIf } from "class-validator";
 import { IsEntityId } from "../../../common/decorators/is-entity-id.decorator";
 import { PageQueryDto } from "../../../common/eco/pagination";
 import { IsDay, Trim } from "../../../common/eco/params";
@@ -16,6 +16,24 @@ export class RegisterCustomerDto {
   @Trim() @IsOptional() @Matches(/^\d{6}$/, { message: "pin must be 6 digits" }) pin?: string;
   /** Which company's customer app this is. Optional when the platform has a single company or CUSTOMER_COMPANY_ID is set. */
   @IsOptional() @IsEntityId() companyId?: string;
+}
+
+/** The customer changes their own details. Only what is sent changes; an empty text clears it (not the name). */
+export class UpdateMyProfileDto {
+  @Trim() @ValidateIf((o) => o.name !== undefined) @IsString() @IsNotEmpty() @MaxLength(120) name?: string;
+  @Trim() @ValidateIf((o) => o.email !== undefined && o.email !== "") @IsEmail() @MaxLength(120) email?: string;
+  @Trim() @ValidateIf((o) => o.address !== undefined) @IsString() @MaxLength(300) address?: string;
+  @Trim() @ValidateIf((o) => o.city !== undefined) @IsString() @MaxLength(80) city?: string;
+  @Trim() @ValidateIf((o) => o.state !== undefined) @IsString() @MaxLength(80) state?: string;
+  @Trim() @ValidateIf((o) => o.pin !== undefined && o.pin !== "") @Matches(/^\d{6}$/, { message: "pin must be 6 digits" }) pin?: string;
+}
+
+export class DeleteMyAccountDto {
+  @IsString() @IsNotEmpty() @MaxLength(200) password!: string;
+}
+
+export class DeleteAccountDto extends DeleteMyAccountDto {
+  @Trim() @IsString() @IsNotEmpty() @MaxLength(20) mobile!: string;
 }
 
 export class VerifyMobileDto {

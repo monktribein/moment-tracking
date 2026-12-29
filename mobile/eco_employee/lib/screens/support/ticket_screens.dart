@@ -145,7 +145,7 @@ class _TicketList extends ConsumerWidget {
     return PagedList(
       subject: query['search'],
       load: (page) => ref.read(apiClientProvider).page('/v1/complaints', query: {...query, if (today) 'scheduledDate': todayIst(), 'page': page, 'limit': 50}),
-      keep: hideClosed ? (t) => t['status'] != 'closed' : null,
+      keep: hideClosed ? (t) => t['status'] != 'closed' && t['status'] != 'cancelled' : null,
       empty: EmptyView(text: empty, hint: hint, icon: Icons.assignment_turned_in_outlined),
       row: (_, t, __) => _TicketCard(t),
     );
@@ -311,7 +311,16 @@ class _TicketDetailScreenState extends ConsumerState<TicketDetailScreen> {
               AssignEngineerCard(complaint: c, onDone: reload),
               const SizedBox(height: 10),
             ],
-            if (status != 'closed') _visitCard(c),
+            if (status == 'cancelled')
+              const EcoCard(
+                color: Color(0xFFFFF1F1),
+                child: Row(children: [
+                  Icon(Icons.cancel_outlined, color: EcoColors.red),
+                  SizedBox(width: 8),
+                  Expanded(child: Text('The customer cancelled this complaint. No visit is needed.', style: TextStyle(fontWeight: FontWeight.w700))),
+                ]),
+              ),
+            if (status != 'closed' && status != 'cancelled') _visitCard(c),
             EcoCard(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Row(children: [

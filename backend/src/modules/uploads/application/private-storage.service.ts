@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable, Logger, NotFoundException, ServiceUnavailableException } from "@nestjs/common";
 import { createHash, createHmac, randomUUID, timingSafeEqual } from "node:crypto";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join, normalize, sep } from "node:path";
 import sharp from "sharp";
 import { CircuitBreaker, CircuitOpenError } from "../../../common/resilience/circuit-breaker";
@@ -132,6 +132,17 @@ export class PrivateStorageService {
     const path = this.localPath(key);
     await mkdir(dirname(path), { recursive: true });
     await writeFile(path, body, { mode: 0o600 });
+  }
+
+  /** Deletes a stored file for good. One that is already gone is fine. */
+  async remove(key: string): Promise<void> {
+    if (this.driver !== "s3") return rm(this.localPath(key), { force: true });
+    const url = this.s3Url(key);
+    const response = await this.circuit.run(
+      () => fetch(url, { method: "DELETE", headers: this.s3Sign("DELETE", url, {}, sha256("")), signal: AbortSignal.timeout(15_000) }),
+      (r) => r.status >= 500,
+    );
+    if (!response.ok && response.status !== 404) throw new Error(`storage answered ${response.status}`);
   }
 
   private localPath(key: string): string {

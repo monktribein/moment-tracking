@@ -36,6 +36,10 @@ export class VerifyOtpDto {
   @Trim() @Matches(/^\d{4,8}$/, { message: "otp must be the digits the customer received" }) otp!: string;
 }
 
+export class CancelComplaintDto {
+  @Trim() @IsOptional() @IsString() @MaxLength(500) reason?: string;
+}
+
 export class ReopenDto {
   @Trim() @IsString() @IsNotEmpty() @MaxLength(500) reason!: string;
 }

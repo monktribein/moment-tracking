@@ -4,7 +4,7 @@ import { matchesOtp, otpUsable } from "../../../common/eco/otp";
 import { type Db, SqlService } from "../../../database/sql/sql.service";
 import { AuditService } from "../../audit/application/audit.service";
 import { ComplaintClosureService } from "../../customers-complaints/application/complaint-closure.service";
-import { assertCanSeeComplaint, complaintDetail, type ComplaintRow, loadComplaint, logComplaintStatus } from "../../customers-complaints/application/complaint-ledger";
+import { assertCanSeeComplaint, complaintDetail, type ComplaintRow, loadComplaint, logComplaintStatus, stopWork } from "../../customers-complaints/application/complaint-ledger";
 import { type ComplaintAction, nextComplaintStatus, ratingGiven } from "../../customers-complaints/domain/complaint-state";
 import { WhatsAppService } from "../../notifications/application/whatsapp.service";
 import type { Principal } from "../../rbac/domain/principal";
@@ -13,7 +13,7 @@ import { readFix } from "../../sales/domain/visit-state";
 import { NEW_ID } from "../../users-employees/application/account.service";
 import type { AssignDto, ReassignDto, ServiceCheckInDto, ServiceReportDto } from "../presentation/service.dto";
 
-const PAST: Record<ComplaintAction, string> = { assign: "assigned", reassign: "reassigned", check_in: "checked in", report_resolved: "reported", report_pending: "reported", close: "closed", reopen: "reopened" };
+const PAST: Record<ComplaintAction, string> = { assign: "assigned", reassign: "reassigned", check_in: "checked in", report_resolved: "reported", report_pending: "reported", close: "closed", reopen: "reopened", cancel: "cancelled" };
 
 /** How long after a verified OTP the complaint can still be closed. */
 const closeWindowMinutes = (): number => (Number(process.env.OTP_CLOSE_WINDOW_MINUTES) > 0 ? Number(process.env.OTP_CLOSE_WINDOW_MINUTES) : 30);
@@ -245,6 +245,15 @@ export class ServiceService {
       entityId: id,
       except: actor.id,
     });
+    return this.detail(actor, id);
+  }
+
+  /** The customer takes back their own complaint, as long as no engineer is working on it. */
+  async cancel(actor: Principal, id: string, reason?: string) {
+    if (actor.role !== "customer") throw new ForbiddenException("Only the customer can cancel their complaint");
+    const why = reason || "Cancelled by the customer";
+    const out = await this.run(actor, id, "cancel", why, (db) => stopWork(db, id));
+    await this.closure.notifyCancelled(out.c, why);
     return this.detail(actor, id);
   }
 

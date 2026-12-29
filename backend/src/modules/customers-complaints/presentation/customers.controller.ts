@@ -1,4 +1,4 @@
-import { Body, Get, Headers, HttpCode, Param, Post, Query } from "@nestjs/common";
+import { Body, Get, Headers, HttpCode, Param, Patch, Post, Query } from "@nestjs/common";
 import { Throttle } from "@nestjs/throttler";
 import { accountRateLimitTracker } from "../../../common/throttling/rate-limit-trackers";
 import { ok, paged } from "../../../common/eco/http";
@@ -7,15 +7,19 @@ import { IdParam } from "../../../common/eco/params";
 import type { Principal } from "../../rbac/domain/principal";
 import { Actor, OpenRoute, Permissions, RequireModule, RequireRoles } from "../../rbac/presentation/decorators";
 import { EcoController } from "../../rbac/presentation/eco-controller.decorator";
+import { CustomerAccountService } from "../application/customer-account.service";
 import { CustomersService } from "../application/customers.service";
-import { AdminCreateCustomerDto, ComplaintFeedbackDto, ComplaintQueryDto, CreateComplaintDto, CreateCustomerComplaintDto, CustomerProductDto, CustomerProductQueryDto, CustomerQueryDto, RegisterCustomerDto, VerifyMobileDto, WarrantyBillDto, WarrantyReviewDto } from "./customers.dto";
+import { AdminCreateCustomerDto, ComplaintFeedbackDto, ComplaintQueryDto, CreateComplaintDto, CreateCustomerComplaintDto, CustomerProductDto, CustomerProductQueryDto, CustomerQueryDto, DeleteAccountDto, DeleteMyAccountDto, RegisterCustomerDto, UpdateMyProfileDto, VerifyMobileDto, WarrantyBillDto, WarrantyReviewDto } from "./customers.dto";
 
 const perMobile = (limit: number) => ({ default: { limit, ttl: 900_000, getTracker: accountRateLimitTracker("mobile") } });
 
 @RequireModule("service")
 @EcoController("customers", "Eco Sor - Customers")
 export class CustomersController {
-  constructor(private readonly customers: CustomersService) {}
+  constructor(
+    private readonly customers: CustomersService,
+    private readonly account: CustomerAccountService,
+  ) {}
 
   /** Public. Creates the account and sends a WhatsApp code to the mobile number. */
   @Post("register")
@@ -39,6 +43,34 @@ export class CustomersController {
   @Permissions("customers.self")
   async me(@Actor() actor: Principal) {
     return ok(await this.customers.me(actor));
+  }
+
+  /** The customer's own name, email and address. */
+  @Patch("me")
+  @RequireRoles("customer")
+  @Permissions("customers.self")
+  async updateMe(@Actor() actor: Principal, @Body() dto: UpdateMyProfileDto) {
+    await this.account.update(actor, dto);
+    return ok(await this.customers.me(actor));
+  }
+
+  /** Deletes the signed-in customer's account for good; needs their password. */
+  @Post("me/delete")
+  @HttpCode(200)
+  @RequireRoles("customer")
+  @Permissions("customers.self")
+  @Throttle({ default: { limit: 10, ttl: 900_000 } })
+  async deleteMe(@Actor() actor: Principal, @Body() dto: DeleteMyAccountDto) {
+    return ok(await this.account.deleteOwn(actor, dto.password));
+  }
+
+  /** Public, for the web page /delete-account: the same with mobile number and password, without the app. */
+  @Post("delete-account")
+  @OpenRoute()
+  @HttpCode(200)
+  @Throttle(perMobile(5))
+  async deleteAccount(@Body() dto: DeleteAccountDto) {
+    return ok(await this.account.deleteByLogin(dto.mobile, dto.password));
   }
 
   @Get()

@@ -2,12 +2,13 @@
  * Complaint flow (SRS section 10): open -> assigned -> in_progress -> resolved -> closed.
  * `pending` (further action needed) and `reopened` are also supported. Closing needs the
  * customer's rating, which sends the OTP to their WhatsApp, and then that OTP.
+ * Until an engineer works on it, the customer can cancel their complaint; that is final.
  * A rated complaint whose OTP is never given closes by itself after autoCloseDays().
  */
-export const COMPLAINT_STATUSES = ["open", "assigned", "in_progress", "pending", "resolved", "closed", "reopened"] as const;
+export const COMPLAINT_STATUSES = ["open", "assigned", "in_progress", "pending", "resolved", "closed", "reopened", "cancelled"] as const;
 export type ComplaintStatus = (typeof COMPLAINT_STATUSES)[number];
 
-export type ComplaintAction = "assign" | "reassign" | "check_in" | "report_resolved" | "report_pending" | "close" | "reopen";
+export type ComplaintAction = "assign" | "reassign" | "check_in" | "report_resolved" | "report_pending" | "close" | "reopen" | "cancel";
 
 export const COMPLAINT_TRANSITIONS: Record<ComplaintAction, { from: ComplaintStatus[]; to: ComplaintStatus }> = {
   assign: { from: ["open", "reopened"], to: "assigned" },
@@ -17,6 +18,7 @@ export const COMPLAINT_TRANSITIONS: Record<ComplaintAction, { from: ComplaintSta
   report_pending: { from: ["in_progress"], to: "pending" },
   close: { from: ["resolved"], to: "closed" },
   reopen: { from: ["resolved", "closed"], to: "reopened" },
+  cancel: { from: ["open", "assigned", "pending", "reopened"], to: "cancelled" },
 };
 
 export function nextComplaintStatus(from: string, action: ComplaintAction): ComplaintStatus | null {

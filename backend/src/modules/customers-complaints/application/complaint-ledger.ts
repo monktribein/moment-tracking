@@ -37,6 +37,15 @@ const BASE = `SELECT c.*, cu.mobile AS customer_mobile, cu.name AS customer_name
   LEFT JOIN leads.complaint_assignments a ON a.complaint_id = c.id AND a.is_current
   LEFT JOIN leads.employees ee ON ee.id = a.engineer_id`;
 
+/** A deleted customer account has a text starting like this in place of its mobile number. */
+export const DELETED_MOBILE = "deleted-";
+
+/** The complaint ends without a repair: no visit is waiting any more, and no OTP can close it. */
+export async function stopWork(db: Db, complaintId: string): Promise<void> {
+  await db.exec(`UPDATE leads.service_visits SET status = 'cancelled' WHERE complaint_id = $1 AND status IN ('scheduled','checked_in')`, [complaintId]);
+  await db.exec(`UPDATE leads.otp_verifications SET invalidated_at = now() WHERE complaint_id = $1 AND invalidated_at IS NULL`, [complaintId]);
+}
+
 /** Loads a complaint (optionally locking it) with its customer and current engineer. */
 export async function loadComplaint(db: Db, companyId: string, id: string, lock = false): Promise<ComplaintRow> {
   const row = await db.one<ComplaintRow>(`${BASE} WHERE c.id = $1 AND c.company_id = $2${lock ? " FOR UPDATE OF c" : ""}`, [id, companyId]);

@@ -14,7 +14,7 @@ import { RecordSkeleton } from "../../components/Skeleton";
 import { Badge, Button, ErrorBox, Field, Modal, PageHeader, SearchBox, useFeedback } from "../../components/ui";
 import { useAsync } from "../../hooks";
 
-const STATUSES = ["open", "assigned", "in_progress", "pending", "resolved", "closed", "reopened"];
+const STATUSES = ["open", "assigned", "in_progress", "pending", "resolved", "closed", "reopened", "cancelled"];
 const CATEGORIES = ["inverter_not_working", "inverter_error_code", "inverter_power_or_charging", "battery_not_charging", "battery_low_backup", "battery_discharge_or_not_working", "other_inverter_battery"];
 const CHART_PALETTE = [ECO_COLORS.blueBright, ECO_COLORS.green, ECO_COLORS.orange, ECO_COLORS.violet, ECO_COLORS.teal, ECO_COLORS.amber, ECO_COLORS.gray];
 
@@ -76,6 +76,7 @@ export function Complaints() {
                   { key: "resolved", label: "Resolved / closed", value: resolved, color: ECO_COLORS.green },
                   { key: "progress", label: "In progress", value: inProgress, color: ECO_COLORS.blueBright },
                   { key: "open", label: "Open", value: open, color: ECO_COLORS.orange },
+                  { key: "cancelled", label: "Cancelled", value: c.cancelled ?? 0, color: ECO_COLORS.gray },
                 ]}
               />
             </Panel>

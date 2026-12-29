@@ -49,6 +49,14 @@ export class ComplaintClosureService {
     if (!actor.employeeId || c.engineerId !== actor.employeeId) throw new ForbiddenException("This complaint is not assigned to you");
   }
 
+  /** The customer does not need the service any more: its engineer, the distributor or dealer, and the support managers hear it. */
+  async notifyCancelled(c: ComplaintRow, reason: string): Promise<void> {
+    const note = { event: "complaint_cancelled" as const, title: `Complaint cancelled: ${c.complaintNo}`, body: `${c.customerName} · ${reason.slice(0, 80)}`, entity: "complaint", entityId: c.id };
+    const partners = await this.sql.all<{ userId: string }>(`SELECT user_id FROM leads.distributors WHERE id = ANY($1::text[]) AND is_active AND user_id IS NOT NULL`, [[c.distributorId, c.sellerId].filter(Boolean)]);
+    await this.whatsapp.notifyUsers([c.engineerUserId ?? "", ...partners.map((p) => p.userId)], { ...note, companyId: c.companyId });
+    await this.whatsapp.notifySupportManagers(c.companyId, note);
+  }
+
   // -------------------------------------------------------------- rating link
   /** The link's secret part. It needs no storage, stays the same when sent again, and changes when the complaint is reopened. */
   private signature(c: Pick<ComplaintRow, "id" | "reopenCount">): string {

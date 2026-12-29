@@ -385,7 +385,7 @@ Resource complaintsResource() => Resource(
       subtitle: (r) => _join([r['customerName'], words(r['category']), r['engineerName']]),
       status: (r) => r['status'],
       trailing: (r) => day(r['createdAt']),
-      filters: [ListFilter('status', 'Statuses', choices(['open', 'assigned', 'in_progress', 'pending', 'resolved', 'closed', 'reopened']))],
+      filters: [ListFilter('status', 'Statuses', choices(['open', 'assigned', 'in_progress', 'pending', 'resolved', 'closed', 'reopened', 'cancelled']))],
       detail: (api, r) async {
         final full = await api.getMap('/v1/complaints/${r['id']}');
         return _lift(full, 'complaint');

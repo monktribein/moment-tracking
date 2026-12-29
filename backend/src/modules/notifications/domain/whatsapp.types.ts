@@ -68,6 +68,8 @@ export const IN_APP_EVENTS = [
   "followup_due",
   // Support managers: the customer was not satisfied.
   "complaint_reopened",
+  // The customer cancelled it: its engineer, the distributor or dealer, and the support managers.
+  "complaint_cancelled",
   "admin_announcement",
   "attendance_reminder",
   // Logistics: a shipment to handle (new or transferred), and the distributor hears it was dispatched or delivered.

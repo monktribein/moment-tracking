@@ -12,7 +12,7 @@ import { categoryFitsProduct } from "../domain/complaint-state";
 import { addMonths, serviceBlock, startWarranty, warrantyView, type WarrantyFields } from "../domain/warranty";
 import type { AdminCreateCustomerDto, ComplaintFeedbackDto, ComplaintQueryDto, CreateComplaintDto, CreateCustomerComplaintDto, CustomerProductDto, CustomerProductQueryDto, CustomerQueryDto, RegisterCustomerDto, WarrantyBillDto, WarrantyReviewDto } from "../presentation/customers.dto";
 import { ComplaintClosureService } from "./complaint-closure.service";
-import { assertCanSeeComplaint, complaintDetail, loadComplaint, logComplaintStatus } from "./complaint-ledger";
+import { assertCanSeeComplaint, complaintDetail, DELETED_MOBILE, loadComplaint, logComplaintStatus } from "./complaint-ledger";
 import { checkIdempotencyKey, findIdempotent, rememberIdempotent } from "../../../common/eco/idempotency";
 import { enabledModules, moduleDisabled } from "../../platform/domain/company-modules";
 
@@ -135,14 +135,14 @@ export class CustomersService {
     const counts = await this.sql.one(
       `SELECT (SELECT count(*)::int FROM leads.customer_products WHERE customer_id = $1) AS products,
               (SELECT count(*)::int FROM leads.complaints WHERE customer_id = $1) AS complaints,
-              (SELECT count(*)::int FROM leads.complaints WHERE customer_id = $1 AND status NOT IN ('closed')) AS open_complaints`,
+              (SELECT count(*)::int FROM leads.complaints WHERE customer_id = $1 AND status NOT IN ('closed', 'cancelled')) AS open_complaints`,
       [actor.customerId],
     );
     return { ...profile, ...counts };
   }
 
   async listCustomers(actor: Principal, query: CustomerQueryDto) {
-    const where = new Where().eq("c.company_id = ?", actor.companyId).search(["c.name", "c.mobile", "c.email"], query.search);
+    const where = new Where().eq("c.company_id = ?", actor.companyId).raw(`c.mobile NOT LIKE '${DELETED_MOBILE}%'`).search(["c.name", "c.mobile", "c.email"], query.search);
     const [page, counts, byCity] = await Promise.all([
       paginate(this.sql, {
         select: `c.id, c.name, c.mobile, c.mobile_verified, c.email, c.city, c.state, c.created_at, (SELECT count(*)::int FROM leads.customer_products p WHERE p.customer_id = c.id) AS product_count, (SELECT count(*)::int FROM leads.complaints k WHERE k.customer_id = c.id) AS complaint_count`,

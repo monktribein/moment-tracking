@@ -172,6 +172,9 @@ class AuthController extends StateNotifier<AuthState> {
     await _end(null);
   }
 
+  /// The server already ended the session (the account was deleted): the sign-in page shows [message].
+  Future<void> ended(String message) => _end(message);
+
   /// Stores a new token after a password change (other sessions were ended).
   Future<void> replaceToken(String token) async {
     await _api.tokens.write(token);

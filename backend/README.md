@@ -341,6 +341,7 @@ Sent automatically:
 | `expense_approved` / `expense_rejected` | an expense is decided | the employee |
 | `payslip_ready` | a payroll row is finalized | the employee |
 | `followup_due` | `FOLLOWUP_REMINDER_CRON` (default every hour 09:00-18:00 IST) | sales staff with pending follow-ups due today, once a day |
+| `complaint_cancelled` | the customer cancels their complaint, or deletes their account while it is open | its engineer, the distributor or dealer, the support managers |
 | `complaint_registered` / `complaint_reopened` | a customer raises a complaint / a complaint is reopened | the support managers |
 | `attendance_reminder` | `ATTENDANCE_REMINDER_CRON` (default 09:30 Mon-Sat IST) | active staff with a phone who have not checked in (not on company holidays; once a day) |
 | `admin_announcement` | an admin posts an announcement | every active user, or only the given roles |

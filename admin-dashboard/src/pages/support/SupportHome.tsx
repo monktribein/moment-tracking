@@ -46,6 +46,7 @@ export function SupportHome() {
               { key: "resolved", label: "Resolved / closed", value: resolved, color: ECO_COLORS.green },
               { key: "progress", label: "In progress", value: inProgress, color: ECO_COLORS.blueBright },
               { key: "open", label: "Open", value: open, color: ECO_COLORS.orange },
+              { key: "cancelled", label: "Cancelled", value: c.cancelled ?? 0, color: ECO_COLORS.gray },
             ]}
           />
         </Panel>

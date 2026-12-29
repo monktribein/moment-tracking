@@ -35,7 +35,7 @@ export async function adminExtras(db: Db, c: string, today: string) {
       [c, today],
     ),
   ]);
-  const customers = await db.one<{ n: number }>(`SELECT count(*)::int AS n FROM leads.customers WHERE company_id = $1`, [c]);
+  const customers = await db.one<{ n: number }>(`SELECT count(*)::int AS n FROM leads.customers WHERE company_id = $1 AND mobile NOT LIKE 'deleted-%'`, [c]);
   return { trend, topDistributors, complaintsByCategory, upcomingVisits, customers: customers?.n ?? 0 };
 }
 

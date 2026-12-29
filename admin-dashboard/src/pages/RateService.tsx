@@ -64,7 +64,9 @@ export default function RateService() {
               {x.complaintNo} · {COMPLAINT_CATEGORIES[x.category] ?? x.category} · {x.model}
               {x.engineerName ? ` · Engineer: ${x.engineerName}` : ""}
             </p>
-            {x.status === "closed" ? (
+            {x.status === "cancelled" ? (
+              <p>This complaint was cancelled, so there is nothing to rate.</p>
+            ) : x.status === "closed" ? (
               <div className="rate-done"><CheckCircle2 size={44} className="text-green" />{x.rated && <Stars value={Number(x.rating)} size={28} />}</div>
             ) : x.status !== "resolved" ? (
               <p>The work on this complaint is not finished yet. You can rate it after that.</p>

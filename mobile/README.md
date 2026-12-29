@@ -114,6 +114,9 @@ cd ../eco_customer     && flutter pub get
 | `SUPPORT_WHATSAPP` | Customer app, optional | `919876543210` | "WhatsApp chat"; falls back to `SUPPORT_PHONE` |
 | `COMPANY_ID` | Customer app, only when the platform hosts several companies | the company's id | Which company a self-registering customer belongs to |
 
+Google Play asks for a web address where a customer can delete their account: `<dashboard>/delete-account`. In the app it is
+Profile > Delete account.
+
 Debug builds accept `http://` (the Android emulator's `10.0.2.2`, the iOS simulator's `localhost`). Release builds need an `https://` API URL.
 
 ## Run

@@ -3,10 +3,10 @@ import { Throttle } from "@nestjs/throttler";
 import { ok } from "../../../common/eco/http";
 import { IdParam } from "../../../common/eco/params";
 import type { Principal } from "../../rbac/domain/principal";
-import { Actor, Permissions, RequireModule } from "../../rbac/presentation/decorators";
+import { Actor, Permissions, RequireModule, RequireRoles } from "../../rbac/presentation/decorators";
 import { EcoController } from "../../rbac/presentation/eco-controller.decorator";
 import { ServiceService } from "../application/service.service";
-import { AssignDto, ReassignDto, ReopenDto, ServiceCheckInDto, ServiceReportDto, VerifyOtpDto } from "./service.dto";
+import { AssignDto, CancelComplaintDto, ReassignDto, ReopenDto, ServiceCheckInDto, ServiceReportDto, VerifyOtpDto } from "./service.dto";
 
 /** Field-service actions on a complaint (the complaint itself is read from GET /complaints/:id). */
 @RequireModule("service")
@@ -79,5 +79,13 @@ export class ServiceController {
   @Permissions("complaints.view")
   async reopen(@Actor() actor: Principal, @Param() { id }: IdParam, @Body() dto: ReopenDto) {
     return ok(await this.service.reopen(actor, id, dto.reason));
+  }
+
+  @Post(":id/cancel")
+  @HttpCode(200)
+  @RequireRoles("customer")
+  @Permissions("complaints.view")
+  async cancel(@Actor() actor: Principal, @Param() { id }: IdParam, @Body() dto: CancelComplaintDto) {
+    return ok(await this.service.cancel(actor, id, dto.reason));
   }
 }

@@ -49,7 +49,7 @@ const SECTIONS: Record<Kind, { value: string; label: string; statuses?: string[]
     { value: "payments", label: "Payment verification", statuses: ["pending", "verified", "rejected"] },
   ],
   service: [
-    { value: "complaints", label: "Complaints", statuses: ["open", "assigned", "in_progress", "pending", "resolved", "closed", "reopened"] },
+    { value: "complaints", label: "Complaints", statuses: ["open", "assigned", "in_progress", "pending", "resolved", "closed", "reopened", "cancelled"] },
     { value: "engineers", label: "Engineer performance" },
   ],
   hr: [
