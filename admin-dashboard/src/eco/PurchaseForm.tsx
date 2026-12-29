@@ -62,6 +62,10 @@ export function PurchaseForm({
   const created = useRef<Row | null>(correction ?? null);
   const paid = useRef(false);
 
+  /** An order sent back keeps the prices it was sent with; anything else takes today's. */
+  const priceOf = (productId: string): number | null => correction?.items?.find((i: Row) => i.productId === productId)?.unitPrice ?? active.find((p) => p.id === productId)?.price ?? null;
+  const chosen = lines.filter((l) => l.productId);
+  const total = chosen.length && chosen.every((l) => priceOf(l.productId) !== null) ? Math.round(chosen.reduce((s, l) => s + priceOf(l.productId)! * (Number(l.quantity) || 0), 0) * 100) / 100 : null;
   const totalQty = lines.reduce((s, l) => s + (Number(l.quantity) || 0), 0);
   const setLine = (i: number, patch: Partial<Line>) => setLines((ls) => ls.map((l, j) => (j === i ? { ...l, ...patch } : l)));
 
@@ -117,7 +121,7 @@ export function PurchaseForm({
       <section className="card">
         <div className="card-head">
           <h2>Products</h2>
-          <span className="muted">{totalQty} unit(s)</span>
+          <span className="muted">{totalQty} unit(s){total === null ? "" : ` · ${inr(total)}`}</span>
         </div>
         <div className="items-editor">
           {lines.map((l, i) => (
@@ -126,7 +130,7 @@ export function PurchaseForm({
                 <option value="">Choose a product…</option>
                 {active.map((p) => (
                   <option key={p.id} value={p.id}>
-                    {p.name} · {p.model} ({p.sku})
+                    {p.name} · {p.model} ({p.sku}){p.price == null ? "" : ` · ${inr(p.price)}`}
                   </option>
                 ))}
               </select>
@@ -151,7 +155,7 @@ export function PurchaseForm({
         </div>
         {correction?.payment?.rejectionReason && <ErrorBox error={`Previous payment rejected: ${correction.payment.rejectionReason}`} />}
         <div className="grid-2">
-          <Field label="Amount paid (₹)" required>{(id) => <input id={id} type="number" min={0.01} step="0.01" inputMode="decimal" value={pay.amount} onChange={(e) => setPay({ ...pay, amount: e.target.value })} />}</Field>
+          <Field label="Amount paid (₹)" required hint={total === null ? undefined : `Order total: ${inr(total)}`}>{(id) => <input id={id} type="number" min={0.01} step="0.01" inputMode="decimal" value={pay.amount} onChange={(e) => setPay({ ...pay, amount: e.target.value })} />}</Field>
           <Field label="Method" required>
             {(id) => (
               <select id={id} value={pay.method} onChange={(e) => setPay({ ...pay, method: e.target.value })}>

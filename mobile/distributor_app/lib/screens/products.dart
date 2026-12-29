@@ -38,6 +38,7 @@ void showProduct(BuildContext context, Json product) {
               Text('${product['name'] ?? 'Product'}', style: const TextStyle(color: Palette.ink, fontSize: 18, fontWeight: FontWeight.w800)),
               if (detail.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4), child: Text(detail, style: const TextStyle(color: Palette.muted, fontSize: 13))),
               if ('${product['category'] ?? ''}'.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8), child: Pill((words(product['category']), Palette.brand))),
+              if (product['price'] is num) Padding(padding: const EdgeInsets.only(top: 8), child: Text(money(product['price'] as num), style: const TextStyle(color: Palette.brand, fontSize: 18, fontWeight: FontWeight.w900))),
             ]),
           ),
         ]),

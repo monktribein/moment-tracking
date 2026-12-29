@@ -43,6 +43,7 @@ ThemeData appTheme() {
 final _date = DateFormat('dd MMM yyyy');
 final _dateTime = DateFormat('dd MMM yyyy, h:mm a');
 final _money = NumberFormat.currency(locale: 'en_IN', symbol: '₹', decimalDigits: 0);
+final _moneyExact = NumberFormat.currency(locale: 'en_IN', symbol: '₹', decimalDigits: 2);
 
 String _formatted(Object? value, DateFormat format) {
   final parsed = DateTime.tryParse('${value ?? ''}');
@@ -51,7 +52,7 @@ String _formatted(Object? value, DateFormat format) {
 
 String day(Object? value) => _formatted(value, _date);
 String dateTime(Object? value) => _formatted(value, _dateTime);
-String money(num value) => _money.format(value);
+String money(num value) => (value % 1 == 0 ? _money : _moneyExact).format(value);
 
 String words(Object? value) {
   final text = '${value ?? ''}'.replaceAll('_', ' ').trim();

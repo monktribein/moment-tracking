@@ -86,6 +86,31 @@ class _PlaceOrderScreenState extends State<PlaceOrderScreen> {
     super.dispose();
   }
 
+  /// The price of a product in this order: what was agreed when an order was sent and came back, else today's.
+  num? _price(String id) {
+    if (widget.order?['status'] == 'correction_required') {
+      for (final item in listOf(widget.order?['items'])) {
+        if ('${item['productId']}' == id && item['unitPrice'] is num) return item['unitPrice'] as num;
+      }
+    }
+    for (final p in store.products) {
+      if ('${p['id']}' == id) return p['price'] as num?;
+    }
+    return null;
+  }
+
+  /// What the chosen products cost, or null while one of them has no price.
+  num? _total() {
+    num sum = 0;
+    for (final e in _qty.entries) {
+      final price = _price(e.key);
+      if (price == null) return null;
+      sum += price * e.value;
+    }
+    // Paise, without the dust of adding fractions.
+    return (sum * 100).round() / 100;
+  }
+
   void _showAll() => setState(() {
         _query = '';
         _onlyChosen = false;
@@ -141,6 +166,7 @@ class _PlaceOrderScreenState extends State<PlaceOrderScreen> {
               if ((!_onlyChosen || _qty.containsKey('${p['id']}')) && productMatches(p, q)) p,
           ];
           final units = _qty.values.fold(0, (a, b) => a + b);
+          final total = _total();
           return Scaffold(
             appBar: AppBar(title: Text(_editing ? 'Change products' : 'New order')),
             body: Column(children: [
@@ -165,7 +191,7 @@ class _PlaceOrderScreenState extends State<PlaceOrderScreen> {
                   else if (rows.isEmpty)
                     Message(q.isEmpty ? 'Nothing chosen yet.' : 'No product matches "$_query".', icon: q.isEmpty ? Icons.inventory_2_outlined : Icons.search_off, action: 'Show all products', onAction: _showAll)
                   else
-                    for (final p in rows) _ProductLine(product: p, quantity: _qty['${p['id']}'] ?? 0, onChanged: (n) => _set('${p['id']}', n), onType: () => _type(p)),
+                    for (final p in rows) _ProductLine(product: p, price: _price('${p['id']}'), quantity: _qty['${p['id']}'] ?? 0, onChanged: (n) => _set('${p['id']}', n), onType: () => _type(p)),
                   if (_qty.isNotEmpty) ...[
                     const Heading('Note for the company'),
                     TextField(
@@ -181,7 +207,7 @@ class _PlaceOrderScreenState extends State<PlaceOrderScreen> {
               ),
             ]),
             bottomNavigationBar: _BottomBar(
-              title: _qty.isEmpty ? 'Choose at least one product' : '${_qty.length} ${_qty.length == 1 ? 'product' : 'products'} · ${_units(units)}',
+              title: _qty.isEmpty ? 'Choose at least one product' : '${_qty.length} ${_qty.length == 1 ? 'product' : 'products'} · ${_units(units)}${total == null ? '' : ' · ${money(total)}'}',
               label: _editing ? 'Save products' : 'Continue to payment',
               busy: _busy,
               onPressed: _qty.isEmpty ? null : _next,
@@ -229,9 +255,10 @@ class _QuantityDialogState extends State<_QuantityDialog> {
 }
 
 class _ProductLine extends StatelessWidget {
-  const _ProductLine({required this.product, required this.quantity, required this.onChanged, required this.onType});
+  const _ProductLine({required this.product, required this.price, required this.quantity, required this.onChanged, required this.onType});
 
   final Json product;
+  final num? price;
   final int quantity;
   final ValueChanged<int> onChanged;
 
@@ -251,6 +278,7 @@ class _ProductLine extends StatelessWidget {
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text('${product['name'] ?? 'Product'}', maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Palette.ink, fontWeight: FontWeight.w800, height: 1.2)),
             if (detail.isNotEmpty) Text(detail, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Palette.muted, fontSize: 12)),
+            if (price case final price?) Text(money(price), style: const TextStyle(color: Palette.brand, fontWeight: FontWeight.w800, fontSize: 13.5)),
           ]),
         ),
         const SizedBox(width: 8),
@@ -459,6 +487,7 @@ class _PayOrderScreenState extends State<PayOrderScreen> {
   @override
   Widget build(BuildContext context) {
     final again = widget.order['status'] == 'correction_required';
+    final total = orderTotal(widget.order);
     return Scaffold(
       appBar: AppBar(title: Text(again ? 'Send payment again' : 'Payment')),
       body: SingleChildScrollView(
@@ -478,6 +507,13 @@ class _PayOrderScreenState extends State<PayOrderScreen> {
               ),
             ]),
           ),
+          if (total != null)
+            Tile(
+              child: Row(children: [
+                const Expanded(child: Text('Order total', style: TextStyle(color: Palette.muted, fontWeight: FontWeight.w700))),
+                Text(money(total), style: const TextStyle(color: Palette.ink, fontSize: 20, fontWeight: FontWeight.w900)),
+              ]),
+            ),
           AbsorbPointer(
             absorbing: _busy || _paid,
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [

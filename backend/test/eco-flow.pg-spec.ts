@@ -1203,6 +1203,8 @@ describe("Eco Sor API (real Postgres)", () => {
     // Rejected at the door, sent again, delivered.
     expect((await api("post", `/logistics/shipments/${sid}/reject`, "lg2").send({})).status).toBe(400);
     data(await api("post", `/logistics/shipments/${sid}/reject`, "lg2").send({ reason: "Shop closed" }));
+    const heard = async (event: string) => (await db.query(`SELECT n.title, n.body FROM leads.notifications n JOIN leads.distributors d ON d.user_id = n.user_id WHERE d.id = $1 AND n.event = $2 AND n.data::text LIKE $3`, [ids.d2, event, `%${order.id}%`])).rows;
+    expect(await heard("shipment_rejected")).toEqual([{ title: "Delivery failed", body: `${approved.requestNo} · Shop closed` }]);
     data(await api("post", `/logistics/shipments/${sid}/redispatch`, "lg2").send({}));
     data(await api("post", `/logistics/shipments/${sid}/dispatch`, "lg2").send({ vehicleNo: "MH12CD5678" }));
     const done = data(await api("post", `/logistics/shipments/${sid}/deliver`, "lg2").send({ receivedBy: "Ramesh (owner)" }));
@@ -1219,6 +1221,77 @@ describe("Eco Sor API (real Postgres)", () => {
     expect([inList(waiting.id).shipment, inList(waiting.id).payment]).toEqual([null, null]);
   });
 
+  it("orders keep the price of their day and show a total; an approved order gets one invoice that never changes", async () => {
+    const setPrice = async (id: string, price: number | null) => data(await api("patch", `/products/${id}`, "admin").send({ price }));
+    const settings = (body: object, who = "admin") => api("put", "/purchase-invoices/settings", who).send(body);
+    const place = async (items: object[], utr: string) => {
+      const r = data(await api("post", "/purchase-requests", "dist2").send({ items })).request;
+      data(await proof(api("post", `/purchase-requests/${r.id}/payment-proof`, "dist2"), utr, 5000), 201);
+      data(await api("post", `/purchase-requests/${r.id}/submit`, "dist2"));
+      return r;
+    };
+    const total = async (id: string) => data(await api("get", "/purchase-requests?limit=100", "dist2")).find((r: any) => r.id === id).totalAmount;
+    // A product without a price: no total, and no invoice from here.
+    await setPrice(ids.inv, 11800);
+    const open = data(await api("post", "/purchase-requests", "dist2").send({ items: [{ productId: ids.inv, quantity: 2 }, { productId: ids.bat, quantity: 1 }] })).request;
+    expect(open).toMatchObject({ totalAmount: null, hasInvoice: false });
+    expect(open.items.map((i: any) => i.lineAmount).sort()).toEqual([23600, null]);
+    expect(await total(open.id)).toBeNull();
+    // A draft that is saved again takes today's prices.
+    await setPrice(ids.bat, 999.99);
+    const items = [{ productId: ids.inv, quantity: 2 }, { productId: ids.bat, quantity: 3 }];
+    expect(data(await api("patch", `/purchase-requests/${open.id}/draft`, "dist2").send({ items })).totalAmount).toBe(26599.97);
+
+    const order = await place(items, "INVO 1111 222233");
+    // Sent back for the payment: the prices it was sent with stay.
+    data(await api("post", `/purchase-requests/${order.id}/reject-payment`, "admin").send({ reason: "Amount is short" }));
+    await setPrice(ids.inv, 20000);
+    expect(data(await api("patch", `/purchase-requests/${order.id}/draft`, "dist2").send({ items })).totalAmount).toBe(26599.97);
+    data(await proof(api("post", `/purchase-requests/${order.id}/payment-proof`, "dist2"), "INVO 4444 555566", 26599.97), 201);
+    data(await api("post", `/purchase-requests/${order.id}/resubmit`, "dist2"));
+    data(await api("post", `/purchase-requests/${order.id}/verify-payment`, "admin"));
+    const make = (who = "admin") => api("post", `/purchase-requests/${order.id}/invoice`, who);
+    expect((await make()).status).toBe(409); // not approved yet
+    data(await api("post", `/purchase-requests/${order.id}/approve`, "admin"));
+    expect((await make("dist2")).status).toBe(403);
+    const early = await make();
+    expect([early.status, early.body.message]).toEqual([400, expect.stringMatching(/invoice details/)]);
+
+    const details = { legalName: "Eco <Test> Ltd", address: "1 Factory Road, Jaipur", gstin: "08abcde1234f1z5", gstPercent: 18, hsnInverter: "8504", hsnBattery: "8507" };
+    expect((await settings(details, "dist2")).status).toBe(403);
+    expect((await settings({ ...details, gstin: "123" })).status).toBe(400);
+    expect((await settings({ ...details, gstin: "" })).status).toBe(400); // GST without a GSTIN
+    expect(data(await settings(details))).toMatchObject({ gstin: "08ABCDE1234F1Z5", gstPercent: 18 });
+    const stateless = await make();
+    expect([stateless.status, stateless.body.message]).toEqual([400, expect.stringMatching(/GSTIN or state/)]);
+    data(await api("patch", `/distributors/${ids.d2}`, "admin").send({ state: "Gujarat" }));
+
+    const both = await Promise.all([make(), make()]);
+    expect(both.map((r) => r.status).sort()).toEqual([201, 409]);
+    const made = data(both.find((r) => r.status === 201)!);
+    expect(made).toMatchObject({ hasInvoice: true, totalAmount: 26599.97, externalInvoiceRef: expect.stringMatching(/^INV-\d{4}-000001$/) }); // the refused tries took no number
+    const kept = (await db.query("SELECT invoice FROM leads.purchase_requests WHERE id = $1", [order.id])).rows[0].invoice;
+    expect(kept.tax).toEqual({ percent: 18, taxable: 22542.35, cgst: 0, sgst: 0, igst: 4057.62, placeOfSupply: "Gujarat (24)" });
+    expect((await db.query("SELECT count(*)::int AS n FROM leads.notifications n JOIN leads.distributors d ON d.user_id = n.user_id WHERE d.id = $1 AND n.event = 'invoice_ready'", [ids.d2])).rows[0].n).toBe(1);
+
+    // Another number cannot replace it, and what changes later does not touch it.
+    expect((await api("post", `/purchase-requests/${order.id}/process`, "admin").send({ externalInvoiceRef: "OTHER-1" })).status).toBe(409);
+    expect(data(await api("post", `/purchase-requests/${order.id}/process`, "admin").send({})).externalInvoiceRef).toBe(made.externalInvoiceRef);
+    data(await settings({ legalName: "New Name", address: "Elsewhere" }));
+    expect((await api("get", `/purchase-requests/${order.id}/invoice`, "dist")).status).toBe(404); // another distributor
+    const link = data(await api("get", `/purchase-requests/${order.id}/invoice`, "dist2"));
+    const page = await request(app.getHttpServer()).get(`/api${link.path}`);
+    expect(page.status).toBe(200);
+    expect(page.headers["content-type"]).toMatch(/text\/html/);
+    expect(page.headers["content-security-policy"]).toMatch(/default-src 'none'/);
+    for (const text of ["Tax Invoice", made.externalInvoiceRef, "Eco &#60;Test&#62; Ltd", "Gupta Electricals", "₹26,599.97", "IGST 18%", "8507"]) expect(page.text).toContain(text);
+    expect(page.text).not.toContain("<Test>");
+    expect((await request(app.getHttpServer()).get(`/api${link.path.replace(/exp=\d+/, "exp=9999999999")}`)).status).toBe(404);
+    expect((await request(app.getHttpServer()).get(`/api${link.path.replace(order.id, open.id)}`)).status).toBe(404);
+    expect((await api("get", `/purchase-requests/${open.id}/invoice`, "dist2")).status).toBe(404);
+    for (const id of [ids.inv, ids.bat]) await setPrice(id, null);
+  });
+
   it("logistics: a cancelled shipment can be sent to logistics again by the Super Admin only", async () => {
     const order = data(await api("post", "/purchase-requests", "dist2").send({ items: [{ productId: ids.bat, quantity: 2 }] })).request;
     data(await proof(api("post", `/purchase-requests/${order.id}/payment-proof`, "dist2"), "LOGI 9999 000011", 2000), 201);
@@ -1227,6 +1300,7 @@ describe("Eco Sor API (real Postgres)", () => {
     const sid = data(await api("post", `/purchase-requests/${order.id}/approve`, "admin")).shipment.id;
     expect((await api("post", `/logistics/shipments/${sid}/cancel`, "lg1").send({})).status).toBe(400);
     expect(data(await api("post", `/logistics/shipments/${sid}/cancel`, "lg1").send({ reason: "Distributor asked to hold" })).status).toBe("cancelled");
+    expect((await db.query(`SELECT n.title FROM leads.notifications n JOIN leads.distributors d ON d.user_id = n.user_id WHERE d.id = $1 AND n.event = 'shipment_cancelled'`, [ids.d2])).rows).toEqual([{ title: "Shipment cancelled" }]);
     expect(data(await api("get", "/logistics/awaiting", "admin")).map((r: any) => r.id)).toContain(order.id);
     expect((await api("post", "/logistics/shipments", "lg1").send({ requestId: order.id })).status).toBe(403);
     const again = data(await api("post", "/logistics/shipments", "admin").send({ requestId: order.id }));

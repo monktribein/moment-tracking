@@ -4,6 +4,7 @@ import { ASSIGNED_ONLY_ROLES } from "../../distributors/domain/distributor-rules
 import type { Principal } from "../../rbac/domain/principal";
 import type { WhatsAppEvent } from "../../notifications/domain/whatsapp.types";
 import type { WhatsAppService } from "../../notifications/application/whatsapp.service";
+import { rupees, type Invoice } from "../domain/invoice";
 
 export interface RequestRow {
   id: string;
@@ -16,6 +17,7 @@ export interface RequestRow {
   paymentStatus: string;
   remarks: string | null;
   externalInvoiceRef: string | null;
+  invoice: Invoice | null;
   version: number;
   idempotencyKey: string | null;
   approvedBy: string | null;
@@ -85,17 +87,25 @@ export async function latestShipments(db: Db, requestIds: string[]): Promise<Map
   return new Map(rows.map(({ requestId, ...shipment }) => [requestId, shipment]));
 }
 
+/** What the products of request `r` cost, at the prices frozen in its lines. null while a line has no price (also orders from before prices were kept). */
+export const TOTAL_AMOUNT_SQL = `(SELECT CASE WHEN bool_and(jsonb_typeof(i.product_snapshot -> 'price') IS NOT DISTINCT FROM 'number') THEN round(sum(i.quantity::numeric * (i.product_snapshot ->> 'price')::numeric), 2)::double precision END
+          FROM leads.purchase_request_items i WHERE i.request_id = r.id)`;
+
 /** The full request as the API returns it (header, items, active payment, proof metadata, latest shipment). */
 export async function loadDetail(db: Db, companyId: string, id: string) {
   const header = await db.one<any>(
     `SELECT r.id, r.request_no, r.distributor_id, d.firm_name AS distributor_name, d.distributor_code, r.source, r.creator_user_id, u.name AS creator_name, r.status, r.payment_status, r.remarks,
-            r.external_invoice_ref, r.version, r.submitted_at, r.approved_by, r.approved_at, r.processed_at, r.rejection_reason, r.created_at, r.updated_at,
+            r.external_invoice_ref, r.invoice IS NOT NULL AS has_invoice, ${TOTAL_AMOUNT_SQL} AS total_amount, r.version, r.submitted_at, r.approved_by, r.approved_at, r.processed_at, r.rejection_reason, r.created_at, r.updated_at,
             d.assigned_executive_id AS distributor_executive_id
        FROM leads.purchase_requests r JOIN leads.distributors d ON d.id = r.distributor_id LEFT JOIN leads.lead_users u ON u.id = r.creator_user_id WHERE r.id = $1 AND r.company_id = $2`,
     [id, companyId],
   );
   if (!header) throw new NotFoundException("Purchase request not found");
-  const items = await db.all(`SELECT id, product_id, product_snapshot, quantity, remarks FROM leads.purchase_request_items WHERE request_id = $1 ORDER BY created_at, id`, [id]);
+  const lines = await db.all<any>(`SELECT id, product_id, product_snapshot, quantity, remarks FROM leads.purchase_request_items WHERE request_id = $1 ORDER BY created_at, id`, [id]);
+  const items = lines.map((i) => {
+    const unitPrice: number | null = i.productSnapshot.price ?? null;
+    return { ...i, unitPrice, lineAmount: unitPrice === null ? null : rupees(unitPrice * i.quantity) };
+  });
   const payment = (await activePayments(db, [id])).get(id) ?? null;
   const submissions = await db.one<{ n: number }>(`SELECT count(*)::int AS n FROM leads.purchase_payments WHERE request_id = $1`, [id]);
   const shipment = (await latestShipments(db, [id])).get(id) ?? null;

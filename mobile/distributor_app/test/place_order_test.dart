@@ -9,6 +9,7 @@ import 'package:image_picker_platform_interface/image_picker_platform_interface.
 import 'package:vyapar_setu/data.dart';
 import 'package:vyapar_setu/demo/demo_server.dart';
 import 'package:vyapar_setu/main.dart';
+import 'package:vyapar_setu/screens/orders.dart';
 import 'package:vyapar_setu/screens/place_order.dart';
 
 /// A 1x1 PNG.
@@ -73,7 +74,17 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('One more'));
     await tester.pumpAndSettle();
-    expect(find.text('1 product · 2 units'), findsOneWidget);
+    expect(find.text('1 product · 2 units · ₹8,400'), findsOneWidget);
+    // One product without a price: the total cannot be told.
+    await tester.scrollUntilVisible(find.text('Solar Battery 12V 150Ah'), 200, scrollable: find.byType(Scrollable).last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(OutlinedButton, 'Add').last);
+    await tester.pumpAndSettle();
+    expect(find.text('2 products · 3 units'), findsOneWidget);
+    await tester.tap(find.byTooltip('One less').last);
+    await tester.pumpAndSettle();
+    await tester.drag(find.byType(ListView).last, const Offset(0, 2000));
+    await tester.pumpAndSettle();
     // Typing a large quantity instead of tapping it up.
     await tester.tap(find.text('2').last);
     await tester.pumpAndSettle();
@@ -91,6 +102,7 @@ void main() {
     expect(keys[0], isNotNull);
     expect(keys[1], keys[0], reason: 'the same order sent again must not become two');
 
+    expect(find.text('₹1,05,000'), findsOneWidget); // the order total, above the amount paid
     await tester.tap(find.text('Send order'));
     await tester.pumpAndSettle();
     expect(find.text('Enter the amount you paid.'), findsOneWidget);
@@ -161,6 +173,37 @@ void main() {
     expect(find.text('VRL Logistics'), findsOneWidget);
     expect(find.text('Cancel order'), findsNothing);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('an order shows its prices and total, and opens its invoice', (tester) async {
+    final server = await _start(tester);
+    final store = OrderStore(Api(client: server.client, baseUrl: 'https://demo.local/api'));
+    await store.load();
+    final opened = <Uri>[];
+    Future<void> show(String no) async {
+      await tester.pumpWidget(MaterialApp(home: OrderScreen(key: ValueKey(no), store: store, order: store.orders.firstWhere((o) => o['requestNo'] == no), open: (page) async => (opened..add(page)).length == 1)));
+      await tester.pumpAndSettle();
+    }
+
+    await show('PR-1042'); // 18 × 7,350.50 and 2 × 13,200
+    expect(find.text('₹1,58,709'), findsOneWidget);
+    await tester.tap(find.text('Open invoice'));
+    await tester.pumpAndSettle();
+    expect('${opened.single}', 'https://demo.local/api/v1/purchase-invoices/view?id=o3&exp=1&sig=demo');
+    expect(find.text('Could not open the invoice.'), findsNothing);
+    await tester.tap(find.text('Open invoice'));
+    await tester.pumpAndSettle();
+    expect(find.text('Could not open the invoice.'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Total'), 200, scrollable: find.byType(Scrollable).first);
+    expect(find.text('₹7,350.50 each'), findsOneWidget);
+    expect(find.text('₹1,32,309'), findsOneWidget);
+
+    await show('PR-1044'); // one of its products has no price
+    expect(find.text('Open invoice'), findsNothing);
+    expect(find.text('Order total'), findsNothing);
+    await tester.scrollUntilVisible(find.text('Ask the company'), 200, scrollable: find.byType(Scrollable).first);
+    expect(tester.takeException(), isNull);
+    store.dispose();
   });
 
   test('only a login with purchases.create places orders', () {

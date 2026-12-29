@@ -167,6 +167,10 @@ export const eco = {
   requestAction: (id: string, action: "submit" | "resubmit" | "approve" | "reject" | "cancel" | "process" | "verify-payment" | "reject-payment", body: Row = {}, idempotencyKey?: string) =>
     post(`/purchase-requests/${enc(id)}/${action}`, body, idempotencyKey ? { "Idempotency-Key": idempotencyKey } : undefined),
   paymentQueue: (q: Query) => list("/payments/verification-queue", q),
+  makeInvoice: (id: string) => post(`/purchase-requests/${enc(id)}/invoice`),
+  invoiceLink: (id: string) => get<{ path: string; expiresAt: string }>(`/purchase-requests/${enc(id)}/invoice`),
+  invoiceSettings: () => get("/purchase-invoices/settings"),
+  saveInvoiceSettings: (body: Row) => put("/purchase-invoices/settings", body),
   proofUrl: (paymentId: string) => get<{ url: string; expiresAt: string }>(`/payments/${enc(paymentId)}/proof-url`),
 
   // logistics

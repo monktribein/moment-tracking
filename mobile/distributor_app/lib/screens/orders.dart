@@ -1,5 +1,6 @@
 import 'package:app_kit/app_kit.dart';
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../data.dart';
 import '../ui.dart';
@@ -94,6 +95,7 @@ class OrderCard extends StatelessWidget {
         ]),
         const SizedBox(height: 8),
         Text('${day(order['createdAt'])}  ·  $items ${items == 1 ? 'product' : 'products'}  ·  ${order['totalQuantity'] ?? 0} ${order['totalQuantity'] == 1 ? 'unit' : 'units'}', style: const TextStyle(color: Palette.muted, fontSize: 13)),
+        if (orderTotal(order) case final total?) Padding(padding: const EdgeInsets.only(top: 4), child: Text(money(total), style: const TextStyle(color: Palette.ink, fontSize: 17, fontWeight: FontWeight.w900))),
         const SizedBox(height: 10),
         Tracker(Track.of(order)),
         const SizedBox(height: 12),
@@ -129,8 +131,15 @@ class _PaymentLine extends StatelessWidget {
 
 // ------------------------------------------------------------------ one order
 
+/// Opens the invoice outside the app, where it can be printed or saved as a PDF. Replaced in tests.
+typedef PageOpener = Future<bool> Function(Uri page);
+
+Future<bool> _openOutside(Uri page) => launchUrl(page, mode: LaunchMode.externalApplication);
+
 class OrderScreen extends StatefulWidget {
-  const OrderScreen({super.key, required this.store, required this.order});
+  const OrderScreen({super.key, required this.store, required this.order, this.open = _openOutside});
+
+  final PageOpener open;
 
   final OrderStore store;
   final Json order;
@@ -141,6 +150,7 @@ class OrderScreen extends StatefulWidget {
 
 class _OrderScreenState extends State<OrderScreen> {
   Json? _record;
+  bool _opening = false;
   List<Json> _log = [];
   String? _error;
 
@@ -166,6 +176,21 @@ class _OrderScreenState extends State<OrderScreen> {
     } on ApiException catch (e) {
       if (mounted) setState(() => _error = e.message);
     }
+  }
+
+  Future<void> _openInvoice() async {
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _opening = true);
+    String? problem;
+    try {
+      if (!await widget.open(await widget.store.invoice('${widget.order['id']}'))) problem = 'Could not open the invoice.';
+    } on ApiException catch (e) {
+      problem = e.message;
+    } on Exception {
+      problem = 'Could not open the invoice.';
+    }
+    if (problem != null) messenger.showSnackBar(SnackBar(content: Text(problem)));
+    if (mounted) setState(() => _opening = false);
   }
 
   @override
@@ -202,8 +227,17 @@ class _OrderScreenState extends State<OrderScreen> {
           const SizedBox(height: 14),
           _Progress(r),
           if ('${r['rejectionReason'] ?? ''}'.isNotEmpty) _Note('${r['rejectionReason']}'),
+          Info('Order total', orderTotal(r) == null ? null : money(orderTotal(r)!)),
           Info('Invoice', r['externalInvoiceRef']),
           Info('Remarks', r['remarks']),
+          if (r['hasInvoice'] == true)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(onPressed: _opening ? null : _openInvoice, icon: const Icon(Icons.receipt_long_outlined), label: Text(_opening ? 'Opening…' : 'Open invoice')),
+              ),
+            ),
         ]),
       ),
       if (r['shipment'] is Map) ...[const Heading('Delivery'), _Shipment(Json.from(r['shipment'] as Map))],
@@ -240,6 +274,13 @@ class _OrderScreenState extends State<OrderScreen> {
           for (final (i, item) in items.indexed) ...[
             if (i > 0) const Divider(height: 22, color: Palette.line),
             _Item(item),
+          ],
+          if (items.isNotEmpty) ...[
+            const Divider(height: 22, color: Palette.line),
+            Row(children: [
+              const Expanded(child: Text('Total', style: TextStyle(color: Palette.ink, fontWeight: FontWeight.w800, fontSize: 16))),
+              Text(orderTotal(r) == null ? 'Ask the company' : money(orderTotal(r)!), style: const TextStyle(color: Palette.ink, fontWeight: FontWeight.w900, fontSize: 17)),
+            ]),
           ],
         ]),
       ),
@@ -303,9 +344,14 @@ class _Item extends StatelessWidget {
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text('${product['name'] ?? 'Product'}', style: const TextStyle(color: Palette.ink, fontWeight: FontWeight.w700)),
           if (detail.isNotEmpty) Text(detail, style: const TextStyle(color: Palette.muted, fontSize: 12)),
+          if (item['unitPrice'] is num) Text('${money(item['unitPrice'] as num)} each', style: const TextStyle(color: Palette.muted, fontSize: 12)),
         ]),
       ),
-      Text('× ${item['quantity']}', style: const TextStyle(color: Palette.brand, fontWeight: FontWeight.w900, fontSize: 16)),
+      const SizedBox(width: 8),
+      Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+        Text('× ${item['quantity']}', style: const TextStyle(color: Palette.brand, fontWeight: FontWeight.w900, fontSize: 16)),
+        if (item['lineAmount'] is num) Text(money(item['lineAmount'] as num), style: const TextStyle(color: Palette.ink, fontWeight: FontWeight.w700, fontSize: 13)),
+      ]),
     ]);
   }
 }

@@ -90,6 +90,7 @@ export default function PurchaseRequests() {
             { key: "source", label: "Source", render: (r) => words(r.source) },
             { key: "creatorName", label: "Created by" },
             { key: "totalQuantity", label: "Units", className: "num" },
+            { key: "totalAmount", label: "Total", className: "num", render: (r) => <span className="nowrap">{inr(r.totalAmount)}</span> },
             { key: "paymentStatus", label: "Payment", render: (r) => <StatusBadge status={r.paymentStatus} /> },
             { key: "status", label: "Status", render: (r) => <StatusBadge status={r.status} /> },
             ...(showActions
@@ -170,6 +171,7 @@ function VerifyPaymentModal({ request, onClose, onDone }: { request: Row; onClos
             items={[
               ["Distributor", detail.data.distributorName],
               ["Amount", <b>{inr(p.amount)}</b>],
+              ["Order total", inr(detail.data.totalAmount)],
               ["Method", String(p.method).toUpperCase()],
               ["Payment date", inDate(p.paymentDate)],
               ["UTR", <span className="mono">{p.utrNormalized || p.utrRaw}</span>],

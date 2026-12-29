@@ -599,6 +599,9 @@ final callsKind = DeskKind(
 
 bool _awaiting(Json r) => const ['submitted', 'under_review'].contains(r['status']);
 
+/// Approved, without an invoice of any kind. [hasInvoice] is missing from an older server, which makes none.
+bool _invoiceable(Json r) => const ['approved', 'processed'].contains(r['status']) && r['hasInvoice'] == false && r['externalInvoiceRef'] == null;
+
 final ordersKind = DeskKind(
   title: 'Orders',
   path: '/v1/purchase-requests',
@@ -624,6 +627,7 @@ final ordersKind = DeskKind(
         DeskInfo('Placed by', joinParts([r['creatorName'], words(r['source'])])),
         DeskInfo('Placed on', _time(r['submittedAt'] ?? r['createdAt'])),
         DeskInfo('Remarks', r['remarks']),
+        DeskInfo('Order total', r['totalAmount'] == null ? null : inr(r['totalAmount'])),
         DeskInfo('Invoice', r['externalInvoiceRef']),
         DeskInfo('Reason', r['rejectionReason'], color: EcoColors.red),
       ]),
@@ -668,6 +672,7 @@ final ordersKind = DeskKind(
     DeskAction('Verify payment', Icons.verified_outlined, (c) => c.post('/v1/purchase-requests/${c.id}/verify-payment'), main: true, when: (r, me) => _awaiting(r) && r['paymentStatus'] == 'pending' && me.can('payments.verify'), fields: const [DeskField('note', 'Note', max: 300)]),
     DeskAction('Reject payment', Icons.money_off, (c) => c.post('/v1/purchase-requests/${c.id}/reject-payment'), main: true, danger: true, when: (r, me) => _awaiting(r) && r['paymentStatus'] == 'pending' && me.can('payments.verify'), fields: const [DeskField('reason', 'Reason', type: DeskFieldType.multiline, required: true, max: 300)]),
     DeskAction('Mark processed', Icons.inventory_outlined, (c) => c.post('/v1/purchase-requests/${c.id}/process'), main: true, when: (r, me) => r['status'] == 'approved' && me.can('purchases.process'), fields: const [DeskField('externalInvoiceRef', 'Invoice number')]),
+    DeskAction('Make invoice', Icons.receipt_long_outlined, (c) => c.post('/v1/purchase-requests/${c.id}/invoice'), when: (r, me) => _invoiceable(r) && me.can('purchases.process'), confirm: 'It is made from the prices of this order and cannot be changed afterwards. The distributor can open it in their app.'),
     DeskAction('Cancel order', Icons.cancel_outlined, (c) => c.post('/v1/purchase-requests/${c.id}/cancel'),
         danger: true,
         when: (r, me) => const ['draft', 'submitted', 'under_review', 'correction_required'].contains(r['status']) && (me.can('purchases.review') || (me.can('purchases.create') && r['creatorUserId'] == me.id)),

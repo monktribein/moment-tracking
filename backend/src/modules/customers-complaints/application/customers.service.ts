@@ -371,7 +371,7 @@ export class CustomersService {
     for (const key of [...(dto.photos ?? []), ...(dto.warrantyProofKey ? [dto.warrantyProofKey] : [])]) if (!key.startsWith(`${actor.companyId}/`)) throw new BadRequestException("A file key is not valid");
     const out = await this.sql.tx(async (db) => {
       const replay = await findIdempotent(db, "complaints", "customer_id", actor.customerId!, key);
-      if (replay) return { id: replay, complaintNo: "", mobile: "", replayed: true };
+      if (replay) return { id: replay, complaintNo: "", mobile: "", sellerId: null, replayed: true };
       const product = await db.one<any>(`SELECT p.*, c.address, c.mobile, c.name AS customer_name FROM leads.customer_products p JOIN leads.customers c ON c.id = p.customer_id WHERE p.id = $1 AND p.customer_id = $2`, [dto.customerProductId, actor.customerId]);
       if (!product) throw new BadRequestException("That product is not registered to you");
       this.assertServiceable(product);
@@ -387,13 +387,16 @@ export class CustomersService {
       await rememberIdempotent(db, "complaints", row!.id, key);
       await logComplaintStatus(db, actor, { id: row!.id, companyId: actor.companyId }, null, "open", "Complaint registered");
       await this.audit.log(actor, "complaint.created", "complaint", row!.id, null, { complaintNo: no!.n, category: dto.category, customerProductId: dto.customerProductId }, null, db);
-      return { id: row!.id, complaintNo: no!.n, mobile: product.mobile as string, replayed: false };
+      return { id: row!.id, complaintNo: no!.n, mobile: product.mobile as string, sellerId: product.distributorId as string | null, replayed: false };
     });
     if (!out.replayed) {
       await this.whatsapp.notify({ companyId: actor.companyId, event: "complaint_registered", mobile: out.mobile, userId: actor.id, title: "Complaint registered", body: out.complaintNo, params: [out.complaintNo], entity: "complaint", entityId: out.id });
       const news = { title: `New complaint: ${out.complaintNo}`, body: `${dto.category} · ${dto.description.slice(0, 80)}`, entity: "complaint", entityId: out.id };
       await this.whatsapp.notifySupportManagers(actor.companyId, { ...news, event: "complaint_registered" });
       await this.whatsapp.notifyAdmins(actor.companyId, news);
+      // The distributor or dealer who sold the product, if they have a login.
+      const seller = out.sellerId ? await this.sql.one<{ userId: string | null }>(`SELECT user_id FROM leads.distributors WHERE id = $1 AND is_active`, [out.sellerId]) : null;
+      await this.whatsapp.notifyUsers([seller?.userId ?? ""], { ...news, title: `New complaint from your customer: ${out.complaintNo}`, companyId: actor.companyId, event: "complaint_registered" });
     }
     return this.getComplaint(actor, out.id);
   }

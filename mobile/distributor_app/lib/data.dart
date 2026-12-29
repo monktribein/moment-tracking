@@ -266,6 +266,9 @@ String orderStage(Json order) {
   };
 }
 
+/// What the products of an order cost. Null: a product had no price, or the order is from before prices were kept.
+double? orderTotal(Json order) => (order['totalAmount'] as num?)?.toDouble();
+
 /// The tabs of the order list, in the order the company asked for.
 enum OrderTab {
   all('All'),
@@ -426,6 +429,9 @@ class OrderStore extends ChangeNotifier with ProductList {
     }
     return record;
   }
+
+  /// The address of the invoice page of an order. It works for a few minutes only.
+  Future<Uri> invoice(String id) async => Uri.parse('${api.baseUrl}${dataOf(await api.get('/v1/purchase-requests/$id/invoice'))['path']}');
 
   Future<Json> _record(String id) => _records[id] ??= order(id);
 

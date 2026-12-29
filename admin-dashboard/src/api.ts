@@ -28,6 +28,8 @@ import { uuid } from "./eco/format";
 /** The backend API base URL, e.g. http://localhost:5100/api (set VITE_API_URL to change it). "/api" is this same address. */
 export const API_URL = String(import.meta.env.VITE_API_URL || "http://localhost:5100/api").replace(/\/+$/, "");
 const API_BASE = new URL(API_URL, window.location.origin).href.replace(/\/+$/, "");
+/** The full address of a page the API itself serves, e.g. an invoice. */
+export const apiPage = (path: string) => API_BASE + path;
 
 /**
  * With the API on the dashboard's own address (VITE_API_URL=/api) the session is kept in a cookie that no

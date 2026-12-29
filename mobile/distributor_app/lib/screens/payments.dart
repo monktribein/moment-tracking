@@ -29,10 +29,12 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
     final bills = store.bills.where((b) => b.state == state).toList();
     final (label, color) = payStatus(state);
     final total = bills.fold<double>(0, (sum, b) => sum + (b.amount ?? 0));
-    // Orders carry no price, so what is due has a count but no amount.
+    // What is due has an amount only when every one of these orders has a total.
+    final owed = bills.fold<double?>(0, (sum, b) => sum == null || orderTotal(b.order) == null ? null : sum + orderTotal(b.order)!);
+    final counted = state == PayState.due && (owed == null || bills.isEmpty);
     final orders = bills.length == 1 ? 'order' : 'orders';
-    final big = !store.billsLoaded ? '–' : state == PayState.due ? '${bills.length}' : money(total);
-    final small = !store.billsLoaded ? ' ' : state == PayState.due ? orders : '${bills.length} $orders';
+    final big = !store.billsLoaded ? '–' : counted ? '${bills.length}' : money(state == PayState.due ? owed! : total);
+    final small = !store.billsLoaded ? ' ' : counted ? orders : '${bills.length} $orders';
     return Expanded(
       child: Material(
         color: Colors.white,
@@ -172,6 +174,7 @@ class _BillCard extends StatelessWidget {
           payment == null ? 'Ordered on ${day(bill.order['createdAt'])}' : '$method  ·  ${payment['utrRaw'] ?? ''}  ·  ${day(payment['paymentDate'])}',
           style: const TextStyle(color: Palette.muted, fontSize: 12.5),
         ),
+        if (orderTotal(bill.order) case final total?) Text('Order total ${money(total)}', style: const TextStyle(color: Palette.muted, fontSize: 12.5)),
         const SizedBox(height: 8),
         Text(bill.rejected ? 'The company rejected the payment' : bill.state.hint, style: TextStyle(color: payStatus(bill.state).$2, fontSize: 12.5, fontWeight: FontWeight.w700)),
       ]),

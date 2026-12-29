@@ -76,6 +76,10 @@ export const IN_APP_EVENTS = [
   "shipment_assigned",
   "order_dispatched",
   "order_delivered",
+  // The distributor: the delivery failed or its shipment was cancelled, and the invoice of the order was made.
+  "shipment_rejected",
+  "shipment_cancelled",
+  "invoice_ready",
 ] as const;
 export type InAppEvent = (typeof IN_APP_EVENTS)[number];
 

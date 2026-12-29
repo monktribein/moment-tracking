@@ -199,6 +199,7 @@ describe("Warranty tracking (real Postgres)", () => {
     manager = await staff("Test Manager", "9900055502", "support_manager");
     const { id: productId } = await register("W-CANCEL", day(-3));
     const c = data(await complain(productId));
+    expect((await titles(dealerUser)).filter((t: string) => t === `New complaint from your customer: ${c.complaintNo}`)).toHaveLength(1);
     expect((await post(manager.token, `/complaints/${c.id}/cancel`, {})).status).toBe(403);
     data(await post(manager.token, `/complaints/${c.id}/assign`, { engineerId: engineer.id, scheduledDate: day(0) }));
     const cancelled = data(await post(customer, `/complaints/${c.id}/cancel`, { reason: "It works again" }));
