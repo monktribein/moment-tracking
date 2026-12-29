@@ -47,7 +47,7 @@ class Header extends StatelessWidget {
         decoration: const BoxDecoration(gradient: Palette.gradient, borderRadius: BorderRadius.vertical(bottom: Radius.circular(28))),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
-            const Flexible(child: Text('ES Distributor App', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: Palette.gold, fontWeight: FontWeight.w900, letterSpacing: 0.6))),
+            const Flexible(child: Text('Eco Sor Distributor', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: Palette.gold, fontWeight: FontWeight.w900, letterSpacing: 0.6))),
             const SizedBox(width: 8),
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),

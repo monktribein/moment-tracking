@@ -15,7 +15,7 @@ class _Brand extends StatelessWidget {
           child: const Icon(Icons.admin_panel_settings_rounded, color: Colors.white, size: 42),
         ),
         const SizedBox(height: 14),
-        const Text('Moment Admin', style: TextStyle(color: Colors.white, fontSize: 26, fontWeight: FontWeight.w800)),
+        const Text('Eco Sor Admin', style: TextStyle(color: Colors.white, fontSize: 26, fontWeight: FontWeight.w800)),
         const SizedBox(height: 4),
         const Text('Run your field team from your phone', style: TextStyle(color: Colors.white70)),
       ]);

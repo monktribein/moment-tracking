@@ -237,7 +237,7 @@ class Splash extends StatelessWidget {
             child: Column(mainAxisSize: MainAxisSize.min, children: [
               CircleAvatar(radius: 36, backgroundColor: Palette.gold, child: Icon(Icons.storefront, color: Palette.deep, size: 38)),
               SizedBox(height: 14),
-              Text('ES Distributor App', textAlign: TextAlign.center, style: TextStyle(color: Colors.white, fontSize: 30, fontWeight: FontWeight.w900)),
+              Text('Eco Sor Distributor', textAlign: TextAlign.center, style: TextStyle(color: Colors.white, fontSize: 30, fontWeight: FontWeight.w900)),
               SizedBox(height: 32),
               CircularProgressIndicator(color: Colors.white),
             ]),

@@ -73,7 +73,7 @@ class _LoginScreenState extends State<LoginScreen> {
               child: const Column(children: [
                 CircleAvatar(radius: 36, backgroundColor: Palette.gold, child: Icon(Icons.storefront, color: Palette.deep, size: 38)),
                 SizedBox(height: 14),
-                Text('ES Distributor App', style: TextStyle(color: Colors.white, fontSize: 30, fontWeight: FontWeight.w900)),
+                FittedBox(fit: BoxFit.scaleDown, child: Text('Eco Sor Distributor', style: TextStyle(color: Colors.white, fontSize: 30, fontWeight: FontWeight.w900))),
                 SizedBox(height: 4),
                 Text('For distributors and dealers: orders and payments in one place', textAlign: TextAlign.center, style: TextStyle(color: Colors.white70)),
               ]),
