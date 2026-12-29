@@ -78,7 +78,8 @@ export class PrivateStorageService {
   private readonly ttl = Number(process.env.STORAGE_URL_TTL_SECONDS) > 0 ? Number(process.env.STORAGE_URL_TTL_SECONDS) : 300;
   private readonly localDir = process.env.STORAGE_LOCAL_DIR || join(process.cwd(), "storage", "private");
   private readonly secret = process.env.STORAGE_SIGNING_SECRET || process.env.JWT_SECRET || "development-only-secret";
-  private readonly publicBase = (process.env.STORAGE_PUBLIC_BASE_URL || `http://localhost:${process.env.PORT || 5100}`).replace(/\/+$/, "");
+  /** Where phones and browsers reach this server. Render gives its address in RENDER_EXTERNAL_URL. */
+  private readonly publicBase = (process.env.STORAGE_PUBLIC_BASE_URL || process.env.RENDER_EXTERNAL_URL || `http://localhost:${process.env.PORT || 5100}`).replace(/\/+$/, "");
 
   private get s3(): S3Config {
     const c: S3Config = {

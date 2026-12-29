@@ -34,13 +34,18 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
+/** A field agent's video is kept in the same list as the photos; its address tells it apart (as in the field app). */
+const isVideo = (src: string) => /\.(mp4|mov|3gp|webm|mkv)$/i.test(src.split(/[?#]/)[0]);
+
 function Photos({ images }: { images?: string[] }) {
   if (!images?.length) return null;
   return (
     <div className="thumbs">
       {images
         .filter((src) => /^(https?:|data:image\/)/.test(src))
-        .map((src, i) => (
+        .map((src, i) => isVideo(src) ? (
+          <video key={i} src={src} controls playsInline preload="metadata" height={120} style={{ maxWidth: "100%", borderRadius: 8, background: "#000" }} aria-label={`Video ${i + 1}`} />
+        ) : (
           <a key={i} href={src} target="_blank" rel="noopener noreferrer">
             <Photo src={src} alt={`Photo ${i + 1}`} size={120}>
               <ImageOff size={20} />
