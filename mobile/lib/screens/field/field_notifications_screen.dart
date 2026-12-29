@@ -552,6 +552,12 @@ _EventStyle _styleFor(String event) {
         AppColors.info,
         AppColors.infoLight,
       );
+    case 'lead_reopened':
+      return const _EventStyle(
+        Icons.restart_alt,
+        AppColors.warning,
+        AppColors.warningLight,
+      );
     case 'attendance_reminder':
       return const _EventStyle(
         Icons.alarm,
@@ -564,12 +570,14 @@ _EventStyle _styleFor(String event) {
         AppColors.info,
         AppColors.infoLight,
       );
+    case 'lead_approved':
     case 'leave_approved':
       return const _EventStyle(
         Icons.check_circle,
         AppColors.success,
         AppColors.successLight,
       );
+    case 'lead_rejected':
     case 'leave_rejected':
       return const _EventStyle(
         Icons.cancel,

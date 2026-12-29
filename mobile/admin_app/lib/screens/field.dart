@@ -34,11 +34,14 @@ const _leadFields = [
   Field('notes', 'Notes', type: FieldType.multiline),
 ];
 
-RecordAction _decision(String label, IconData icon, String path, List<String> from, {bool danger = false}) => RecordAction(
+/// The agent has finished this lead. On its own page the proof is kept under `_extra`.
+bool _completed(Json r) => r['completion'] is Map || valueAt(r, '_extra.completion') is Map;
+
+RecordAction _decision(String label, IconData icon, String path, List<String> from, {bool danger = false, bool Function(Json r)? orWhen}) => RecordAction(
       label,
       icon,
       (api, r, v) => api.post('$_a/leads/${r['_id']}/$path', body: v),
-      when: (r) => from.contains(r['status']),
+      when: (r) => from.contains(r['status']) || (orWhen?.call(r) ?? false),
       danger: danger,
       fields: const [Field('note', 'Note', type: FieldType.multiline)],
       row: (_) => {},
@@ -86,7 +89,7 @@ Resource leadsResource({String? status, bool canAdd = false}) => Resource(
         _decision('Approve', Icons.check_circle_outline, 'approve', const ['pending']),
         _decision('Reject', Icons.thumb_down_outlined, 'reject', const ['pending'], danger: true),
         _decision('Dispatch', Icons.celebration_outlined, 'convert', const ['approved']),
-        _decision('Reopen', Icons.restart_alt, 'reopen', const ['approved', 'rejected', 'converted']),
+        _decision('Reopen', Icons.restart_alt, 'reopen', const ['approved', 'rejected', 'converted'], orWhen: _completed),
         RecordAction('Edit', Icons.edit_outlined, (api, r, v) => api.put('$_a/leads/${r['_id']}', v), fields: _leadFields),
         RecordAction('Delete', Icons.delete_outline, (api, r, v) => api.delete('$_a/leads/${r['_id']}'), danger: true, closes: true, confirmText: 'Delete this lead permanently?'),
       ],

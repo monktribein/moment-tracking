@@ -50,6 +50,10 @@ export const IN_APP_EVENTS = [
   "lead_assigned",
   "lead_reassigned",
   "lead_completed",
+  // The company decided about the field agent's lead.
+  "lead_approved",
+  "lead_rejected",
+  "lead_reopened",
   // The customer reviewed the field agent's visit.
   "lead_reviewed",
   "leave_approved",

@@ -146,7 +146,7 @@ void main() {
     });
 
     test('lead events open that lead; a missing id is reported as null', () {
-      for (final event in ['lead_assigned', 'lead_reassigned']) {
+      for (final event in ['lead_assigned', 'lead_reassigned', 'lead_approved', 'lead_rejected', 'lead_reopened']) {
         final t = NotificationTarget.from(
           event: event,
           data: {'entity': 'lead', 'entityId': 'L9'},
