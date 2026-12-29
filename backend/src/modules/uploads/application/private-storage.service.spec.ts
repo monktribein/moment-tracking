@@ -27,6 +27,15 @@ describe("private pictures", () => {
     return storage.readSigned(key, Number(link.searchParams.get("exp")), link.searchParams.get("sig")!);
   };
 
+  it("gives links on the address people reach the server at, not localhost, when Render tells it", () => {
+    process.env.RENDER_EXTERNAL_URL = "https://api.example.com";
+    try {
+      expect(new PrivateStorageService().signedUrl("company/photo/person/a.webp").url).toMatch(/^https:\/\/api\.example\.com\/api\//);
+    } finally {
+      delete process.env.RENDER_EXTERNAL_URL;
+    }
+  });
+
   it("keeps a phone photo as a smaller, upright WebP without where it was taken", async () => {
     // Orientation 6: the phone was held upright, the pixels lie on their side.
     const sent = await photo(3000, 1500).withExif({ IFD3: { GPSLatitude: "27/1 30/1 0/1" } }).withMetadata({ orientation: 6 }).jpeg({ quality: 95 }).toBuffer();
