@@ -542,6 +542,26 @@ Json _plainWarranty(Json row) {
 
 bool _empty(Object? v) => v == null || v == '' || (v is List && v.isEmpty) || (v is Map && v.isEmpty);
 
+/// A field agent's video is in the same list as the photos; its address tells it apart (as in the field app).
+bool _isVideo(String url) => RegExp(r'\.(mp4|mov|3gp|webm|mkv)$', caseSensitive: false).hasMatch(url.split(RegExp('[?#]')).first);
+
+/// Stands for a video in a list of pictures. Tapping it plays the video outside the app.
+class _VideoTile extends StatelessWidget {
+  const _VideoTile();
+
+  @override
+  Widget build(BuildContext context) => Container(
+        width: 84,
+        height: 84,
+        decoration: BoxDecoration(color: const Color(0xFF0F172A), borderRadius: BorderRadius.circular(10)),
+        child: const Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+          Icon(Icons.play_circle_fill, color: Colors.white, size: 32),
+          SizedBox(height: 4),
+          Text('Video', style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700)),
+        ]),
+      );
+}
+
 String _format(String key, Object? v) {
   if (v is bool) return v ? 'Yes' : 'No';
   if (looksLikeDate(v)) return smartDate(v);
@@ -574,7 +594,7 @@ List<Widget> detailSections(BuildContext context, Json record, {String title = '
               '$item'.startsWith('http')
                   ? InkWell(
                       onTap: () => openLink(context, '$item'),
-                      child: NetPhoto('$item', width: 84, height: 84, radius: 10),
+                      child: _isVideo('$item') ? const _VideoTile() : NetPhoto('$item', width: 84, height: 84, radius: 10),
                     )
                   : Chip(label: Text(words(item))),
           ]),
