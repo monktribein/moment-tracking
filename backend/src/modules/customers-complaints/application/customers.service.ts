@@ -263,9 +263,8 @@ export class CustomersService {
       await this.audit.log(actor, "customer_product.bill_submitted", "customer_product", id, { warrantyStatus: p.warrantyStatus, proofKey: p.proofKey }, { proofKey: dto.billKey }, null, db);
       return (await db.one<any>(`SELECT * FROM leads.customer_products WHERE id = $1`, [id]))!;
     });
-    const reviewers = await this.sql.all<{ id: string }>(`SELECT u.id FROM leads.lead_users u JOIN leads.roles r ON r.id = u.role_id WHERE u.company_id = $1 AND u.is_active AND r.code = 'support_manager'`, [actor.companyId]);
     const about = { companyId: actor.companyId, entity: "customer_product", entityId: id, title: "Bill to check", body: `${actor.name} · ${product.model} (S/N ${product.serialNo})` };
-    await this.whatsapp.notifyUsers(reviewers.map((r) => r.id), { ...about, event: "warranty_bill_submitted" });
+    await this.whatsapp.notifySupportManagers(actor.companyId, { ...about, event: "warranty_bill_submitted" });
     await this.whatsapp.notifyAdmins(actor.companyId, { ...about, event: "warranty_bill_submitted" });
     return this.withWarranty(product);
   }
@@ -392,7 +391,9 @@ export class CustomersService {
     });
     if (!out.replayed) {
       await this.whatsapp.notify({ companyId: actor.companyId, event: "complaint_registered", mobile: out.mobile, userId: actor.id, title: "Complaint registered", body: out.complaintNo, params: [out.complaintNo], entity: "complaint", entityId: out.id });
-      await this.whatsapp.notifyAdmins(actor.companyId, { title: `New complaint: ${out.complaintNo}`, body: `${dto.category} · ${dto.description.slice(0, 80)}`, entity: "complaint", entityId: out.id });
+      const news = { title: `New complaint: ${out.complaintNo}`, body: `${dto.category} · ${dto.description.slice(0, 80)}`, entity: "complaint", entityId: out.id };
+      await this.whatsapp.notifySupportManagers(actor.companyId, { ...news, event: "complaint_registered" });
+      await this.whatsapp.notifyAdmins(actor.companyId, news);
     }
     return this.getComplaint(actor, out.id);
   }
@@ -447,8 +448,7 @@ export class CustomersService {
     if (!out.replayed) {
       const about = { companyId, event: "complaint_registered" as const, entity: "complaint", entityId: out.id };
       await this.whatsapp.notify({ ...about, mobile, userId: out.customerUserId, title: "Complaint registered", body: out.complaintNo, params: [out.complaintNo] });
-      const managers = await this.sql.all<{ id: string }>(`SELECT u.id FROM leads.lead_users u JOIN leads.roles r ON r.id = u.role_id WHERE u.company_id = $1 AND u.is_active AND r.code = 'support_manager'`, [companyId]);
-      await this.whatsapp.notifyUsers(managers.map((m) => m.id), { ...about, title: `New complaint: ${out.complaintNo}`, body: `Raised by ${actor.name}. Assign an engineer.` });
+      await this.whatsapp.notifySupportManagers(companyId, { ...about, title: `New complaint: ${out.complaintNo}`, body: `Raised by ${actor.name}. Assign an engineer.` });
     }
     return this.getComplaint(actor, out.id);
   }

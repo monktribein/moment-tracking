@@ -322,8 +322,8 @@ Each server opens up to `SUPABASE_POOL_MAX` + `ECO_PG_POOL_MAX` connections (15)
 
 One push system serves the Eco Sor Employee and Customer apps, the distributor app, the web dashboard
 and the Movement Tracking field app: `PushService` + `FcmClient` (FCM HTTP v1, no SDK) and the
-`leads.push_devices` table (migrations 0013, 0016 and 0029). Super Admins and the platform owner have no
-notifications, so the admin app has no push. Every notification goes through `WhatsAppService.notify()`: it writes
+`leads.push_devices` table (migrations 0013, 0016 and 0029). Super Admins get theirs
+in the admin app (migration 0034); the platform owner has no notifications. Every notification goes through `WhatsAppService.notify()`: it writes
 the in-app row in `leads.notifications` (what the app's notification list shows) and pushes it, in
 the background, to every phone of that person. A failed push is not retried (the in-app
 notification is there either way); tokens Firebase reports as gone are deleted at once. A phone
@@ -337,6 +337,11 @@ Sent automatically:
 | `job_assigned` | a service complaint is assigned or reassigned to an engineer | the engineer |
 | `visit_assigned` | a sales visit is assigned or rescheduled | the sales executive |
 | `leave_approved` / `leave_rejected` | a leave is decided | the employee |
+| `leave_requested` / `expense_requested` | an employee applies for leave or sends an expense | HR and the employee's manager (with the approve permission); the admins if there is nobody |
+| `expense_approved` / `expense_rejected` | an expense is decided | the employee |
+| `payslip_ready` | a payroll row is finalized | the employee |
+| `followup_due` | `FOLLOWUP_REMINDER_CRON` (default every hour 09:00-18:00 IST) | sales staff with pending follow-ups due today, once a day |
+| `complaint_registered` / `complaint_reopened` | a customer raises a complaint / a complaint is reopened | the support managers |
 | `attendance_reminder` | `ATTENDANCE_REMINDER_CRON` (default 09:30 Mon-Sat IST) | active staff with a phone who have not checked in (not on company holidays; once a day) |
 | `admin_announcement` | an admin posts an announcement | every active user, or only the given roles |
 | existing events with a user (complaint registered, purchase request progress, ...) | as before | that user |

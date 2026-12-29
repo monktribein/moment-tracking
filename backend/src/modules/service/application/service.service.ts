@@ -237,6 +237,14 @@ export class ServiceService {
       { statusFirst: true },
     );
     await this.notifyCustomer(out.c, "complaint_status_changed", "reopened");
+    await this.whatsapp.notifySupportManagers(out.c.companyId, {
+      event: "complaint_reopened",
+      title: `Complaint reopened: ${out.c.complaintNo}`,
+      body: `${out.c.customerName} · ${reason.slice(0, 80)}`,
+      entity: "complaint",
+      entityId: id,
+      except: actor.id,
+    });
     return this.detail(actor, id);
   }
 

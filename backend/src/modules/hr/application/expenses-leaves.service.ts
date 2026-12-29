@@ -46,6 +46,28 @@ export class ExpensesLeavesService {
     if (!actor.employeeId || owner?.managerId !== actor.employeeId) throw new ForbiddenException(`You can only decide on ${kind}s of people who report to you`);
   }
 
+  /**
+   * A new claim or leave waits: the people who may decide about it hear it (the same rule as assertCanDecide):
+   * HR, and the manager the employee reports to when their role can approve. If there is nobody, the admins.
+   */
+  private async notifyApprovers(actor: Principal, permission: "expenses.approve" | "leaves.approve", note: { event: "expense_requested" | "leave_requested"; title: string; body: string; entity: string; entityId: string }): Promise<void> {
+    const approvers = await this.sql.all<{ id: string }>(
+      `SELECT u.id FROM leads.employees a
+         JOIN leads.lead_users u ON u.id = a.user_id AND coalesce(u.is_active, true)
+         JOIN leads.roles r ON r.id = a.role_id
+        WHERE a.company_id = $1 AND a.is_active AND a.id <> $2
+          AND (r.code = 'hr' OR a.id = (SELECT manager_id FROM leads.employees WHERE id = $2))
+          AND EXISTS (SELECT 1 FROM leads.role_permissions rp JOIN leads.permissions p ON p.id = rp.permission_id WHERE rp.role_id = r.id AND p.code = $3)`,
+      [actor.companyId, actor.employeeId, permission],
+    );
+    if (approvers.length) await this.notifications.notifyUsers(approvers.map((a) => a.id), { ...note, companyId: actor.companyId });
+    else await this.notifications.notifyAdmins(actor.companyId, note);
+  }
+
+  private async userOf(companyId: string, employeeId: string): Promise<string | null> {
+    return (await this.sql.one<{ userId: string | null }>(`SELECT user_id FROM leads.employees WHERE id = $1 AND company_id = $2`, [employeeId, companyId]))?.userId ?? null;
+  }
+
   // ---------------------------------------------------------------- expenses
   /** One page of claims. With the first one come the amounts that wait, were approved and were refused, over all pages. */
   async listExpenses(actor: Principal, query: ExpenseQueryDto) {
@@ -77,12 +99,14 @@ export class ExpensesLeavesService {
     return { ...page, summary };
   }
 
+  /** A retried request with the same Idempotency-Key returns the claim made the first time and tells nobody again. */
   async createExpense(actor: Principal, dto: CreateExpenseDto, idempotencyKey?: string) {
     const employeeId = this.needEmployee(actor);
     const key = checkIdempotencyKey(idempotencyKey);
     if (dto.expenseDate > todayIst()) throw new BadRequestException("The expense date cannot be in the future");
     if (dto.receiptKey && !dto.receiptKey.startsWith(`${actor.companyId}/`)) throw new BadRequestException("The receipt file key is not valid");
-    return guarded(() =>
+    let created: string | null = null;
+    const expense = await guarded(() =>
       this.sql.tx(async (db) => {
         const replay = await findIdempotent(db, "expenses", "employee_id", employeeId, key);
         if (replay) return db.one(`SELECT * FROM leads.expenses WHERE id = $1`, [replay]);
@@ -96,14 +120,17 @@ export class ExpensesLeavesService {
         );
         await rememberIdempotent(db, "expenses", row!.id, key);
         await this.audit.log(actor, "expense.submitted", "expense", row!.id, null, dto, null, db);
+        created = row!.id;
         return db.one(`SELECT * FROM leads.expenses WHERE id = $1`, [row!.id]);
       }),
     );
+    if (created) await this.notifyApprovers(actor, "expenses.approve", { event: "expense_requested", title: `Expense to approve: ${actor.name}`, body: `₹${dto.amount} · ${dto.category} · ${dto.expenseDate}`, entity: "expense", entityId: created });
+    return expense;
   }
 
-  private decideExpense(actor: Principal, id: string, action: "approved" | "rejected" | "reimbursed", reason: string | null, ref?: string, approvedAmount?: number) {
+  private async decideExpense(actor: Principal, id: string, action: "approved" | "rejected" | "reimbursed", reason: string | null, ref?: string, approvedAmount?: number) {
     const from = action === "reimbursed" ? "approved" : "submitted";
-    return this.sql.tx(async (db) => {
+    const decided = await this.sql.tx(async (db) => {
       const x = await db.one<any>(`SELECT * FROM leads.expenses WHERE id = $1 AND company_id = $2 FOR UPDATE`, [id, actor.companyId]);
       if (!x) throw new NotFoundException("Expense not found");
       await this.assertCanDecide(db, actor, x.employeeId, "expense");
@@ -157,6 +184,22 @@ export class ExpensesLeavesService {
         [id],
       );
     });
+    // After the commit: tell the employee (in-app + push).
+    if (action !== "reimbursed" && decided) {
+      const x = decided as { employeeId: string; category: string; amount: number; claimedAmount: number; remainingAmount: number };
+      const amount = action === "approved" && x.remainingAmount > 0 ? `₹${x.amount} of ₹${x.claimedAmount} approved` : `₹${x.claimedAmount}`;
+      const note = reason?.trim();
+      await this.notifications.notify({
+        companyId: actor.companyId,
+        userId: await this.userOf(actor.companyId, x.employeeId),
+        event: action === "approved" ? "expense_approved" : "expense_rejected",
+        title: action === "approved" ? "Expense approved" : "Expense rejected",
+        body: [x.category, amount, note ? `Note: ${note}` : null].filter(Boolean).join(" · "),
+        entity: "expense",
+        entityId: id,
+      });
+    }
+    return decided;
   }
 
   approveExpense(actor: Principal, id: string, dto: ApproveExpenseDto = {}) {
@@ -188,19 +231,22 @@ export class ExpensesLeavesService {
     });
   }
 
-  createLeave(actor: Principal, dto: CreateLeaveDto) {
+  async createLeave(actor: Principal, dto: CreateLeaveDto) {
     const employeeId = this.needEmployee(actor);
     if (dto.toDate < dto.fromDate) throw new BadRequestException("The end date is before the start date");
     if (dto.fromDate < todayIst() && dto.leaveType !== "sick") throw new BadRequestException("Leave cannot start in the past (sick leave can be applied late)");
-    return guarded(() =>
+    const leave = await guarded(() =>
       this.sql.tx(async (db) => {
         const clash = await db.one(`SELECT 1 FROM leads.leaves WHERE employee_id = $1 AND status IN ('pending','approved') AND from_date <= $3 AND to_date >= $2`, [employeeId, dto.fromDate, dto.toDate]);
         if (clash) throw new ConflictException("You already have leave that overlaps these dates");
         const row = await db.one<{ id: string }>(`INSERT INTO leads.leaves (id, company_id, employee_id, from_date, to_date, leave_type, reason) VALUES (${NEW_ID}, $1, $2, $3, $4, $5, $6) RETURNING id`, [actor.companyId, employeeId, dto.fromDate, dto.toDate, dto.leaveType, dto.reason ?? null]);
         await this.audit.log(actor, "leave.applied", "leave", row!.id, null, dto, null, db);
-        return db.one(`SELECT * FROM leads.leaves WHERE id = $1`, [row!.id]);
+        return db.one<{ id: string }>(`SELECT * FROM leads.leaves WHERE id = $1`, [row!.id]);
       }),
     );
+    const dates = dto.fromDate === dto.toDate ? dto.fromDate : `${dto.fromDate} to ${dto.toDate}`;
+    await this.notifyApprovers(actor, "leaves.approve", { event: "leave_requested", title: `Leave request: ${actor.name}`, body: [`${dto.leaveType.replace(/_/g, " ")} ${dates}`, dto.reason?.slice(0, 80)].filter(Boolean).join(" · "), entity: "leave", entityId: leave!.id });
+    return leave;
   }
 
   private async decideLeave(actor: Principal, id: string, status: "approved" | "rejected", note: string | null) {
@@ -215,7 +261,7 @@ export class ExpensesLeavesService {
     });
     // After the commit: tell the employee (in-app + push).
     const leave = decided as { employeeId?: string; fromDate?: string; toDate?: string; leaveType?: string } | null;
-    const userId = leave?.employeeId ? ((await this.sql.one<{ userId: string | null }>(`SELECT user_id FROM leads.employees WHERE id = $1 AND company_id = $2`, [leave.employeeId, actor.companyId]))?.userId ?? null) : null;
+    const userId = leave?.employeeId ? await this.userOf(actor.companyId, leave.employeeId) : null;
     if (userId) {
       const range = leave?.fromDate === leave?.toDate ? leave?.fromDate : `${leave?.fromDate} to ${leave?.toDate}`;
       await this.notifications.notify({

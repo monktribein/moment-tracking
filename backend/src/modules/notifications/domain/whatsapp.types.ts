@@ -58,6 +58,16 @@ export const IN_APP_EVENTS = [
   "lead_reviewed",
   "leave_approved",
   "leave_rejected",
+  // A leave or expense waits for the manager and HR; the employee hears what was decided, and about the salary slip.
+  "leave_requested",
+  "expense_requested",
+  "expense_approved",
+  "expense_rejected",
+  "payslip_ready",
+  // Sales staff: follow-ups whose date is today.
+  "followup_due",
+  // Support managers: the customer was not satisfied.
+  "complaint_reopened",
   "admin_announcement",
   "attendance_reminder",
   // Logistics: a shipment to handle (new or transferred), and the distributor hears it was dispatched or delivered.

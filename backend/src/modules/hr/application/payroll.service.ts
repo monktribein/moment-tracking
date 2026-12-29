@@ -3,6 +3,7 @@ import { todayIst } from "../../../common/eco/http";
 import { paginate, Where } from "../../../common/eco/pagination";
 import { type Db, SqlService } from "../../../database/sql/sql.service";
 import { AuditService } from "../../audit/application/audit.service";
+import { WhatsAppService } from "../../notifications/application/whatsapp.service";
 import { can, type Principal } from "../../rbac/domain/principal";
 import { NEW_ID } from "../../users-employees/application/account.service";
 import { computePayroll, mergeSettings, monthDays, PAYROLL_SETTING_KEYS, type DayFacts, type PayrollSettings } from "../domain/payroll";
@@ -17,6 +18,7 @@ export class PayrollService {
   constructor(
     private readonly sql: SqlService,
     private readonly audit: AuditService,
+    private readonly notifications: WhatsAppService,
   ) {}
 
   async settings(companyId: string, db: Db = this.sql): Promise<PayrollSettings> {
@@ -179,8 +181,15 @@ export class PayrollService {
   }
 
   /** After this the row is locked: the database refuses any further change or deletion. */
-  finalize(actor: Principal, id: string) {
-    return this.move(actor, id, "approved", "finalized");
+  async finalize(actor: Principal, id: string) {
+    const row = await this.move(actor, id, "approved", "finalized");
+    // From now on the employee can open the salary slip. No amount here: a push shows on the locked phone.
+    const slip = await this.sql.one<{ month: string; userId: string | null }>(`SELECT p.month, e.user_id FROM ${FROM} WHERE p.id = $1`, [id]);
+    if (slip?.userId) {
+      const month = new Date(`${slip.month}-01T00:00:00Z`).toLocaleDateString("en-IN", { month: "long", year: "numeric", timeZone: "UTC" });
+      await this.notifications.notify({ companyId: actor.companyId, userId: slip.userId, event: "payslip_ready", title: "Salary slip ready", body: `Your salary slip for ${month} is ready.`, entity: "payroll", entityId: id });
+    }
+    return row;
   }
 }
 

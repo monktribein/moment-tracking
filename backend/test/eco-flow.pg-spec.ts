@@ -39,6 +39,9 @@ describe("Eco Sor API (real Postgres)", () => {
     if (res.status < 200 || res.status >= 300 || (status !== undefined && res.status !== status)) throw new Error(`expected ${status}, got ${res.status}: ${JSON.stringify(res.body)}`);
     return res.body.data;
   };
+  /** The notifications an employee got, oldest first. */
+  const notes = async (who: string, events: string[]) =>
+    (await db.query(`SELECT n.event, n.title, n.body, n.data->>'entityId' AS "entityId" FROM leads.notifications n JOIN leads.employees e ON e.user_id = n.user_id WHERE e.id = $1 AND n.event = ANY($2) ORDER BY n.created_at, n.id`, [ids[who], events])).rows;
   const login = async (identifier: string, password: string) => data(await api("post", "/auth/login").send({ identifier, password }));
   const proof = (r: request.Test, utr: string, amount = 25000) => r.field("amount", String(amount)).field("method", "upi").field("paymentDate", today).field("utr", utr).attach("file", PNG, "proof.png");
 
@@ -273,6 +276,16 @@ describe("Eco Sor API (real Postgres)", () => {
     data(await api("post", `/sales/followups/${follow[0].id}/complete`, "fs"));
     expect((await api("post", "/sales/call-logs", "fs").send({ distributorId: ids.d1, direction: "out", outcome: "Interested" })).status).toBe(201);
     expect((await api("post", "/sales/call-logs", "fs2").send({ distributorId: ids.d1, direction: "out" })).status).toBe(404); // not their distributor
+    // The day a follow-up is due: one reminder with all of them, once.
+    const { FollowupReminderService } = await import("../src/modules/sales/application/followup-reminder.service");
+    const reminder = app.get(FollowupReminderService);
+    expect(await reminder.run()).toBe(0); // the only one is done
+    data(await api("post", "/sales/followups", "fs").send({ distributorId: ids.d1, source: "visit", visitId: visit.id, dueDate: next }));
+    expect(await reminder.run()).toBe(0); // not due yet
+    for (const note of ["Payment", "New stock"]) data(await api("post", "/sales/followups", "fs").send({ distributorId: ids.d1, source: "visit", visitId: visit.id, dueDate: today, notes: note }));
+    expect(await reminder.run()).toBe(1);
+    expect(await reminder.run()).toBe(0);
+    expect(await notes("fs", ["followup_due"])).toEqual([{ event: "followup_due", title: "2 follow-ups due today", body: "Sharma Power", entityId: null }]);
     const later = data(await api("post", "/sales/visits", "sm").send({ distributorId: ids.d1, employeeId: ids.fs, visitDate: next }));
     const moved = data(await api("post", `/sales/visits/${later.id}/reschedule`, "sm").send({ visitDate: next, reason: "Distributor away" }));
     expect(moved.id).not.toBe(later.id);
@@ -460,6 +473,7 @@ describe("Eco Sor API (real Postgres)", () => {
     const again = data(await api("post", "/complaints", "cust").set("Idempotency-Key", "cmp-key-000001").send(body)); // app retried after a timeout
     expect(again.id).toBe(c.id);
     complaintId = c.id;
+    expect(await notes("sup", ["complaint_registered"])).toEqual([{ event: "complaint_registered", title: `New complaint: ${c.complaintNo}`, body: "inverter_error_code · Shows E04 and beeps", entityId: c.id }]); // once, though the app sent it twice
     expect(c).toMatchObject({ status: "open", category: "inverter_error_code", serviceAddress: "12 MG Road" });
     expect(c.complaintNo).toMatch(/^CMP-\d{4}-000001$/);
     expect(data(await api("get", "/complaints", "cust")).map((x: any) => x.id)).toEqual([complaintId]);
@@ -546,6 +560,7 @@ describe("Eco Sor API (real Postgres)", () => {
   it("OTP limits: three sends an hour and a reopened complaint needs a new rating and a new one", async () => {
     const reopened = data(await api("post", `/complaints/${complaintId}/reopen`, "cust").send({ reason: "The error is back" }));
     expect(reopened).toMatchObject({ status: "reopened", reopenCount: 1 });
+    expect(await notes("sup", ["complaint_reopened"])).toEqual([expect.objectContaining({ title: `Complaint reopened: ${reopened.complaintNo}`, body: expect.stringContaining("The error is back"), entityId: complaintId })]);
     // Nothing to rate until the work is done again; the earlier review stays on the complaint.
     expect((await api("post", `/complaints/${complaintId}/feedback`, "cust").send({ rating: 1 })).status).toBe(409);
     expect(reopened.feedbackRating).toBe(5);
@@ -724,6 +739,16 @@ describe("Eco Sor API (real Postgres)", () => {
     data(await api("post", `/expenses/${big.id}/approve`, "hr"));
     expect((await api("post", `/expenses/${small.id}/reimburse`, "hr").send({})).status).toBe(409);
     expect(data(await api("post", `/expenses/${big.id}/reimburse`, "hr").send({ reference: "NEFT-1" })).status).toBe("reimbursed");
+    // HR heard about each claim once (one was sent twice), nobody else did, and the employee heard both decisions.
+    expect((await notes("hr", ["expense_requested"])).map((n: any) => [n.title, n.body, n.entityId])).toEqual([
+      ["Expense to approve: Imran Sheikh", `₹120 · Tea · ${today}`, small.id],
+      ["Expense to approve: Imran Sheikh", `₹1500 · Travel · ${today}`, big.id],
+    ]);
+    expect(await notes("sup", ["expense_requested"])).toEqual([]);
+    expect((await notes("fs", ["expense_approved", "expense_rejected"])).map((n: any) => [n.event, n.body, n.entityId])).toEqual([
+      ["expense_rejected", "Tea · ₹120 · Note: Personal", small.id],
+      ["expense_approved", "Travel · ₹1500", big.id],
+    ]);
     const mine = await api("get", "/expenses?limit=1", "fs");
     expect(mine.body.meta.total).toBe(2);
     expect(mine.body.summary).toEqual({ pending: 0, approved: 1500, rejected: 120 }); // all pages, not only this one
@@ -735,6 +760,21 @@ describe("Eco Sor API (real Postgres)", () => {
     const day = new Date(Date.now() + 10 * 864e5).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
     const leave = data(await api("post", "/leaves", "fs").send({ fromDate: day, toDate: day, leaveType: "casual", reason: "Family" }));
     expect((await api("post", "/leaves", "fs").send({ fromDate: day, toDate: day, leaveType: "sick" })).status).toBe(409); // overlap
+    expect(await notes("hr", ["leave_requested"])).toEqual([{ event: "leave_requested", title: "Leave request: Imran Sheikh", body: `casual ${day} · Family`, entityId: leave.id }]);
+    // The manager the person reports to hears it too, but not a manager whose role cannot approve; nobody is told about their own.
+    const managerWas = (await db.query("SELECT manager_id FROM leads.employees WHERE id = $1", [ids.fs2])).rows[0].manager_id;
+    const soon = (n: number) => new Date(Date.now() + n * 864e5).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+    await db.query("UPDATE leads.employees SET manager_id = $2 WHERE id = $1", [ids.fs2, ids.sm]);
+    data(await api("post", "/leaves", "fs2").send({ fromDate: soon(20), toDate: soon(21), leaveType: "casual" }));
+    await db.query("UPDATE leads.employees SET manager_id = $2 WHERE id = $1", [ids.fs2, ids.fs]);
+    data(await api("post", "/leaves", "fs2").send({ fromDate: soon(30), toDate: soon(30), leaveType: "casual" }));
+    await db.query("UPDATE leads.employees SET manager_id = $2 WHERE id = $1", [ids.fs2, managerWas]);
+    expect((await notes("sm", ["leave_requested"])).map((n: any) => n.body)).toEqual([`casual ${soon(20)} to ${soon(21)}`]);
+    expect(await notes("fs", ["leave_requested"])).toEqual([]);
+    // HR's own leave: with no other HR the admin hears it.
+    const hrLeave = data(await api("post", "/leaves", "hr").send({ fromDate: day, toDate: day, leaveType: "casual" }));
+    expect((await notes("hr", ["leave_requested"])).some((n: any) => n.entityId === hrLeave.id)).toBe(false);
+    expect((await db.query("SELECT 1 FROM leads.notifications WHERE user_id = $1 AND data->>'entityId' = $2", [ADMIN.id, hrLeave.id])).rowCount).toBe(1);
     expect((await api("post", `/leaves/${leave.id}/approve`, "fs")).status).toBe(403);
     expect(data(await api("post", `/leaves/${leave.id}/approve`, "hr").send({}))).toMatchObject({ status: "approved" });
     const leaveRows = await db.query(`SELECT n.event, n.title FROM leads.notifications n JOIN leads.employees e ON e.user_id = n.user_id WHERE e.id = $1 AND n.event LIKE 'leave_%'`, [ids.fs]);
@@ -763,7 +803,11 @@ describe("Eco Sor API (real Postgres)", () => {
     expect(adjusted.netPayable).toBeCloseTo((30000 / mine.calcDays) * mine.payableDays + 500, 2);
     expect((await api("post", `/payroll/${mine.id}/finalize`, "hr")).status).toBe(409); // approve first
     data(await api("post", `/payroll/${mine.id}/approve`, "hr"));
+    expect(await notes("fs", ["payslip_ready"])).toEqual([]); // not visible to the employee yet
     data(await api("post", `/payroll/${mine.id}/finalize`, "hr"));
+    const slip = await notes("fs", ["payslip_ready"]);
+    expect(slip).toEqual([expect.objectContaining({ title: "Salary slip ready", entityId: mine.id })]);
+    expect(slip[0].body).toMatch(/^Your salary slip for [A-Z][a-z]+ \d{4} is ready\.$/);
     expect((await api("patch", `/payroll/${mine.id}/adjustment`, "hr").send({ adjustments: 1, note: "x" })).status).toBe(409);
     await expect(db.query("UPDATE leads.payroll SET net_payable = 1 WHERE id = $1", [mine.id])).rejects.toThrow(/locked/);
     const again = data(await api("post", `/payroll/generate?month=${month}`, "hr").send({}));
