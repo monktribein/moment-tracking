@@ -29,7 +29,7 @@ class EcoCustomerApp extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     return MaterialApp.router(
-      title: 'Eco Sor',
+      title: 'Eco Sor Customer',
       debugShowCheckedModeBanner: false,
       // A push that arrives while the app is open shows here.
       scaffoldMessengerKey: ecoMessengerKey,

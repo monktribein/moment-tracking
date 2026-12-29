@@ -5,7 +5,7 @@
         <intent><action android:name="android.intent.action.VIEW" /><data android:scheme="https" /></intent>
     </queries>
     <application
-        android:label="Moment Admin"
+        android:label="Eco Sor Admin"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity

@@ -135,7 +135,7 @@ class _AdminAppState extends State<AdminApp> {
       child: MaterialApp(
         navigatorKey: _navigator,
         scaffoldMessengerKey: _messenger,
-        title: 'Moment Admin',
+        title: 'Eco Sor Admin',
         debugShowCheckedModeBanner: false,
         theme: appTheme(),
         // On a tablet the app stays a readable width, in the middle.

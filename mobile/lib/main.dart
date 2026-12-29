@@ -124,7 +124,7 @@ class _MovementTrackingAppState extends State<MovementTrackingApp>
   Widget build(BuildContext context) {
     return MaterialApp(
       navigatorKey: _navigatorKey,
-      title: 'Moment Field',
+      title: 'Eco Sor Field',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light,
       builder: (_, child) => CentredApp(child: child!),

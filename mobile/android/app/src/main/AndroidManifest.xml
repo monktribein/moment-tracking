@@ -17,7 +17,7 @@
     <uses-feature android:name="android.hardware.camera" android:required="false" />
 
     <application
-        android:label="Moment Field Executive Management"
+        android:label="Eco Sor Field"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity

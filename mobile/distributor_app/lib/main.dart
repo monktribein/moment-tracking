@@ -121,7 +121,7 @@ class _DistributorAppState extends State<DistributorApp> {
   Widget build(BuildContext context) {
     final session = widget.session;
     return MaterialApp(
-      title: 'ES Distributor App',
+      title: 'Eco Sor Distributor',
       debugShowCheckedModeBanner: false,
       navigatorKey: _navigator,
       scaffoldMessengerKey: _messenger,
